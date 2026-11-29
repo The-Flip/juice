@@ -39,7 +39,9 @@ frozen but still serving the old UI; do not build new features on it.
 The new web UI will live in `app/` (not scaffolded yet). Its design documents
 are in `docs/app-v2/` — roles and tasks (`README.md`), screens and navigation
 (`information_architecture.md`), stack and setup (`technology.md`) — and
-`app/CLAUDE.md` holds the rules for working in it. `prototype/` on the
+`app/CLAUDE.md` holds the rules for working in it, including test-first
+development and an independent review by the `app-reviewer` agent
+(`.claude/agents/app-reviewer.md`) before a change is done. `prototype/` on the
 `proto/ui-v2` branch is the throwaway technology test it grew from.
 
 The app's types come from **`api_v2.schema.json`**, generated from the msgspec

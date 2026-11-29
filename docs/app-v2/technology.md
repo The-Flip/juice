@@ -155,6 +155,31 @@ and its colours, the redaction boundary, touch-target sizes, the command
 lifecycle, and a deliberate shadcn theme so the app does not have the stock
 look.
 
+It also sets how a change is made (§ "How to make a change" there):
+
+- **Test first, outside in.** A Playwright test of what the user does, against
+  the seeded server, before the code; Vitest tests first for every piece of
+  logic; every state of a screen tested, not just the happy one. Tests find
+  controls by role and name, so a missing accessible name fails a test, and
+  every screen gets an automated accessibility check (`@axe-core/playwright`).
+- **The domain in one place.** `src/domain/` is plain TypeScript with the
+  meaning of things (statuses, commands, operations, what the public sees) in
+  the words of `domain_model.md`; components only render.
+- **An independent reviewer.** The `app-reviewer` agent
+  (`.claude/agents/app-reviewer.md`) reviews each change for reliability,
+  simplicity and maintainability. It is given the diff and the screen's IA
+  section, not the author's explanation, so its reading isn't anchored on the
+  author's.
+- **A states gallery** (`/_states`, dev only) that renders every component in
+  every state, screenshotted with the rest.
+- **A person on a real phone** checks every new interaction; agents can't
+  judge feel.
+- **Hooks that enforce the checks** (`.claude/settings.json`,
+  `.claude/hooks/`): after every edit to an `app/` source file the type check
+  and lint run, and a failure goes straight back to Claude; before Claude
+  finishes with uncommitted `app/` changes, the unit tests run, and a failure
+  sends it back once. Both do nothing until `app/package.json` exists.
+
 ### 3.6 Served by juice, same origin, at `/app/`
 
 The built app is static files served by aiohttp, on the same origin as the API.

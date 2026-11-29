@@ -9,6 +9,31 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/app-check.sh",
+            "timeout": 120,
+            "statusMessage": "Type-checking and linting app/"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/app-tests.sh",
+            "timeout": 300,
+            "statusMessage": "Running app/ unit tests"
+          }
+        ]
+      }
     ]
   }
 }
