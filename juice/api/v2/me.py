@@ -9,18 +9,22 @@ and never 401s: "you are anonymous" is an answer, not a refusal.
 
 from __future__ import annotations
 
-from typing import Any
-
+import msgspec
 from aiohttp import web
 
 from juice.api.access import Access, access
+from juice.api.v2.wire import Me
 from juice.auth import is_authenticated
 
 
-def _identity(body: dict[str, Any]) -> web.Response:
+def _identity(body: Me) -> web.Response:
     # Varies by session and carries a name and an email: a shared cache that
     # kept it would hand one visitor's identity to the next.
-    return web.json_response(body, headers={"Cache-Control": "no-store"})
+    return web.Response(
+        body=msgspec.json.encode(body),
+        content_type="application/json",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @access(Access.ANON_READ)
@@ -30,25 +34,20 @@ async def handle_me(request: web.Request) -> web.Response:
     # (`is_authenticated`, `require_capability`), and this says so rather
     # than reporting an "authenticated" caller who can in fact do everything.
     if not is_authenticated(request):
-        return _identity({"audience": "anonymous", "capabilities": []})
+        return _identity(Me(audience="anonymous", capabilities=[]))
     if "user" not in request:
         return _identity(
-            {
-                "audience": "control_power",
-                "capabilities": ["control_power"],
-                "name": "",
-                "email": "",
-            }
+            Me(audience="control_power", capabilities=["control_power"], name="", email="")
         )
     capabilities = list(request.get("capabilities", []))
     user = request.get("user") or {}
     return _identity(
-        {
+        Me(
             # The §8 table's own words, so a client can compare against the
             # document rather than derive the level from the capability list.
-            "audience": "control_power" if "control_power" in capabilities else "authenticated",
-            "capabilities": capabilities,
-            "name": user.get("name", ""),
-            "email": user.get("email", ""),
-        }
+            audience="control_power" if "control_power" in capabilities else "authenticated",
+            capabilities=capabilities,
+            name=user.get("name", ""),
+            email=user.get("email", ""),
+        )
     )

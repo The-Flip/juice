@@ -12,6 +12,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+import msgspec
+from msgspec import UNSET
+
+from juice.api.v2.wire import Machine, MachineCalibration, PendingCommand
 from juice.commands import Command
 from juice.status import Axes, derive_status
 
@@ -76,28 +80,43 @@ def machine_view(
     every resync and holds all day, and sparkline floats dominate the payload.
     Series are served separately, and the live band comes from the stream.
     """
-    view: dict[str, Any] = {
-        "asset_id": asset_id,
-        "name": name,
-        "year": year,
-        "status": derive_status(axes),
-        "activity": axes.activity.value if axes.activity else None,
-        "activity_unknown_because": axes.activity_unknown_because,
-        "relay": axes.relay,
-        "draw_watts": None if axes.draw is None else round(axes.draw, 1),
-        "lock_mode": lock_mode,
-        "status_since": status_since.isoformat() if status_since else None,
-        "pending_command": _command_view(pending_command, public=public),
-        "plug_id": plug_id,
-        "device_id": device_id,
-        "strip": strip_name,
-        "outlet": outlet_number,
-        "calibration": {"calibrated": calibrated},
-    }
-    return redact(blank_when_unreachable(view), public=public)
+    status = derive_status(axes)
+    unreachable = status == "unreachable"
+    # The operator-only keys (OPERATOR_ONLY_KEYS). Anonymous callers get none
+    # of them: the fields stay UNSET, which msgspec omits from the object.
+    wiring = (
+        {}
+        if public
+        else {
+            "plug_id": plug_id,
+            "device_id": device_id,
+            "strip": strip_name,
+            "outlet": outlet_number,
+            "calibration": MachineCalibration(calibrated=calibrated),
+        }
+    )
+    machine = Machine(
+        asset_id=asset_id,
+        name=name,
+        year=year,
+        status=status,
+        activity=axes.activity.value if axes.activity else None,
+        activity_unknown_because=axes.activity_unknown_because,
+        # blank_when_unreachable, applied at construction: a dead strip's last
+        # values are not current ones.
+        relay=None if unreachable else axes.relay,
+        draw_watts=None if unreachable or axes.draw is None else round(axes.draw, 1),
+        lock_mode=lock_mode,
+        status_since=status_since.isoformat() if status_since else None,
+        pending_command=_command_view(pending_command, public=public),
+        **wiring,
+    )
+    # Callers (the floor, the stream's resync) still compose dicts; the wire
+    # type is the shape, and the API tests decode every response back into it.
+    return msgspec.to_builtins(machine)
 
 
-def _command_view(command: Command | None, *, public: bool) -> dict[str, Any] | None:
+def _command_view(command: Command | None, *, public: bool) -> PendingCommand | None:
     """The in-flight command, if any.
 
     `actor` is an OAuth email (see `_actor` in juice/server.py) and is dropped
@@ -108,17 +127,15 @@ def _command_view(command: Command | None, *, public: bool) -> dict[str, Any] | 
     """
     if command is None:
         return None
-    view: dict[str, Any] = {
-        "command_id": command.id,
-        "kind": command.kind,
-        "phase": command.phase,
-        "attempt": command.attempt,
-    }
-    if not public:
+    return PendingCommand(
+        command_id=command.id,
+        kind=command.kind,
+        phase=command.phase,
+        attempt=command.attempt,
         # Operators need this: two people converging on one machine have to see
         # who is already acting on it (user_needs.md J6).
-        view["actor"] = command.actor
-    return view
+        actor=UNSET if public else command.actor,
+    )
 
 
 def redact(view: dict[str, Any], *, public: bool) -> dict[str, Any]:

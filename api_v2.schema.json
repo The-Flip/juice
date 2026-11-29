@@ -1,0 +1,284 @@
+{
+  "$defs": {
+    "Machine": {
+      "additionalProperties": false,
+      "description": "One machine, its status derived once, server-side (\u00a73).",
+      "properties": {
+        "activity": {
+          "anyOf": [
+            {
+              "enum": [
+                "abandoned",
+                "attract",
+                "playing"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "activity_unknown_because": {
+          "anyOf": [
+            {
+              "enum": [
+                "no_measurement",
+                "not_drawing",
+                "uncalibrated",
+                "unmetered",
+                "unreachable"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "asset_id": {
+          "type": "string"
+        },
+        "calibration": {
+          "$ref": "#/$defs/MachineCalibration"
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "draw_watts": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lock_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "off",
+                "on"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "outlet": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pending_command": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PendingCommand"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plug_id": {
+          "type": "integer"
+        },
+        "relay": {
+          "anyOf": [
+            {
+              "enum": [
+                "off",
+                "on"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "abandoned",
+            "attract",
+            "no_draw",
+            "off",
+            "playing",
+            "powered",
+            "unreachable"
+          ]
+        },
+        "status_since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "strip": {
+          "type": "string"
+        },
+        "year": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "asset_id",
+        "name",
+        "year",
+        "status",
+        "activity",
+        "activity_unknown_because",
+        "relay",
+        "draw_watts",
+        "lock_mode",
+        "status_since",
+        "pending_command"
+      ],
+      "title": "Machine",
+      "type": "object"
+    },
+    "MachineCalibration": {
+      "additionalProperties": false,
+      "properties": {
+        "calibrated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "calibrated"
+      ],
+      "title": "MachineCalibration",
+      "type": "object"
+    },
+    "MachineList": {
+      "additionalProperties": false,
+      "properties": {
+        "machines": {
+          "items": {
+            "$ref": "#/$defs/Machine"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "machines"
+      ],
+      "title": "MachineList",
+      "type": "object"
+    },
+    "Me": {
+      "additionalProperties": false,
+      "description": "Which audience the caller is in (api_v2.md \u00a78). Never a 401.",
+      "properties": {
+        "audience": {
+          "enum": [
+            "anonymous",
+            "authenticated",
+            "control_power"
+          ]
+        },
+        "capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "email": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "audience",
+        "capabilities"
+      ],
+      "title": "Me",
+      "type": "object"
+    },
+    "PendingCommand": {
+      "additionalProperties": false,
+      "description": "A command in flight. `status` is observed; this is intent (\u00a71).",
+      "properties": {
+        "actor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "attempt": {
+          "type": "integer"
+        },
+        "command_id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "reboot",
+            "turn_off",
+            "turn_on"
+          ]
+        },
+        "phase": {
+          "enum": [
+            "accepted",
+            "awaiting_relay",
+            "confirmed",
+            "dispatching",
+            "failed",
+            "refused",
+            "retrying",
+            "superseded",
+            "timed_out"
+          ]
+        }
+      },
+      "required": [
+        "command_id",
+        "kind",
+        "phase",
+        "attempt"
+      ],
+      "title": "PendingCommand",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Generated by `python -m juice.api.v2.schema` from juice/api/v2/wire.py. Do not edit.",
+  "responses": {
+    "GET /api/v2/machines": {
+      "$ref": "#/$defs/MachineList"
+    },
+    "GET /api/v2/machines/{asset_id}": {
+      "$ref": "#/$defs/Machine"
+    },
+    "GET /api/v2/me": {
+      "$ref": "#/$defs/Me"
+    }
+  },
+  "title": "juice /api/v2"
+}
