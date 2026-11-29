@@ -30,6 +30,8 @@ from msgspec import UNSET, UnsetType
 from juice.commands import Kind, Phase
 from juice.status import Status, UnknownBecause
 
+LockMode = Literal["on", "off"]
+
 
 class Wire(msgspec.Struct, forbid_unknown_fields=True, kw_only=True):
     """Base for every wire type. `forbid_unknown_fields` is what lets a test
@@ -80,7 +82,7 @@ class Machine(Wire):
     # Null when unreachable: the last value seen is not a current one.
     relay: Literal["on", "off"] | None
     draw_watts: float | None
-    lock_mode: Literal["on", "off"] | None
+    lock_mode: LockMode | None
     status_since: str | None
     pending_command: PendingCommand | None
     # Operator-only: how the building is wired.

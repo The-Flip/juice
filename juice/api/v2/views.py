@@ -15,7 +15,7 @@ from typing import Any
 import msgspec
 from msgspec import UNSET
 
-from juice.api.v2.wire import Machine, MachineCalibration, PendingCommand
+from juice.api.v2.wire import LockMode, Machine, MachineCalibration, PendingCommand
 from juice.commands import Command
 from juice.status import Axes, derive_status
 
@@ -82,19 +82,6 @@ def machine_view(
     """
     status = derive_status(axes)
     unreachable = status == "unreachable"
-    # The operator-only keys (OPERATOR_ONLY_KEYS). Anonymous callers get none
-    # of them: the fields stay UNSET, which msgspec omits from the object.
-    wiring = (
-        {}
-        if public
-        else {
-            "plug_id": plug_id,
-            "device_id": device_id,
-            "strip": strip_name,
-            "outlet": outlet_number,
-            "calibration": MachineCalibration(calibrated=calibrated),
-        }
-    )
     machine = Machine(
         asset_id=asset_id,
         name=name,
@@ -106,14 +93,35 @@ def machine_view(
         # values are not current ones.
         relay=None if unreachable else axes.relay,
         draw_watts=None if unreachable or axes.draw is None else round(axes.draw, 1),
-        lock_mode=lock_mode,
+        lock_mode=_lock_mode(lock_mode),
         status_since=status_since.isoformat() if status_since else None,
         pending_command=_command_view(pending_command, public=public),
-        **wiring,
+        # The operator-only keys (OPERATOR_ONLY_KEYS). Anonymous callers get
+        # none of them: UNSET, which msgspec omits from the object.
+        plug_id=UNSET if public else plug_id,
+        device_id=UNSET if public else device_id,
+        strip=UNSET if public else strip_name,
+        outlet=UNSET if public else outlet_number,
+        calibration=UNSET if public else MachineCalibration(calibrated=calibrated),
     )
     # Callers (the floor, the stream's resync) still compose dicts; the wire
     # type is the shape, and the API tests decode every response back into it.
     return msgspec.to_builtins(machine)
+
+
+def _lock_mode(value: str | None) -> LockMode | None:
+    """The store keeps a lock as free text; the wire promises `on`, `off` or null.
+
+    A value outside those is a bug upstream, and an error here rather than a
+    string the app's types say cannot arrive.
+    """
+    if value is None:
+        return None
+    if value == "on":
+        return "on"
+    if value == "off":
+        return "off"
+    raise ValueError(f"unknown lock_mode {value!r}")
 
 
 def _command_view(command: Command | None, *, public: bool) -> PendingCommand | None:
