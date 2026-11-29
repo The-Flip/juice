@@ -134,7 +134,7 @@ def read_axes(
     )
 
 
-def derive_status(axes: Axes) -> str:
+def derive_status(axes: Axes) -> Status:
     """Collapse the axes to one displayed status. Total: never raises, never None.
 
     Order matters and encodes real precedence. Unreachable outranks everything
@@ -150,7 +150,16 @@ def derive_status(axes: Axes) -> str:
         return "no_draw"
     if axes.activity is None:
         return "powered"
-    return axes.activity.value
+    return _ACTIVITY_STATUS[axes.activity]
+
+
+# Each activity is also a status, by the same name. Spelled out rather than
+# `activity.value` so the return type is the `Status` literal, not any string.
+_ACTIVITY_STATUS: dict[Activity, Status] = {
+    Activity.ATTRACT: "attract",
+    Activity.PLAYING: "playing",
+    Activity.ABANDONED: "abandoned",
+}
 
 
 def legacy_power_status(axes: Axes) -> str:

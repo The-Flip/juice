@@ -1,0 +1,339 @@
+# V2 App — Information Architecture and Navigation
+
+
+## 1. The model: hub and spoke
+
+Apple's hub-and-spoke pattern has one home screen (the hub) that leads to a
+set of self-contained areas (the spokes). You go out to a spoke, do one thing,
+and come back. Spokes do not link sideways to each other; the way between two
+spokes is through the hub.
+
+It fits juice because the use is lopsided. About 90% of visits are opening,
+closing, or checking the floor (`user_needs.md` §3, Tier 1). Those belong **on
+the hub itself**, so the most common visit never leaves the home screen. The
+less frequent work sits one level out, and expert work goes as deep as it
+needs to, without cluttering the path that front desk staff use every day.
+
+Two refinements to the pure pattern, both deliberate:
+
+1. **Machines are reachable from anywhere.** A machine's name, wherever it
+   appears (a problem row, an audit entry, a circuit's outlet list), links to
+   that machine's page. That is a link to an *object*, not a sideways jump
+   between spokes, and it is what makes "find the machine" fast. Search is on
+   every screen for the same reason.
+2. **Spokes get deeper for experts.** The front desk path is at most one level
+   below the hub. Maintainer work goes to two levels, and administrators to
+   three or four. Each level down is a narrower question about the same thing
+   (the floor → a circuit → a strip → an outlet), never a new subject.
+
+### Navigation rules
+
+- **Home is always one tap away.** Every screen has a "Floor" home control in
+  the same place. Nothing more than one *Back* from a spoke's top level.
+- **Back goes up, not back in time.** The hierarchy is stable, so Back from a
+  strip always goes to its circuit, however you arrived.
+- **Every screen has a URL**, and machines are addressed by `asset_id`
+  (`/m/M0021`), never by outlet, so bookmarks survive a machine moving.
+- **Search is on every screen** and finds machines by name or asset tag. On the
+  hub it is a field; elsewhere it is an icon in the header.
+- **One status vocabulary everywhere.** Every screen renders the seven
+  statuses from `status_vocabulary.md` the same way, with the same colours.
+- **Public is staff-minus.** Visitors see the same screens with actions,
+  wiring, actor names and cost left out, plus more explanatory text. There is
+  no second navigation for the public.
+
+---
+
+## 2. The map
+
+```text
+                              ┌──────────────────────────┐
+                              │        HUB · Floor       │  /
+                              │  search · needs attention│
+                              │  open/close · floor now  │
+                              └────────────┬─────────────┘
+      ┌──────────────┬──────────────┬──────┴───────┬──────────────┬──────────────┐
+      ▼              ▼              ▼              ▼              ▼              ▼
+  Machines        Activity       Usage        Power & cost   Environment      About
+  /machines       /activity      /usage        /power         /environment     /about
+      │              │                            │
+      ▼              ▼                            ├─ Energy by machine
+   Machine        Operation                       ├─ Cost  (staff)
+   /m/:asset_id   /activity/op/:id                └─ Circuits /power/circuits
+      │                                                 │
+      ├─ History    /m/:id/history                      ▼
+      ├─ Events     /m/:id/events                    Circuit  /power/circuits/:id
+      ├─ Incidents  /m/:id/incidents (overload)         │
+      └─ Wiring     /m/:id/wiring ──────────┐           ▼
+                                            └──────▶ Strip   /power/strips/:device_id
+                                                        │
+                                                        ▼
+                                                     Outlet  /power/outlets/:plug_id
+```
+
+Depth by audience:
+
+| Depth | Screens | Mainly for |
+|---|---|---|
+| 0 | Hub | Front desk, everyone |
+| 1 | Machines, Machine, Activity, Usage, Power & cost, Environment, About | Front desk (Machine), maintainers, public |
+| 2 | Machine history / events / incidents / wiring, Operation, Circuits | Maintainers, administrators |
+| 3–4 | Circuit → Strip → Outlet | Administrators |
+
+---
+
+## 3. The hub (`/`)
+
+The screen staff open first, the screen the front-desk tablet shows all day,
+and the screen the public lands on. Top to bottom, on a phone:
+
+1. **Header.** "juice", a search field, and the sign-in state. A session that
+   has *ended* (as opposed to a visitor who never signed in) gets a banner
+   with a one-tap "Sign in again", because a silently expired session looks
+   like broken buttons (`user_needs.md` §4.7).
+
+2. **Needs attention.** Only appears when something is wrong, so an empty
+   state means "all is well". In order of urgency:
+   - **Turned off by juice.** Overload shutdowns, with when and a link to the
+     incident. These stay listed until someone acknowledges them, because
+     nobody was watching when it happened. *(README: "If a machine has been
+     automatically turned off, they should easily become aware of that too.")*
+   - **Abandoned games.** Each row has the machine name, how long, and a
+     **Reboot** button with a confirmation. This is the one place an action
+     appears outside a machine's own page, because it is the most frequent
+     daytime task and a detour would cost the front desk a tap every time.
+     A note says the list only covers machines juice can classify.
+   - **No draw.** Outlet on, machine drawing nothing: switched off at the
+     machine, or faulty.
+   - **Infrastructure,** grouped separately: unreachable strips, the
+     collector offline. One line per strip naming the machines it affects.
+   - **Locked machines** as a single collapsed line ("3 machines locked off"),
+     expandable. They are not problems, but the next person needs to know
+     they are deliberate.
+
+3. **Open and close.** The museum's daily power control: **Turn all on** and
+   **Turn all off**. Rules that come from the constraints:
+   - **Neither runs on one tap.** Each opens a confirmation sheet that says
+     what will happen: "Turns on 31 machines, one at a time, oldest
+     first. Skips 2 locked off." (Figures illustrative.) For all-off it lists the machines currently
+     in play, which will be skipped, so nobody's game is interrupted by
+     accident. The sheet's confirm button is a press-and-hold so a stray tap in
+     a pocket does nothing.
+   - **A running operation replaces the buttons** with its progress: "Turning
+     on · 12 of 31 · started by Dana 40 s ago", with Cancel. Machines light up
+     on the floor grid in sequence, which shows the gradual turn-on (and looks
+     good doing it). Tapping it opens the Operation screen.
+   - **When it finishes,** a summary stays on the hub until dismissed: what
+     came on, what failed, what was skipped and why. "3 machines didn't come
+     up" must not disappear when the progress bar does.
+
+4. **The floor now.** Headline counts (on, in play, problems) and a grid of
+   every machine as a tile, coloured by status, grouped by strip so it matches
+   the room. Tapping a tile opens the machine. On the tablet this is the bulk
+   of the screen and must be readable from three feet away.
+
+5. **Spokes.** A list of the six spokes, each with a one-line live summary
+   ("Activity · Dana rebooted Godzilla 3 min ago", "Environment · 71°F, CO₂
+   640 ppm"), so the hub hints at what is inside before you tap.
+
+---
+
+## 4. The spokes
+
+### Machines (`/machines`) — find one machine
+
+For the front desk rebooting by name and for maintainers looking for a
+specific machine. Search at the top (auto-focused), then the full list with
+two arrangements:
+
+- **By name** (A–Z, the default), status shown on each row.
+- **By location:** grouped by strip, in the order the strips sit on the floor,
+  for "the one by the window" or "the third one on that row".
+
+A filter row narrows by status (in play, off, locked, problems). Every row
+leads to the machine.
+
+### Machine (`/m/:asset_id`) — one machine, now
+
+The second most important screen. A maintainer can do everything they need
+here, and the front desk can reboot from it.
+
+1. **Status** in large type, with how long it has been that way, and the
+   reason when juice cannot say more ("uncalibrated — play time not
+   measurable").
+2. **Actions:** On, Off, Reboot, and **Lock** (lock on / lock off / unlock).
+   A command in progress shows *pending → confirmed / failed*, with the retry
+   count, and disables the buttons; a reboot while the machine is in play asks
+   first. A locked machine shows who locked it and when, and its On, Off and
+   Reboot are replaced by Unlock: the server refuses a reboot of a locked
+   machine in either direction, and refuses power in the direction the lock
+   forbids.
+3. **Who did what recently:** the last few power events with actor and time
+   ("Dana turned this off 2 min ago"), so two people converging on one machine
+   can see what has been tried.
+4. **Draw, last hour:** a small live chart.
+5. **Links one level down:** History, Events, Incidents (only when there have
+   been any), Wiring.
+
+Level 2 below the machine, for maintainers:
+
+| Screen | Answers |
+|---|---|
+| **History** `/m/:id/history` | Power and play over 24 h / 7 d / 30 d / 1 y; total energy, hours in play, typical draw |
+| **Events** `/m/:id/events` | The full audit log for this machine, paginated |
+| **Incidents** `/m/:id/incidents` | Each overload shutdown: the draw against baseline and threshold, the FlipFix report filed, whether it recurred |
+| **Wiring** `/m/:id/wiring` | Its outlet, strip and circuit, with links into Power & cost; the alias that assigns it; any assignment conflict |
+
+### Activity (`/activity`) — what has been happening
+
+The museum-wide audit log: power events from people and from juice, newest
+first, filterable by machine, person, source (manual / bulk / juice) and
+result. A bulk run is one collapsed entry that opens its **Operation** screen
+(`/activity/op/:id`), which lists every machine in the run with its outcome
+and skip reason. Staff only, since it names people; visitors get the spoke
+without actor names.
+
+### Usage (`/usage`) — when is The Flip busy
+
+Play hours per machine and the busy grid (day of week × hour), over a chosen
+window. Public, and the spoke pinball fans will spend longest in, so it
+carries the most explanation: what "in play" means, and why some machines
+cannot be measured. Each machine row links to its machine page.
+
+### Power & cost (`/power`) — usage, cost, capacity
+
+For administrators.
+
+- **Level 1:** energy over time and by machine; **cost** by machine and over
+  time (staff only), with a monthly view meant to be compared against the
+  electricity bill.
+- **Circuits** (`/power/circuits`): every circuit with its peak against its
+  breaker rating, for planning additions and moves.
+- **Circuit** → **Strip** → **Outlet**: each level shows the same things
+  narrower (draw, peak, what is plugged in), down to a single outlet, its
+  alias and the machine it is assigned to.
+- **Assignment health**, at the Circuits level: untagged outlets drawing
+  power, machines on two outlets, outlets that have gone quiet. This is the
+  web form of `juice doctor`.
+
+### Environment (`/environment`)
+
+Current conditions per sensor (temperature, humidity, CO₂, particulates,
+noise) and their history. Public. One level only.
+
+### About (`/about`)
+
+What The Flip is, what juice does, what the colours mean, and links out. The
+public's starting point for "what am I looking at?". Staff will rarely visit;
+it costs them nothing to have it at the bottom of the hub.
+
+---
+
+## 5. Tasks, mapped
+
+How many taps from the hub each task in the README takes. Depth 0 means it is
+done on the hub.
+
+| Who | Task | Where | Depth |
+|---|---|---|---|
+| Front desk | Turn everything on in the morning | Hub → confirm sheet | 0 |
+| Front desk | Turn everything off at night, without interrupting games | Hub → confirm sheet (lists games in play) | 0 |
+| Front desk | Notice abandoned games and reboot them | Hub, Needs attention → Reboot | 0 |
+| Front desk | Find a machine by name and reboot it | Hub search → Machine → Reboot | 1 |
+| Front desk | Notice a machine juice turned off | Hub, Needs attention | 0 |
+| Maintainer | Find a machine by name or location | Hub search, or Machines → by location | 1 |
+| Maintainer | Turn it off / on, reboot it, lock it | Machine | 1 |
+| Maintainer | Look at its history, graphs, stats, events | Machine → History / Events / Incidents | 2 |
+| Administrator | Power used, overall and by machine | Power & cost | 1 |
+| Administrator | Cost by machine and over time | Power & cost | 1 |
+| Administrator | Environmental conditions, now and over time | Environment | 1 |
+| Administrator | When is The Flip busy? | Usage | 1 |
+| Administrator | Circuits and strips, for planning moves | Power & cost → Circuits → Circuit → Strip | 2–3 |
+| Administrator, maintainer, front desk | Adjust outlet assignments | Machine → Wiring, or Power & cost → … → Outlet | 2–4 |
+| Public | Poke around | Hub → any spoke; About for explanation | 0–2 |
+
+---
+
+## 6. Public and signed-in views
+
+Signing in is the only distinction (README: "Only logged-in users can take
+action. Beyond that we don't need roles yet."). What changes:
+
+| | Public | Signed in |
+|---|---|---|
+| Hub: Needs attention | Shown, without actions | With Reboot buttons |
+| Hub: Open and close | Hidden | Shown |
+| Floor grid | One run of tiles (the API gives the public no strip grouping) | Grouped by strip |
+| Machine actions, lock | Hidden | Shown |
+| Actor names (who did what) | Hidden | Shown |
+| Cost | Hidden | Shown |
+| Wiring, circuits, strips, outlets | Hidden | Shown |
+| Explanatory text | Expanded by default | Collapsed, one tap away |
+
+A hidden spoke is left off the hub's list rather than shown locked.
+
+---
+
+## 7. Devices
+
+- **Phone** is the design target: one column, thumb-sized targets, everything
+  above reachable with one hand.
+- **Front-desk tablet** shows the same hub, with the floor grid larger and
+  Needs attention beside it rather than above. It is left on all day, so it
+  must recover on its own from a dropped connection and a lost session. A
+  dedicated kiosk layout is an open question (`user_needs.md` §7).
+- **Laptop** uses the same screens; level-2-and-deeper administrator screens
+  can use the width for side-by-side charts. No separate navigation.
+
+---
+
+## 8. Gaps against what exists
+
+Things this map needs that `/api/v2` does not provide yet. Each is a decision
+or a server change to make before building the screen that depends on it.
+
+1. **Lock and unlock.** The API reports `lock_mode` and refuses commands a lock
+   forbids, but has no endpoint to set one. Locks also don't record who set
+   them or why, which the Machine screen wants to show.
+2. **Outlet assignment.** The README says administrators, maintainers and
+   front desk will adjust assignments. Today assignment is driven entirely by
+   the Kasa outlet alias, and `user_needs.md` J7 deliberately says the UI
+   should guide and verify a relabel rather than offer a competing manual
+   mapping. **Decide which:** the README's intent or J7's constraint. Until
+   then, Wiring and Outlet screens show the assignment and its health,
+   read-only.
+3. **Per-machine draw history.** There is no v2 endpoint for a machine's
+   readings over time (finding 8 in `api_v2_findings.md` on the
+   `proto/ui-v2` branch), which History and Incidents both need.
+4. **Overload incidents.** Nothing in v2 reports a shutdown's trailing draw,
+   baseline and threshold, or the FlipFix report it filed. The hub's "Turned
+   off by juice" list can be built from power events with `source: overload`;
+   the Incidents screen cannot be built yet.
+5. **Acknowledging an auto-off.** Keeping "Turned off by juice" on the hub
+   until someone acknowledges it needs somewhere to store the
+   acknowledgement, shared between operators.
+6. **Why a bulk operation skipped a machine.** The API cannot say a machine was
+   skipped because it was in play (finding 11 on `proto/ui-v2`), which the
+   all-off summary needs.
+7. **Environment.** `/api/v2` has no air endpoint.
+8. **Floor order of strips.** "By location" needs the strips in the order they
+   sit on the floor. Nothing records that today.
+
+---
+
+## 9. Open questions
+
+- **Is reboot from the hub too easy?** Putting Reboot on abandoned-game rows
+  saves the most common daytime task a tap, but a confirmation is the only
+  thing between a misread row and a live game ending.
+- **How long do finished results stay on the hub?** The all-on summary and
+  "Turned off by juice" both persist. Until dismissed, until the next
+  operation, or for a fixed time?
+- **Do operators think in floor areas** (front room, back row) rather than
+  strips? If so, "by location" and the floor grid should group by area.
+  (`user_needs.md` §7.)
+- **Does Environment earn a spoke,** or is it a line on the hub? Depends on
+  whether anyone checks it before the room feels stuffy (`user_needs.md` J14).
+- **"I'm on it."** Is the recent-events list on a machine enough for two
+  people converging on one problem, or is a shared marker worth building?
+  (`user_needs.md` J6.)

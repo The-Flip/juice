@@ -34,6 +34,20 @@ v1. Access is declared per route with `@access(...)` and enforced in the auth
 middleware, so a handler cannot forget a capability check. v1 (`/api/*`) is
 frozen but still serving the old UI; do not build new features on it.
 
+### The v2 web app
+
+The new web UI will live in `app/` (not scaffolded yet). Its design documents
+are in `docs/app-v2/` — roles and tasks (`README.md`), screens and navigation
+(`information_architecture.md`), stack and setup (`technology.md`) — and
+`app/CLAUDE.md` holds the rules for working in it. `prototype/` on the
+`proto/ui-v2` branch is the throwaway technology test it grew from.
+
+The app's types come from **`api_v2.schema.json`**, generated from the msgspec
+types in `juice/api/v2/wire.py` (`uv run python -m juice.api.v2.schema`) and
+committed. Change a v2 payload and that file changes too;
+`tests/test_api_v2_schema.py` fails until it is regenerated, and decodes real
+responses strictly into their types. Not every v2 route is typed yet.
+
 ### The `/api/v2` TUI
 
 `juice/tui/` is a read-only terminal client for `/api/v2` — a machine table plus
