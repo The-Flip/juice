@@ -45,17 +45,112 @@ Against production, only with writes off and only when asked: see the prototype
 notes on `proto/ui-v2` (`prototype/README.md`). An operator session cookie is a
 live 30-day credential; never print it, commit it, or put it in a command line.
 
-## Checking your work
+## How to make a change
 
-Before saying a change is done, all of these pass:
+Small slices: one screen, or one state of one screen, at a time. Each slice
+goes through these steps in order.
+
+### 1. Plan
+
+Before code, write down what the slice does, in the IA doc's words, and what
+"done" looks like as a list of things a user can see or do. For a new screen,
+show the plan and wait for agreement before building.
+
+### 2. Test first
+
+- **Outside in.** Start with a Playwright test against the seeded server that
+  does what the user does: "logged in, tap Reboot on an abandoned game, see
+  Rebooting…, then Attract". Run it and watch it fail.
+- **Then the pieces.** For each piece of logic the slice needs, write a Vitest
+  test, watch it fail **for the reason you expect**, write the least code that
+  passes, then tidy with the tests green.
+- **Never weaken a test to make it pass.** If a test was wrong, fix it in its
+  own step and say why.
+- **Every state, not just the happy one.** For each screen, test: loading;
+  empty; error; logged out; a session that ended; the stream dropped and
+  recovered; a command pending, confirmed, failed and refused; a machine
+  unreachable; a machine locked. The fixture server's `--with-problems` and
+  `--interactive` give you most of these for real.
+- **Query by role and label** (`getByRole('button', { name: 'Reboot' })`),
+  never by class or test id. That is how a screen reader sees the page, so a
+  test that can't find a control by its name has found an accessibility bug.
+- **Control time.** Code reads the clock through one injected source; tests
+  use fake timers. "Abandoned for 12 min" must be testable without waiting.
+
+### 3. Check it yourself
+
+All of these pass before a change is called done:
 
     npm run typecheck     # tsc -b, strict
     npm run lint          # oxlint; React rules are errors, not warnings
     npm test              # vitest
+    npm run e2e           # Playwright against the seeded server, with axe
     npm run screenshots   # every screen, phone + tablet, logged out + in
 
+Two hooks enforce part of this (`.claude/hooks/`): every edit to an `app/`
+source file runs the type check and lint, and finishing with uncommitted `app/`
+changes runs the unit tests. Their failures come back to you; fix them rather
+than working around them. The e2e tests and screenshots are still yours to run.
+
 **Look at the screenshots.** Don't judge a screen from its source. Compare
-against the IA doc's description of that screen, at 390 × 844 first.
+against the IA doc's description of that screen, at 390 × 844 first. Check:
+can you tell every status apart at a glance, is every tap target big enough,
+does anything overflow or truncate a machine's name?
+
+### 4. Independent review
+
+Run the **`app-reviewer`** agent (`.claude/agents/app-reviewer.md`) on the
+change. Give it the diff, the IA section for the screen, and the commands to
+run, **not** your account of what the change does or why it is right: the
+point is a reading that isn't anchored on yours.
+
+Fix each finding, or say why not. Report to the user what the reviewer found,
+what you changed, and anything you declined, with the reason.
+
+### 5. A person checks it on a phone
+
+Agents can't judge how a screen feels: whether a press-and-hold is too long,
+whether a list scrolls well, whether text reads in the museum's light. Ask the
+user to try any new interaction on a real phone before calling it finished.
+
+## The domain, expressed once
+
+The app's correctness lives in its domain code. Keep that code small, plain and
+obvious, and keep it out of components.
+
+- **`src/domain/` is plain TypeScript, no React.** Statuses and their labels
+  and colours, the command lifecycle, a bulk operation's progress and skip
+  reasons, what a logged-out viewer may see, durations and watts as text. Every
+  function there has Vitest tests.
+- **Components render; the domain decides.** If a component contains an `if`
+  about what something *means* ("is this machine a problem?", "can this be
+  rebooted?"), that decision belongs in `src/domain/` with a test, and the
+  component calls it.
+- **One word per concept, the same everywhere:** code, UI text, tests and
+  docs. Use the words in `domain_model.md` and `status_vocabulary.md`:
+  machine, strip, outlet, circuit, command, operation, status, relay, draw,
+  activity, lock. Not "device" in the UI (it's a strip), not "plug" (outlet),
+  not "state" (status, or activity). API keys keep their names (`device_id`,
+  `plug_id`); the words around them don't follow.
+- **Make illegal states unrepresentable.** Model each thing that can be in
+  several states as a discriminated union, not a set of booleans. A command is
+  `pending | confirmed | failed | refused`, never `isPending && !isFailed`.
+- **Switch exhaustively.** Every `switch` on a status, phase or kind ends in a
+  `never` check, so adding a value to the API fails the type check everywhere
+  it needs handling.
+- **Name things for what they are in the museum**, not for how they are built:
+  `abandonedGames(floor)`, not `filterMachinesByStatus(machines, 'abandoned')`.
+  Read aloud, domain code should make sense to the front desk.
+- **Small and boring beats clever.** No abstraction until the third use, no
+  generic helpers for one caller, no layer that only forwards calls.
+
+## A states gallery
+
+A dev-only route, `/_states`, renders every component in every state side by
+side: each of the seven statuses, a command in each phase, locked on and off,
+logged out, a long machine name, an empty list. It is screenshotted with the
+rest, so a visual change to any state shows up without having to arrange that
+state on a live server.
 
 ## Rules
 
@@ -126,9 +221,19 @@ against the IA doc's description of that screen, at 390 × 844 first.
 - Use the project theme in `src/index.css`. No stock shadcn look, no gradients,
   no decorative colour: colour carries status.
 
+### Reliability
+
+- **The tablet runs all day.** The stream reconnects on its own with backoff,
+  resyncs from `/floor` when it does, and the screen says when it is showing
+  stale data. Playwright covers this by taking the page offline and back.
+- **Never fail silently.** Every error a user could cause or suffer has
+  visible text that says what happened and what to do. No empty `catch`.
+- **No unhandled promise.** Every async call in an event handler is awaited
+  or its error is caught and shown.
+
 ### Code
 
 - One screen per file in `src/screens/`, named after the IA's screen names.
 - Keep components small enough to test; logic that can be a plain function is
-  one, with a Vitest test.
+  one, in `src/domain/`, with a Vitest test.
 - Don't import anything from `juice/` (Python) or `juice/web/` (v1).
