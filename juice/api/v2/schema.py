@@ -17,16 +17,16 @@ from pathlib import Path
 import click
 import msgspec
 
-from juice.api.v2.wire import RESPONSES, UNION_NAMES
+from juice.api.v2.wire import RESPONSES, SHARED, UNION_NAMES
 
 SCHEMA_PATH = Path(__file__).resolve().parents[3] / "api_v2.schema.json"
 
 
 def generate() -> str:
     """The schema as the exact text to commit: stable key order, trailing newline."""
-    types = list(RESPONSES.values())
+    types = list(RESPONSES.values()) + SHARED
     roots, components = msgspec.json.schema_components(types, ref_template="#/$defs/{name}")
-    roots = list(roots)
+    roots = list(roots)[: len(RESPONSES)]
     # A union root has no name; give it one, so clients get a type for it.
     for i, route in enumerate(RESPONSES):
         if route in UNION_NAMES:

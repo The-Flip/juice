@@ -13,6 +13,47 @@ export interface JuiceApiV2 {
   [k: string]: unknown
 }
 /**
+ * 200: nothing to follow; the machine was already where it was asked to be.
+ *
+ * This interface was referenced by `JuiceApiV2`'s JSON-Schema
+ * via the `definition` "AlreadyThere".
+ */
+export interface AlreadyThere {
+  already: boolean
+  ok: boolean
+}
+/**
+ * 202: the device call has started. Follow `command_id` on the stream.
+ *
+ * This interface was referenced by `JuiceApiV2`'s JSON-Schema
+ * via the `definition` "CommandAccepted".
+ */
+export interface CommandAccepted {
+  command_id: string
+  expect: CommandExpect
+  kind: 'reboot' | 'turn_off' | 'turn_on'
+  stream: string
+  terminal_phases: (
+    | 'accepted'
+    | 'awaiting_relay'
+    | 'confirmed'
+    | 'dispatching'
+    | 'failed'
+    | 'refused'
+    | 'retrying'
+    | 'superseded'
+    | 'timed_out'
+  )[]
+  timeout_ms: number
+}
+/**
+ * This interface was referenced by `JuiceApiV2`'s JSON-Schema
+ * via the `definition` "CommandExpect".
+ */
+export interface CommandExpect {
+  relay: 'off' | 'on'
+}
+/**
  * A command's lifecycle (§6): one frame per phase it reaches.
  *
  * This interface was referenced by `JuiceApiV2`'s JSON-Schema
@@ -46,11 +87,58 @@ export interface CommandEvent {
   type: 'command'
 }
 /**
+ * The command a `command_in_flight` refusal is waiting on.
+ *
  * This interface was referenced by `JuiceApiV2`'s JSON-Schema
- * via the `definition` "CommandExpect".
+ * via the `definition` "CommandHolder".
  */
-export interface CommandExpect {
-  relay: 'off' | 'on'
+export interface CommandHolder {
+  actor: string
+  attempt: number
+  command_id: string
+  kind: 'reboot' | 'turn_off' | 'turn_on'
+  phase:
+    | 'accepted'
+    | 'awaiting_relay'
+    | 'confirmed'
+    | 'dispatching'
+    | 'failed'
+    | 'refused'
+    | 'retrying'
+    | 'superseded'
+    | 'timed_out'
+}
+/**
+ * This interface was referenced by `JuiceApiV2`'s JSON-Schema
+ * via the `definition` "ErrorBody".
+ */
+export interface ErrorBody {
+  error: ErrorDetail
+}
+/**
+ * This interface was referenced by `JuiceApiV2`'s JSON-Schema
+ * via the `definition` "ErrorDetail".
+ */
+export interface ErrorDetail {
+  code: string
+  detail?: ErrorContext
+  message: string
+}
+/**
+ * What makes an error actionable. Each code sends the keys it has.
+ *
+ * This interface was referenced by `JuiceApiV2`'s JSON-Schema
+ * via the `definition` "ErrorContext".
+ */
+export interface ErrorContext {
+  allowed?: string[]
+  candidates?: number[]
+  command?: CommandHolder
+  hours?: number
+  lock_mode?: 'off' | 'on'
+  max_days?: number
+  operation?: {}
+  requested_days?: number
 }
 /**
  * One machine, its status derived once, server-side (§3).

@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import type { Machine as MachineData } from '@/api/schema'
 import { useMachine } from '@/api/machines'
 import { LoadError } from '@/components/LoadError'
+import { MachineActions } from '@/components/MachineActions'
 import { MachineStatus } from '@/components/MachineStatus'
 import { useSession } from '@/api/me'
 import { identityText, machineLoadProblem, twoOutletsText, wiringText } from '@/domain/machines'
@@ -10,7 +11,7 @@ import { withLive } from '@/domain/stream'
 import { useConnection, useLastTickWhileDown, useLiveMachine } from '@/floor/store'
 import { useNow } from '@/lib/useNow'
 
-/** A machine's page (`/m/:asset_id`, IA §4 "Machine"): what it is doing now, and since when. */
+/** A machine's page (`/m/:asset_id`, IA §4 "Machine"): what it is doing now, and since when, and switching it. */
 export function Machine() {
   const { assetId = '' } = useParams()
   const machine = useMachine(assetId)
@@ -82,6 +83,10 @@ function Details({ machine: read, readAt }: { machine: MachineData; readAt: numb
       {/* In full, however long: this is the one place the name is never clipped. */}
       <h1 className="text-2xl font-semibold break-words">{machine.name}</h1>
       <p className="text-muted-foreground">{identityText(machine)}</p>
+      {/* Above the status, so the status stays in view as a command changes it. */}
+      <div className="mt-4 empty:hidden">
+        <MachineActions machine={machine} readAt={readAt} />
+      </div>
       <div className="mt-4">
         <MachineStatus machine={machine} now={now} asOf={down ? Math.max(readAt, lastTick ?? 0) : null} />
       </div>

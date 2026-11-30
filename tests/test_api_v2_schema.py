@@ -213,3 +213,74 @@ def test_a_union_response_must_be_named(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(schema, "RESPONSES", {"GET /api/v2/stream": wire.StreamFrame})
     with pytest.raises(ValueError, match="GET /api/v2/stream"):
         schema.generate()
+
+
+# --- Writes, and the error body -------------------------------------------------
+
+
+class _Plug:
+    alias = "Godzilla"
+
+    async def turn_on(self) -> None:
+        pass
+
+    async def turn_off(self) -> None:
+        pass
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("route", "path", "body"),
+    [
+        ("POST /api/v2/machines/{asset_id}/power", "/api/v2/machines/M0001/power", {"on": False}),
+        ("POST /api/v2/machines/{asset_id}/reboot", "/api/v2/machines/M0001/reboot", None),
+    ],
+)
+async def test_a_write_answers_with_its_wire_type(
+    store: Store, route: str, path: str, body: dict | None
+) -> None:
+    state = _state()
+    state.plug_objects[1] = _Plug()
+    async with TestClient(TestServer(_app(state, store))) as client:
+        await client.get("/login")
+        resp = await client.post(path, json=body)
+        assert resp.status == 202, await resp.text()
+        _decode(await resp.read(), route)
+
+
+@pytest.mark.asyncio
+async def test_errors_match_the_error_body(store: Store) -> None:
+    """Each refusal a machine's page branches on, as the app will receive it."""
+    from juice.api.v2.wire import ErrorBody
+
+    locked = _state()
+    locked.plug_objects[1] = _Plug()
+    locked.lock_modes["M0001"] = "on"
+    busy = _state()
+    busy.plug_objects[1] = _Plug()
+    busy.commands.open(kind="reboot", plug_id=1, actor="dana@example.org", source="manual")
+
+    bodies = []
+    for state, login, path in [
+        (_state(), False, "/api/v2/machines/M0001/power"),  # 401
+        (_state(), True, "/api/v2/machines/M9999/power"),  # 404 unknown_machine
+        (_state(), True, "/api/v2/machines/M0001/power"),  # 409 not_controllable
+        (locked, True, "/api/v2/machines/M0001/power"),  # 409 machine_locked
+        (busy, True, "/api/v2/machines/M0001/power"),  # 409 command_in_flight
+    ]:
+        async with TestClient(TestServer(_app(state, store))) as client:
+            if login:
+                await client.get("/login")
+            resp = await client.post(path, json={"on": False})
+            assert resp.status >= 400
+            bodies.append(msgspec.json.decode(await resp.read(), type=ErrorBody, strict=True))
+
+    assert [b.error.code for b in bodies] == [
+        "unauthenticated",
+        "unknown_machine",
+        "not_controllable",
+        "machine_locked",
+        "command_in_flight",
+    ]
+    assert bodies[3].error.detail.lock_mode == "on"
+    assert bodies[4].error.detail.command.actor == "dana@example.org"

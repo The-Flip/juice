@@ -15,7 +15,7 @@ import type { Me } from '@/api/schema'
  */
 export type Session =
   | { kind: 'visitor' }
-  | { kind: 'signed_in'; name: string; canControlPower: boolean }
+  | { kind: 'signed_in'; name: string; actor: string | null; canControlPower: boolean }
   | { kind: 'ended' }
 
 export function sessionFrom(me: Me, wasSignedIn: boolean): Session {
@@ -27,6 +27,9 @@ export function sessionFrom(me: Me, wasSignedIn: boolean): Session {
       return {
         kind: 'signed_in',
         name: me.name || 'Signed in',
+        // What the server puts in a command's `actor` for this person (email,
+        // else name), so the app can tell their command from someone else's.
+        actor: me.email || me.name || null,
         canControlPower: me.capabilities.includes('control_power'),
       }
     default: {

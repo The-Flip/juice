@@ -13,23 +13,28 @@ describe('sessionFrom', () => {
 
   it('is signed in with power control', () => {
     const me: Me = { audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'd@x' }
-    expect(sessionFrom(me, false)).toEqual({ kind: 'signed_in', name: 'Dana', canControlPower: true })
+    expect(sessionFrom(me, false)).toEqual({ kind: 'signed_in', name: 'Dana', actor: 'd@x', canControlPower: true })
   })
 
   it('is signed in without power control', () => {
     const me: Me = { audience: 'authenticated', capabilities: [], name: 'Sam', email: 's@x' }
-    expect(sessionFrom(me, true)).toEqual({ kind: 'signed_in', name: 'Sam', canControlPower: false })
+    expect(sessionFrom(me, true)).toEqual({ kind: 'signed_in', name: 'Sam', actor: 's@x', canControlPower: false })
+  })
+
+  it('is known by name in commands when the server has no email for them', () => {
+    const me: Me = { audience: 'control_power', capabilities: ['control_power'], name: 'Dana' }
+    expect(sessionFrom(me, false)).toEqual({ kind: 'signed_in', name: 'Dana', actor: 'Dana', canControlPower: true })
   })
 
   it('still says signed in when the server knows no name', () => {
     const me: Me = { audience: 'control_power', capabilities: ['control_power'], name: '', email: '' }
-    expect(sessionFrom(me, false)).toEqual({ kind: 'signed_in', name: 'Signed in', canControlPower: true })
+    expect(sessionFrom(me, false)).toEqual({ kind: 'signed_in', name: 'Signed in', actor: null, canControlPower: true })
   })
 })
 
 describe('staysRemembered', () => {
   it('remembers a signed-in browser, and keeps remembering after the session ends', () => {
-    expect(staysRemembered({ kind: 'signed_in', name: 'Dana', canControlPower: true })).toBe(true)
+    expect(staysRemembered({ kind: 'signed_in', name: 'Dana', actor: 'd@x', canControlPower: true })).toBe(true)
     expect(staysRemembered({ kind: 'ended' })).toBe(true)
   })
 

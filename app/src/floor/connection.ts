@@ -26,9 +26,6 @@ export function startFloorStream(resync: () => Promise<unknown>): () => void {
   const floor = useFloor.getState()
   let link: Link = NEW_LINK
   let failures = 0
-  // Whatever happened while no connection worked was missed, even if the
-  // first one never got as far as a hello.
-  let missedSome = false
 
   let lastResyncAt: number | null = null
   let resyncTimer: ReturnType<typeof setTimeout> | undefined
@@ -46,10 +43,15 @@ export function startFloorStream(resync: () => Promise<unknown>): () => void {
       resyncTimer = undefined
       resyncing = true
       lastResyncAt = Date.now()
+      const liveBefore = useFloor.getState().live
       resync()
-        .then(() => floor.clearLive())
+        // The read replaces what the ticks said, unless a tick came while it
+        // ran: that one may be newer than the read, and is kept.
+        .then(() => {
+          if (useFloor.getState().live === liveBefore) floor.clearLive()
+        })
         // The screen's own read shows its error; this says why it was reading.
-        .catch((error: unknown) => console.error('juice: re-reading after a stream gap failed', error))
+        .catch((error: unknown) => console.error('juice: re-reading for the live stream failed', error))
         .finally(() => {
           resyncing = false
           if (resyncAgain && !stop.signal.aborted) {
@@ -65,8 +67,11 @@ export function startFloorStream(resync: () => Promise<unknown>): () => void {
     link = step.link
     if (frame.type === 'hello') floor.setConnection('live')
     if (frame.type === 'reading_tick') floor.takeTick(frame)
-    if (step.resync || (frame.type === 'hello' && missedSome)) {
-      missedSome = false
+    if (frame.type === 'command') floor.takeCommand(frame)
+    // Every hello re-reads, the first one too: what the screen read before
+    // this connection was subscribed may have changed in between, and a
+    // command that ended then would never be heard of.
+    if (step.resync || frame.type === 'hello') {
       requestResync()
     }
   }
@@ -135,7 +140,6 @@ export function startFloorStream(resync: () => Promise<unknown>): () => void {
       }
       if (stop.signal.aborted) return
       floor.setConnection('down')
-      missedSome = true
       failures = Date.now() - openedAt >= STEADY_MS ? 1 : failures + 1
       await waitToReconnect(reconnectDelay(failures), stop.signal)
     }

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { vi } from 'vitest'
+import type { StreamFrame } from '@/api/schema'
 import { routes } from './routes'
 
 export function json(body: unknown, status = 200) {
@@ -34,4 +35,15 @@ export function renderAt(path: string) {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+}
+
+/** A live stream the test writes frames into, and can cut. */
+export function controlledStream() {
+  let controller!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({ start: (c) => (controller = c) })
+  return {
+    response: new Response(body, { headers: { 'content-type': 'text/event-stream' } }),
+    send: (frame: StreamFrame) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`)),
+    cut: () => controller.error(new TypeError('network error')),
+  }
 }

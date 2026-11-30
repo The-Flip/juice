@@ -3,11 +3,13 @@ import { ApiError } from '@/api/client'
 import type { Machine } from '@/api/schema'
 import { Header } from '@/components/Header'
 import { LoadError } from '@/components/LoadError'
+import { ActionsPanel } from '@/components/MachineActions'
 import { MachineRow } from '@/components/MachineRow'
 import { MachineStatus } from '@/components/MachineStatus'
 import { NotLiveBanner } from '@/components/NotLiveBanner'
 import { StatusChip } from '@/components/StatusChip'
 import { SessionEndedBanner } from '@/components/SessionEndedBanner'
+import { commandLine, hasEnded, refusalText, type Kind, type Phase, type TrackedCommand } from '@/domain/commands'
 import { STATUSES, type Status } from '@/domain/status'
 import { useNow } from '@/lib/useNow'
 
@@ -31,7 +33,7 @@ export function States() {
           <Header session={{ kind: 'visitor' }} {...links} />
         </Example>
         <Example label="signed in">
-          <Header session={{ kind: 'signed_in', name: 'Dana', canControlPower: true }} {...links} />
+          <Header session={{ kind: 'signed_in', name: 'Dana', actor: 'dana@example.org', canControlPower: true }} {...links} />
         </Example>
         <Example label="session ended">
           <Header session={{ kind: 'ended' }} {...links} />
@@ -98,6 +100,79 @@ export function States() {
           />
         </Example>
       </Section>
+      <Section title="Machine actions">
+        <Example label="on, nothing under way">
+          <ActionsPanel machine={example({})} actions={buttons({ turn_on: false })} line={null} sending={false} onPress={ignore} />
+        </Example>
+        <Example label="off, nothing under way">
+          <ActionsPanel
+            machine={example({ status: 'off', relay: 'off' })}
+            actions={buttons({ turn_off: false, reboot: false })}
+            line={null}
+            sending={false}
+            onPress={ignore}
+          />
+        </Example>
+        {COMMAND_EXAMPLES.map(([label, phase, over]) => (
+          <Example key={label} label={label}>
+            <ActionsPanel
+              machine={example({})}
+              actions={hasEnded(phase) ? buttons({ turn_on: false }) : busy}
+              line={commandLine(trackedExample(phase, over), 'dana@example.org')}
+              sending={false}
+              onPress={ignore}
+            />
+          </Example>
+        ))}
+        <Example label="refused: someone else holds it">
+          <ActionsPanel
+            machine={example({})}
+            actions={buttons({ turn_on: false })}
+            line={{
+              tone: 'problem',
+              text: refusalText(
+                new ApiError(409, 'command_in_flight', 'busy', {
+                  command: { command_id: 'c9', kind: 'reboot', phase: 'dispatching', actor: 'sam@example.org', attempt: 1 },
+                }),
+                'turn_off',
+              ),
+            }}
+            sending={false}
+            onPress={ignore}
+          />
+        </Example>
+        <Example label="refused: the collector is offline">
+          <ActionsPanel
+            machine={example({})}
+            actions={buttons({ turn_on: false })}
+            line={{
+              tone: 'problem',
+              text: refusalText(
+                new ApiError(409, 'not_controllable', 'the collector is offline: no tap is connected, so nothing can be switched'),
+                'turn_off',
+              ),
+            }}
+            sending={false}
+            onPress={ignore}
+          />
+        </Example>
+        <Example label="no answer from juice">
+          <ActionsPanel
+            machine={example({})}
+            actions={buttons({ turn_on: false })}
+            line={{ tone: 'problem', text: refusalText(new TypeError('Failed to fetch'), 'turn_off') }}
+            sending={false}
+            onPress={ignore}
+          />
+        </Example>
+        <Example label="locked on, locked off">
+          <ActionsPanel machine={example({})} actions={{ kind: 'locked', mode: 'on' }} line={null} sending={false} onPress={ignore} />
+          <ActionsPanel machine={example({})} actions={{ kind: 'locked', mode: 'off' }} line={null} sending={false} onPress={ignore} />
+        </Example>
+        <Example label="signed in without power control">
+          <ActionsPanel machine={example({})} actions={{ kind: 'not_allowed' }} line={null} sending={false} onPress={ignore} />
+        </Example>
+      </Section>
       <Section title="Load error">
         <Example label="network">
           <LoadError error={new TypeError('Failed to fetch')} retrying={false} />
@@ -128,6 +203,29 @@ function example(fields: Partial<Machine>): Machine {
     pending_command: null,
     ...fields,
   }
+}
+
+function buttons(off: Partial<Record<Kind, false>>) {
+  return { kind: 'buttons', enabled: { turn_on: true, turn_off: true, reboot: true, ...off } } as const
+}
+
+const busy = { kind: 'buttons', enabled: { turn_on: false, turn_off: false, reboot: false } } as const
+
+/** A command in each phase worth seeing, with what makes that example. */
+const COMMAND_EXAMPLES: [string, Phase, Partial<TrackedCommand>][] = [
+  ['turning off', 'dispatching', {}],
+  ['retrying', 'retrying', { attempt: 3 }],
+  ['waiting for the outlet', 'awaiting_relay', {}],
+  ['confirmed', 'confirmed', {}],
+  ['failed', 'failed', { error: 'strip did not answer (after 6 attempts)' }],
+  ['timed out', 'timed_out', {}],
+  ['someone else rebooting', 'dispatching', { kind: 'reboot', actor: 'sam@example.org' }],
+  ['someone else’s failed', 'failed', { actor: 'sam@example.org', error: 'strip did not answer (after 6 attempts)' }],
+  ['lost track (no word past the timeout)', 'lost', {}],
+]
+
+function trackedExample(phase: Phase, over: Partial<TrackedCommand>): TrackedCommand {
+  return { command_id: 'c1', kind: 'turn_off', phase, attempt: 1, actor: 'dana@example.org', error: null, heardAt: 0, ...over }
 }
 
 function minutesAgo(now: number, minutes: number): string {

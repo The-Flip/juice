@@ -180,8 +180,9 @@ class _FakePlug:
 
     Fidelity caveat: this bypasses the real path, where tap sends a live frame
     the moment a command moves a relay and the projection refreshes
-    plug_readings from it. So the e2e exercises the handler + UI-settle flow,
-    but NOT that reconciliation — keep that covered by the collector_tap tests.
+    plug_readings from it. `_readings_ticker` offers the relay to the command
+    registry once a second instead, so commands settle; the real projection's
+    reconciliation stays covered by the collector_tap tests.
     """
 
     def __init__(
@@ -251,6 +252,17 @@ async def _readings_ticker(state: FloorState) -> None:
 
     while True:
         await asyncio.sleep(1.0)
+        # Offer each relay to the command registry, as the live projection's
+        # `cache_reading` does with every reading tap sends, so a command
+        # settles `confirmed` (and a reboot sees its off leg) rather than
+        # timing out. Before the subscriber check: a command must settle
+        # whether or not a page is watching.
+        now = datetime.now(UTC)
+        for plug_id, reading in list(state.plug_readings.items()):
+            state.commands.reconcile(plug_id, relay_on=reading.is_on, reading_ts=now)
+        # And settle what never confirmed as `timed_out`, as the live loop's
+        # sweep does, so the page hears the server give up rather than guess.
+        state.commands.sweep()
         if not state.event_subscribers:
             continue
         try:

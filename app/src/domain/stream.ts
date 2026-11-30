@@ -15,8 +15,8 @@ export const NEW_LINK: Link = { lastSeq: null }
  * after a gap in `seq` (events were dropped), when the server says it dropped
  * some, and on every hello but the first — a hello means a new connection, and
  * whatever happened while there was none was missed, restarted server or not.
- * (A first hello after failed attempts is the connection's business: see
- * src/floor/connection.ts.)
+ * (The connection re-reads on the first hello too, for what changed before it
+ * was subscribed: see src/floor/connection.ts.)
  */
 export function follow(link: Link, frame: StreamFrame): { link: Link; resync: boolean } {
   const next = { lastSeq: frame.seq }

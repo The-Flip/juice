@@ -167,6 +167,70 @@ class ResyncRequired(Wire, tag_field="type", tag="resync_required"):
 StreamFrame = StreamHello | ReadingTick | CommandEvent | ResyncRequired
 
 
+# --- POST /machines/{asset_id}/power and /reboot (§6) -------------------------
+
+
+class CommandAccepted(Wire):
+    """202: the device call has started. Follow `command_id` on the stream."""
+
+    command_id: str
+    kind: Kind
+    expect: CommandExpect
+    timeout_ms: int
+    stream: str
+    terminal_phases: list[Phase]
+
+
+class AlreadyThere(Wire):
+    """200: nothing to follow; the machine was already where it was asked to be."""
+
+    ok: bool
+    already: bool
+
+
+# --- Every error, on every route (§2) ----------------------------------------
+
+
+class CommandHolder(Wire):
+    """The command a `command_in_flight` refusal is waiting on."""
+
+    command_id: str
+    kind: Kind
+    phase: Phase
+    actor: str
+    attempt: int
+
+
+class ErrorContext(Wire):
+    """What makes an error actionable. Each code sends the keys it has."""
+
+    # command_in_flight: who holds the machine, so the app can say "Dana is
+    # rebooting this" rather than a bare refusal.
+    command: CommandHolder | UnsetType = UNSET
+    # machine_locked: which way.
+    lock_mode: LockMode | UnsetType = UNSET
+    # ambiguous_assignment: the plug ids that claim the tag.
+    candidates: list[int] | UnsetType = UNSET
+    # operation_in_progress: the running operation. Typed with the hub's
+    # open-and-close controls, like `StreamHello.current_operation`.
+    operation: dict[str, Any] | UnsetType = UNSET
+    # bad_request on a window or a breakdown.
+    hours: int | UnsetType = UNSET
+    requested_days: int | UnsetType = UNSET
+    max_days: int | UnsetType = UNSET
+    allowed: list[str] | UnsetType = UNSET
+
+
+class ErrorDetail(Wire):
+    code: str
+    message: str
+    detail: ErrorContext | UnsetType = UNSET
+
+
+class ErrorBody(Wire):
+    error: ErrorDetail
+
+
 # Every top-level shape the schema covers, in the order the schema lists them.
 # The generated schema and the response-shape tests both read this. A union
 # (the stream's frames) has no name of its own, so UNION_NAMES gives it one.
@@ -175,5 +239,12 @@ RESPONSES: dict[str, Any] = {
     "GET /api/v2/machines": MachineList,
     "GET /api/v2/machines/{asset_id}": Machine,
     "GET /api/v2/stream": StreamFrame,
+    # 202; a 200 is `AlreadyThere` (below), told apart by the status.
+    "POST /api/v2/machines/{asset_id}/power": CommandAccepted,
+    "POST /api/v2/machines/{asset_id}/reboot": CommandAccepted,
 }
 UNION_NAMES: dict[str, str] = {"GET /api/v2/stream": "StreamFrame"}
+
+# Shapes no single route owns, which the schema carries all the same: the 200
+# of a write that had nothing to do, and the error body every route can send.
+SHARED: list[Any] = [AlreadyThere, ErrorBody]

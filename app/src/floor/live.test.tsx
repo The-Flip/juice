@@ -1,7 +1,7 @@
 import { act, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Machine, StreamFrame } from '@/api/schema'
-import { json, renderAt } from '@/test-render'
+import { controlledStream, json, renderAt } from '@/test-render'
 
 const visitor = { audience: 'anonymous', capabilities: [] }
 
@@ -20,17 +20,6 @@ const whirlwind: Machine = {
 }
 
 const hello: StreamFrame = { type: 'hello', seq: 1, epoch: 'e1', current_operation: null }
-
-/** A stream the test writes frames into, and can cut. */
-function controlledStream() {
-  let controller!: ReadableStreamDefaultController<Uint8Array>
-  const body = new ReadableStream<Uint8Array>({ start: (c) => (controller = c) })
-  return {
-    response: new Response(body, { headers: { 'content-type': 'text/event-stream' } }),
-    send: (frame: StreamFrame) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`)),
-    cut: () => controller.error(new TypeError('network error')),
-  }
-}
 
 const offTick: StreamFrame = {
   type: 'reading_tick',
@@ -68,6 +57,12 @@ function whirlwindRow() {
     .find((item) => item.textContent?.includes('Whirlwind'))
 }
 
+/** Says hello, and lets the re-read every new connection makes land. */
+async function connect(stream: ReturnType<typeof controlledStream>) {
+  act(() => stream.send(hello))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+}
+
 function notLive() {
   return screen.queryByText('Not live — reconnecting…')
 }
@@ -85,15 +80,40 @@ describe('the live floor', () => {
     await screen.findByRole('list', { name: 'Machines' })
     expect(whirlwindRow()).toHaveTextContent('Attract')
 
-    act(() => {
-      stream.send(hello)
-      stream.send({
-        type: 'reading_tick',
-        seq: 2,
-        machines: [{ ...whirlwind, status: 'off', activity: null, activity_unknown_because: 'not_drawing', relay: 'off', draw_watts: 0 }],
-      })
-    })
+    await connect(stream)
+    act(() => stream.send(offTick))
     await vi.waitFor(() => expect(whirlwindRow()).toHaveTextContent('Off'))
+  })
+
+  it('re-reads once connected, for what changed before the stream was following', async () => {
+    const stream = controlledStream()
+    const { machinesReads } = serve([stream])
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    expect(machinesReads).toHaveBeenCalledTimes(1)
+    act(() => stream.send(hello))
+    await vi.waitFor(() => expect(machinesReads).toHaveBeenCalledTimes(2))
+  })
+
+  it('doesn’t ask again about a machine juice has said doesn’t exist', async () => {
+    const stream = controlledStream()
+    const reads = vi.fn<() => Promise<Response>>(async () =>
+      json({ error: { code: 'unknown_machine', message: 'no machine with asset id NOPE' } }, 404),
+    )
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const url = String(input)
+        if (url === '/api/v2/me') return json(visitor)
+        if (url === '/api/v2/machines/NOPE') return reads()
+        if (url === '/api/v2/stream') return stream.response
+        throw new Error(`unexpected fetch: ${url}`)
+      }),
+    )
+    renderAt('/m/NOPE')
+    await screen.findByRole('heading', { level: 1, name: 'No machine NOPE' })
+    await connect(stream)
+    expect(reads).toHaveBeenCalledTimes(1)
   })
 
   it('says it is not live when the stream drops, then reconnects and re-reads the list', async () => {
@@ -113,6 +133,8 @@ describe('the live floor', () => {
     const readsBefore = machinesReads.mock.calls.length
     act(() => second.send(hello))
     await vi.waitFor(() => expect(notLive()).not.toBeInTheDocument())
+    // At least 5 s after the re-read the first connection made.
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
     await vi.waitFor(() => expect(machinesReads.mock.calls.length).toBeGreaterThan(readsBefore))
   })
 
@@ -237,7 +259,7 @@ describe('the live floor', () => {
     serve([first])
     renderAt('/m/M0021')
     const status = await screen.findByRole('region', { name: 'Status' })
-    act(() => first.send(hello))
+    await connect(first)
     vi.setSystemTime(new Date(2026, 10, 30, 14, 30))
     act(() => first.send(offTick))
     await vi.waitFor(() => expect(status).toHaveTextContent('Off'))
