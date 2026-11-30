@@ -1,0 +1,32 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "react",
+    "typescript",
+    "oxc",
+    "jsx-a11y",
+    "vitest"
+  ],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "react/only-export-components": [
+      "error",
+      {
+        "allowConstantExport": true
+      }
+    ],
+    "no-empty": "error",
+    // Needs oxlint's type-aware mode, which this setup doesn't run. The "no
+    // unhandled promise" rule in app/CLAUDE.md is enforced by review
+    // (app-reviewer) until it does.
+    "typescript/no-floating-promises": "off"
+  },
+  "ignorePatterns": [
+    "dist",
+    "src/api/schema.ts"
+  ]
+}

@@ -28,8 +28,10 @@ Two refinements to the pure pattern, both deliberate:
 
 ### Navigation rules
 
-- **Home is always one tap away.** Every screen has a "Floor" home control in
-  the same place. Nothing more than one *Back* from a spoke's top level.
+- **Home is always one tap away.** Navigation is a bar of controls along the
+  bottom of every screen, within thumb reach; **Home** (a house icon) is always
+  in it, in the same place. Nothing more than one *Back* from a spoke's top
+  level.
 - **Back goes up, not back in time.** The hierarchy is stable, so Back from a
   strip always goes to its circuit, however you arrived.
 - **Every screen has a URL**, and machines are addressed by `asset_id`
@@ -87,7 +89,9 @@ Depth by audience:
 The screen staff open first, the screen the front-desk tablet shows all day,
 and the screen the public lands on. Top to bottom, on a phone:
 
-1. **Header.** "juice", a search field, and the sign-in state. A session that
+1. **Header.** "juice", a search field, and the sign-in state: **Sign in** for
+   a visitor; once signed in, a gear button opening a menu with the person's
+   name at the top and **Sign out** as its last item. A session that
    has *ended* (as opposed to a visitor who never signed in) gets a banner
    with a one-tap "Sign in again", because a silently expired session looks
    like broken buttons (`user_needs.md` §4.7).
@@ -127,7 +131,7 @@ and the screen the public lands on. Top to bottom, on a phone:
      came on, what failed, what was skipped and why. "3 machines didn't come
      up" must not disappear when the progress bar does.
 
-4. **The floor now.** Headline counts (on, in play, problems) and a grid of
+4. **The floor now.** Headline counts (on, playing, problems) and a grid of
    every machine as a tile, coloured by status, grouped by strip so it matches
    the room. Tapping a tile opens the machine. On the tablet this is the bulk
    of the screen and must be readable from three feet away.
@@ -150,7 +154,7 @@ two arrangements:
 - **By location:** grouped by strip, in the order the strips sit on the floor,
   for "the one by the window" or "the third one on that row".
 
-A filter row narrows by status (in play, off, locked, problems). Every row
+A filter row narrows by status (playing, off, locked, problems). Every row
 leads to the machine.
 
 ### Machine (`/m/:asset_id`) — one machine, now
@@ -197,7 +201,7 @@ without actor names.
 
 Play hours per machine and the busy grid (day of week × hour), over a chosen
 window. Public, and the spoke pinball fans will spend longest in, so it
-carries the most explanation: what "in play" means, and why some machines
+carries the most explanation: what "playing" means, and why some machines
 cannot be measured. Each machine row links to its machine page.
 
 ### Power & cost (`/power`) — usage, cost, capacity
