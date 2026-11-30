@@ -4,9 +4,11 @@ import type { Machine } from '@/api/schema'
 import { Header } from '@/components/Header'
 import { LoadError } from '@/components/LoadError'
 import { MachineRow } from '@/components/MachineRow'
+import { MachineStatus } from '@/components/MachineStatus'
 import { StatusChip } from '@/components/StatusChip'
 import { SessionEndedBanner } from '@/components/SessionEndedBanner'
-import { STATUSES } from '@/domain/status'
+import { STATUSES, type Status } from '@/domain/status'
+import { useNow } from '@/lib/useNow'
 
 /**
  * `/_states`, development only: every component in every state, side by side,
@@ -14,6 +16,7 @@ import { STATUSES } from '@/domain/status'
  * arranging that state on a live server.
  */
 export function States() {
+  const now = useNow()
   const ignore = () => {}
   const links = { signInHref: '/login', signOutHref: '/logout', onSignOut: ignore }
   return (
@@ -60,6 +63,32 @@ export function States() {
           </ul>
         </Example>
       </Section>
+      <Section title="Machine status">
+        {STATUSES.map((status) => (
+          <Example key={status} label={status}>
+            <MachineStatus machine={statusExamples(now)[status]} now={now} readAt={now} />
+          </Example>
+        ))}
+        <Example label="powered, uncalibrated">
+          <MachineStatus
+            machine={example({
+              status: 'powered',
+              activity: null,
+              activity_unknown_because: 'uncalibrated',
+              status_since: minutesAgo(now, 75),
+            })}
+            now={now}
+            readAt={now}
+          />
+        </Example>
+        <Example label="locked off, a day off">
+          <MachineStatus
+            machine={example({ status: 'off', activity: null, relay: 'off', draw_watts: 0, lock_mode: 'off', status_since: minutesAgo(now, 60 * 26) })}
+            now={now}
+            readAt={now}
+          />
+        </Example>
+      </Section>
       <Section title="Load error">
         <Example label="network">
           <LoadError error={new TypeError('Failed to fetch')} retrying={false} />
@@ -89,6 +118,31 @@ function example(fields: Partial<Machine>): Machine {
     lock_mode: null,
     pending_command: null,
     ...fields,
+  }
+}
+
+function minutesAgo(now: number, minutes: number): string {
+  return new Date(now - minutes * 60_000).toISOString()
+}
+
+/** One machine in each status, as the server would send it, for twelve minutes. */
+function statusExamples(now: number): Record<Status, Machine> {
+  const since = minutesAgo(now, 12)
+  return {
+    unreachable: example({
+      status: 'unreachable',
+      activity: null,
+      activity_unknown_because: 'unreachable',
+      relay: null,
+      draw_watts: null,
+      status_since: since,
+    }),
+    off: example({ status: 'off', activity: null, activity_unknown_because: 'not_drawing', relay: 'off', draw_watts: 0, status_since: since }),
+    no_draw: example({ status: 'no_draw', activity: null, activity_unknown_because: 'not_drawing', draw_watts: 0, status_since: since }),
+    powered: example({ status: 'powered', activity: null, activity_unknown_because: 'unmetered', draw_watts: null, status_since: since }),
+    attract: example({ status: 'attract', activity: 'attract', draw_watts: 112, status_since: since }),
+    playing: example({ status: 'playing', activity: 'playing', draw_watts: 140, status_since: since }),
+    abandoned: example({ status: 'abandoned', activity: 'abandoned', draw_watts: 138, status_since: since }),
   }
 }
 

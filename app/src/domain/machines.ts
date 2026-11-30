@@ -1,5 +1,8 @@
-// Machines as the Machines spoke lists them.
+// A machine, in words: how the Machines spoke orders them, and what a
+// machine's page says about one.
+import { ApiError } from '@/api/client'
 import type { Machine } from '@/api/schema'
+import { durationText } from '@/domain/duration'
 
 // FlipFix's rule (`strip_leading_articles`). FlipFix applies it to the machine's
 // model name and juice only has the machine's own name, so the two lists can
@@ -39,4 +42,102 @@ export function lockLabel(lockMode: Machine['lock_mode']): string | null {
 export function machineCount(count: number): string {
   if (count === 0) return 'No machines'
   return count === 1 ? '1 machine' : `${count} machines`
+}
+
+/**
+ * How long the machine has been as it is. For a drawing status the server's
+ * time is when it started drawing, not when this status began (api_v2.md §3),
+ * so those say exactly that; a machine juice can't measure says "on", which
+ * is the relay.
+ */
+export function statusSinceText(machine: Machine, now: number): string | null {
+  if (machine.status_since === null) return null
+  const lasted = durationText(now - Date.parse(machine.status_since))
+  switch (machine.status) {
+    case 'unreachable':
+      return `Not heard from for ${lasted}`
+    case 'off':
+      return `Off for ${lasted}`
+    case 'no_draw':
+      return `No draw for ${lasted}`
+    case 'powered':
+      // Without a meter (or a reading yet) juice saw the relay close, not a draw.
+      return machine.activity_unknown_because === 'unmetered' || machine.activity_unknown_because === 'no_measurement'
+        ? `On for ${lasted}`
+        : `Drawing power for ${lasted}`
+    case 'attract':
+    case 'playing':
+    case 'abandoned':
+      return `Drawing power for ${lasted}`
+    default: {
+      const unknown: never = machine.status
+      throw new Error(`unknown status: ${String(unknown)}`)
+    }
+  }
+}
+
+/**
+ * Why juice can't say what a powered machine is doing, so "Powered" never reads
+ * as a confident blank (status_vocabulary.md §2). Null for every other status:
+ * Off, No draw and Unreachable already say why there is no activity.
+ */
+export function activityNote(machine: Machine): string | null {
+  if (machine.status !== 'powered') return null
+  const reason = machine.activity_unknown_because
+  switch (reason) {
+    case 'uncalibrated':
+      return 'Uncalibrated: play time not measurable'
+    case 'unmetered':
+      return 'No meter: play time not measurable'
+    case 'no_measurement':
+      return 'No reading yet'
+    // Not reasons a powered machine has; the status already covers them.
+    case 'not_drawing':
+    case 'unreachable':
+    case null:
+      return null
+    default: {
+      const unknown: never = reason
+      throw new Error(`unknown reason: ${String(unknown)}`)
+    }
+  }
+}
+
+/** The draw now. No measurement is not zero, so it says so. */
+export function drawText(watts: number | null): string {
+  return watts === null ? 'Not measured' : `${Math.round(watts)} W`
+}
+
+/** The asset tag, and the year when FlipFix has one. */
+export function identityText(machine: Machine): string {
+  return machine.year === null ? machine.asset_id : `${machine.asset_id} · ${machine.year}`
+}
+
+/** Where it is plugged in. Only signed-in people are sent this; null for a visitor. */
+export function wiringText(machine: Machine): string | null {
+  if (machine.strip === undefined) return null
+  return machine.outlet == null ? `Strip ${machine.strip}` : `Strip ${machine.strip} · outlet ${machine.outlet}`
+}
+
+/**
+ * Why a machine's page has no machine to show: no machine has that asset tag,
+ * two outlets are labelled with it (a Kasa label typo, fixed at the strip),
+ * or juice could not be read at all.
+ */
+type MachineLoadProblem = 'no_such_machine' | 'two_outlets' | 'failed'
+
+export function machineLoadProblem(error: unknown): MachineLoadProblem {
+  if (error instanceof ApiError && error.code === 'unknown_machine') return 'no_such_machine'
+  if (error instanceof ApiError && error.code === 'ambiguous_assignment') return 'two_outlets'
+  return 'failed'
+}
+
+/**
+ * Two outlets carry this asset tag. Someone signed in can fix the label; a
+ * visitor is only told what is wrong.
+ */
+export function twoOutletsText(assetId: string, signedIn: boolean): string {
+  return signedIn
+    ? `Two outlets are labelled ${assetId}. Fix the Kasa label so only one is.`
+    : 'juice can’t tell which outlet this machine is on right now.'
 }

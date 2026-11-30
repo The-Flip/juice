@@ -22,7 +22,8 @@ describe('the shell', () => {
       'fetch',
       vi.fn<typeof fetch>(async () => json({ audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'd@x' })),
     )
-    renderAt('/m/M0021')
+    // Any path but a real screen's: this fetch answers everything as /me.
+    renderAt('/somewhere/deep')
     const gear = await screen.findByRole('button', { name: 'Settings, signed in as Dana' })
     // Only the gear shows until the menu opens.
     expect(within(screen.getByRole('banner')).queryByText('Dana')).not.toBeInTheDocument()
@@ -32,7 +33,7 @@ describe('the shell', () => {
     expect(within(menu).getByText('Dana')).toBeInTheDocument()
     const items = within(menu).getAllByRole('menuitem')
     expect(items.at(-1)).toHaveTextContent('Sign out')
-    expect(items.at(-1)).toHaveAttribute('href', '/logout?next=%2Fm%2FM0021')
+    expect(items.at(-1)).toHaveAttribute('href', '/logout?next=%2Fsomewhere%2Fdeep')
   })
 
   it('forgets this browser was signed in when Sign out is chosen', async () => {

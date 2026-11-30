@@ -31,6 +31,14 @@ async function apiError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, 'http_error', `HTTP ${response.status}`)
 }
 
+/**
+ * juice's own answer ("no such machine", "you can't do that"), as opposed to
+ * a failure to get one. Asking again gets the same answer.
+ */
+export function isJuiceAnswer(error: unknown): boolean {
+  return error instanceof ApiError && error.status < 500
+}
+
 /** What went wrong, for a person: what happened, and what to do. */
 export function describeLoadError(error: unknown): string {
   if (error instanceof ApiError) {

@@ -69,6 +69,13 @@ describe('Machines', () => {
     expect(screen.getByText('3 machines')).toBeInTheDocument()
   })
 
+  it('links each machine to its page by asset tag', async () => {
+    serve(async () => json({ machines: [machine({ asset_id: 'M0003', name: 'Comet' })] }))
+    renderAt('/machines')
+    const list = await screen.findByRole('list', { name: 'Machines' })
+    expect(within(list).getByRole('link', { name: /Comet/ })).toHaveAttribute('href', '/m/M0003')
+  })
+
   it('says when a machine is locked, and which way', async () => {
     serve(async () =>
       json({ machines: [machine({ asset_id: 'M0009', name: 'Medieval Madness', status: 'off', relay: 'off', lock_mode: 'off' })] }),
