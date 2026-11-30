@@ -231,6 +231,44 @@ class ErrorBody(Wire):
     error: ErrorDetail
 
 
+# --- GET /api/v2/power-events: the audit log (signed in only) ---------------
+
+
+class EventMachine(Wire):
+    """The machine on the outlet when the event happened."""
+
+    name: str
+    asset_id: str
+
+
+class PowerEvent(Wire):
+    """One row of the audit log: who did what to an outlet, and how it went."""
+
+    event_id: int
+    ts: str
+    # `report` is juice filing a FlipFix report about an overload shutdown;
+    # `reboot`, the old pages refusing a reboot of a locked machine (one row,
+    # where a reboot that ran is two: its `turn_off` and `turn_on` halves).
+    action: Literal["turn_on", "turn_off", "report", "reboot"]
+    # Who started it: one person (`individual`, or a `reboot`'s two legs), a
+    # bulk run (`all_on`, `all_off`), or juice itself (`overload`, `flipfix`).
+    source: Literal["individual", "reboot", "all_on", "all_off", "overload", "flipfix"]
+    # `shadow`: an overload shutdown that the shadow mode only logged.
+    result: Literal["ok", "error", "refused", "shadow"]
+    actor: str
+    error: str | None
+    operation_id: str | None
+    # Null when no machine was on the outlet.
+    machine: EventMachine | None
+    plug_id: int
+
+
+class PowerEventList(Wire):
+    events: list[PowerEvent]
+    # The `before` for the next page; null at the end of history.
+    next_before: int | None
+
+
 # Every top-level shape the schema covers, in the order the schema lists them.
 # The generated schema and the response-shape tests both read this. A union
 # (the stream's frames) has no name of its own, so UNION_NAMES gives it one.
@@ -242,6 +280,7 @@ RESPONSES: dict[str, Any] = {
     # 202; a 200 is `AlreadyThere` (below), told apart by the status.
     "POST /api/v2/machines/{asset_id}/power": CommandAccepted,
     "POST /api/v2/machines/{asset_id}/reboot": CommandAccepted,
+    "GET /api/v2/power-events": PowerEventList,
 }
 UNION_NAMES: dict[str, str] = {"GET /api/v2/stream": "StreamFrame"}
 

@@ -322,6 +322,24 @@
       "title": "ErrorDetail",
       "type": "object"
     },
+    "EventMachine": {
+      "additionalProperties": false,
+      "description": "The machine on the outlet when the event happened.",
+      "properties": {
+        "asset_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "asset_id"
+      ],
+      "title": "EventMachine",
+      "type": "object"
+    },
     "Machine": {
       "additionalProperties": false,
       "description": "One machine, its status derived once, server-side (\u00a73).",
@@ -588,6 +606,121 @@
       "title": "PendingCommand",
       "type": "object"
     },
+    "PowerEvent": {
+      "additionalProperties": false,
+      "description": "One row of the audit log: who did what to an outlet, and how it went.",
+      "properties": {
+        "action": {
+          "enum": [
+            "reboot",
+            "report",
+            "turn_off",
+            "turn_on"
+          ]
+        },
+        "actor": {
+          "type": "string"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "event_id": {
+          "type": "integer"
+        },
+        "machine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventMachine"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plug_id": {
+          "type": "integer"
+        },
+        "result": {
+          "enum": [
+            "error",
+            "ok",
+            "refused",
+            "shadow"
+          ]
+        },
+        "source": {
+          "enum": [
+            "all_off",
+            "all_on",
+            "flipfix",
+            "individual",
+            "overload",
+            "reboot"
+          ]
+        },
+        "ts": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_id",
+        "ts",
+        "action",
+        "source",
+        "result",
+        "actor",
+        "error",
+        "operation_id",
+        "machine",
+        "plug_id"
+      ],
+      "title": "PowerEvent",
+      "type": "object"
+    },
+    "PowerEventList": {
+      "additionalProperties": false,
+      "properties": {
+        "events": {
+          "items": {
+            "$ref": "#/$defs/PowerEvent"
+          },
+          "type": "array"
+        },
+        "next_before": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "events",
+        "next_before"
+      ],
+      "title": "PowerEventList",
+      "type": "object"
+    },
     "ReadingTick": {
       "additionalProperties": false,
       "properties": {
@@ -803,6 +936,9 @@
     },
     "GET /api/v2/me": {
       "$ref": "#/$defs/Me"
+    },
+    "GET /api/v2/power-events": {
+      "$ref": "#/$defs/PowerEventList"
     },
     "GET /api/v2/stream": {
       "$ref": "#/$defs/StreamFrame"

@@ -255,11 +255,22 @@ class TestPowerEvents:
 
     @pytest.mark.asyncio
     async def test_filtering_by_asset_id_not_plug_id(self, store: Store) -> None:
-        """J6/J10 both start from a machine, and asset_id survives outlet moves."""
+        """J6/J10 both start from a machine, and asset_id survives outlet moves:
+        what the machine before it on this outlet went through isn't its history."""
+        plug = store.ensure_plug(DEV_A, f"{DEV_A}01", "Machine - M0001")
+        assert plug == 1
+        earlier = store.ensure_machine("M0099", "Earlier")
+        this = store.ensure_machine("M0001", "Machine M0001")
+        store.update_assignment(1, earlier, datetime(2026, 9, 1, 11, 0, tzinfo=UTC))
+        store.record_power_event(
+            datetime(2026, 9, 1, 11, 30, tzinfo=UTC), 1, "turn_off", "individual", "x", "ok"
+        )
+        store.update_assignment(1, this, T0)
         self._seed(store, 3)
         status, body = await _get(_state(), store, "/api/v2/power-events?asset_id=M0001")
         assert status == 200
         assert len(body["events"]) == 3
+        assert {e["machine"]["asset_id"] for e in body["events"]} == {"M0001"}
 
     @pytest.mark.asyncio
     async def test_unknown_asset_filter_is_a_coded_404(self, store: Store) -> None:

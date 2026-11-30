@@ -5,6 +5,7 @@ import { useMachine } from '@/api/machines'
 import { LoadError } from '@/components/LoadError'
 import { MachineActions } from '@/components/MachineActions'
 import { MachineStatus } from '@/components/MachineStatus'
+import { RecentEvents } from '@/components/RecentEvents'
 import { useSession } from '@/api/me'
 import { identityText, machineLoadProblem, twoOutletsText, wiringText } from '@/domain/machines'
 import { withLive } from '@/domain/stream'
@@ -91,6 +92,9 @@ function Details({ machine: read, readAt }: { machine: MachineData; readAt: numb
         <MachineStatus machine={machine} now={now} asOf={down ? Math.max(readAt, lastTick ?? 0) : null} />
       </div>
       {wiring && <p className="mt-4 text-muted-foreground">{wiring}</p>}
+      <div className="mt-6 empty:hidden">
+        <RecentEvents assetId={machine.asset_id} />
+      </div>
     </>
   )
 }

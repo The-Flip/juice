@@ -98,11 +98,12 @@ function serve({
         machineReads += 1
         return json(machineReads > 1 ? machineLater : machine)
       }
+      if (url.startsWith('/api/v2/power-events')) return json({ events: [], next_before: null })
       if (url === '/api/v2/stream') return streams.shift()?.response ?? new Promise<Response>(() => {})
       throw new Error(`unexpected fetch: ${url}`)
     }),
   )
-  return { stream, second, posts }
+  return { stream, second, posts, machineReads: () => machineReads }
 }
 
 async function openPage(stream: ReturnType<typeof controlledStream>) {
@@ -294,9 +295,13 @@ describe('Machine actions', () => {
   })
 
   it('names whoever else is switching the machine', async () => {
-    const { stream } = serve()
+    const { stream, machineReads } = serve()
     await openPage(stream)
     await screen.findByRole('button', { name: 'Off' })
+    // The re-read the hello asks for, landed: a read newer than the frame
+    // would rightly say nothing is under way.
+    await vi.waitFor(() => expect(machineReads()).toBe(2))
+    await act(async () => {})
     act(() => stream.send(frame({ kind: 'reboot', actor: 'sam@example.org', phase: 'dispatching' })))
     await vi.waitFor(() => expect(line()).toHaveTextContent('Sam is rebooting this…'))
     expect(button('Off')).toBeDisabled()

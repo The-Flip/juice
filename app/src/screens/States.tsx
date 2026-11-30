@@ -1,14 +1,16 @@
 import type { ReactNode } from 'react'
 import { ApiError } from '@/api/client'
-import type { Machine } from '@/api/schema'
+import type { Machine, PowerEvent } from '@/api/schema'
 import { Header } from '@/components/Header'
 import { LoadError } from '@/components/LoadError'
 import { ActionsPanel } from '@/components/MachineActions'
 import { MachineRow } from '@/components/MachineRow'
 import { MachineStatus } from '@/components/MachineStatus'
+import { RecentList, Recently } from '@/components/RecentEvents'
 import { NotLiveBanner } from '@/components/NotLiveBanner'
 import { StatusChip } from '@/components/StatusChip'
 import { SessionEndedBanner } from '@/components/SessionEndedBanner'
+import { recentEntries, recentLoadProblem } from '@/domain/events'
 import { commandLine, hasEnded, refusalText, type Kind, type Phase, type TrackedCommand } from '@/domain/commands'
 import { STATUSES, type Status } from '@/domain/status'
 import { useNow } from '@/lib/useNow'
@@ -101,10 +103,10 @@ export function States() {
         </Example>
       </Section>
       <Section title="Machine actions">
-        <Example label="on, nothing under way">
+        <ActionsExample label="on, nothing under way">
           <ActionsPanel machine={example({})} actions={buttons({ turn_on: false })} line={null} sending={false} onPress={ignore} />
-        </Example>
-        <Example label="off, nothing under way">
+        </ActionsExample>
+        <ActionsExample label="off, nothing under way">
           <ActionsPanel
             machine={example({ status: 'off', relay: 'off' })}
             actions={buttons({ turn_off: false, reboot: false })}
@@ -112,9 +114,9 @@ export function States() {
             sending={false}
             onPress={ignore}
           />
-        </Example>
+        </ActionsExample>
         {COMMAND_EXAMPLES.map(([label, phase, over]) => (
-          <Example key={label} label={label}>
+          <ActionsExample key={label} label={label}>
             <ActionsPanel
               machine={example({})}
               actions={hasEnded(phase) ? buttons({ turn_on: false }) : busy}
@@ -122,9 +124,9 @@ export function States() {
               sending={false}
               onPress={ignore}
             />
-          </Example>
+          </ActionsExample>
         ))}
-        <Example label="refused: someone else holds it">
+        <ActionsExample label="refused: someone else holds it">
           <ActionsPanel
             machine={example({})}
             actions={buttons({ turn_on: false })}
@@ -140,8 +142,8 @@ export function States() {
             sending={false}
             onPress={ignore}
           />
-        </Example>
-        <Example label="refused: the collector is offline">
+        </ActionsExample>
+        <ActionsExample label="refused: the collector is offline">
           <ActionsPanel
             machine={example({})}
             actions={buttons({ turn_on: false })}
@@ -155,8 +157,8 @@ export function States() {
             sending={false}
             onPress={ignore}
           />
-        </Example>
-        <Example label="no answer from juice">
+        </ActionsExample>
+        <ActionsExample label="no answer from juice">
           <ActionsPanel
             machine={example({})}
             actions={buttons({ turn_on: false })}
@@ -164,13 +166,30 @@ export function States() {
             sending={false}
             onPress={ignore}
           />
-        </Example>
-        <Example label="locked on, locked off">
+        </ActionsExample>
+        <ActionsExample label="locked on, locked off">
           <ActionsPanel machine={example({})} actions={{ kind: 'locked', mode: 'on' }} line={null} sending={false} onPress={ignore} />
           <ActionsPanel machine={example({})} actions={{ kind: 'locked', mode: 'off' }} line={null} sending={false} onPress={ignore} />
-        </Example>
-        <Example label="signed in without power control">
+        </ActionsExample>
+        <ActionsExample label="signed in without power control">
           <ActionsPanel machine={example({})} actions={{ kind: 'not_allowed' }} line={null} sending={false} onPress={ignore} />
+        </ActionsExample>
+      </Section>
+      <Section title="Recently">
+        <Example label="every kind of entry, across two lists of at most five">
+          <Recently>
+            <RecentList entries={recentEntries(eventExamples(now).slice(0, 5), 'dana@example.org')} now={now} />
+          </Recently>
+          <Recently>
+            <RecentList entries={recentEntries(eventExamples(now).slice(5), 'dana@example.org')} now={now} />
+          </Recently>
+        </Example>
+        <Example label="nothing yet, loading, couldn’t load">
+          <Recently>
+            <RecentList entries={[]} now={now} />
+          </Recently>
+          <Recently>Loading…</Recently>
+          <Recently>{recentLoadProblem(new TypeError('Failed to fetch'))}</Recently>
         </Example>
       </Section>
       <Section title="Load error">
@@ -228,6 +247,37 @@ function trackedExample(phase: Phase, over: Partial<TrackedCommand>): TrackedCom
   return { command_id: 'c1', kind: 'turn_off', phase, attempt: 1, actor: 'dana@example.org', error: null, heardAt: 0, ...over }
 }
 
+/** One of each kind of audit-log entry, newest first, as the server would send them. */
+function eventExamples(now: number): PowerEvent[] {
+  const rows: Partial<PowerEvent>[] = [
+    { actor: 'dana@example.org', action: 'turn_on' },
+    { source: 'reboot', action: 'turn_on' },
+    { source: 'reboot', action: 'turn_off' },
+    { result: 'error', error: 'strip did not answer (after 6 attempts)' },
+    { source: 'all_on', action: 'turn_on', actor: 'opener@example.org' },
+    { source: 'all_off', result: 'refused', error: 'machine is shutdown-locked' },
+    { source: 'reboot', action: 'turn_on', result: 'refused', error: 'machine was locked during reboot' },
+    { source: 'reboot', action: 'turn_off' },
+    { action: 'report', source: 'flipfix', actor: 'system', error: 'FlipFix: filed unplayable report #12' },
+    { source: 'overload', actor: 'system', error: '812W sustained vs 140W baseline' },
+    { source: 'reboot', action: 'turn_off', result: 'error', error: 'strip did not answer' },
+  ]
+  const ago = [2, 40, 40, 75, 60 * 6, 60 * 30, 60 * 50, 60 * 50, 60 * 24 * 9, 60 * 24 * 9, 60 * 24 * 400]
+  return rows.map((row, i) => ({
+    event_id: 100 - i,
+    ts: minutesAgo(now, ago[i] ?? 0),
+    action: 'turn_off',
+    source: 'individual',
+    result: 'ok',
+    actor: 'sam@example.org',
+    error: null,
+    operation_id: null,
+    machine: { name: 'Example', asset_id: 'M0000' },
+    plug_id: 1,
+    ...row,
+  }))
+}
+
 function minutesAgo(now: number, minutes: number): string {
   return new Date(now - minutes * 60_000).toISOString()
 }
@@ -259,6 +309,15 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <h2 className="text-xl font-semibold">{title}</h2>
       {children}
     </section>
+  )
+}
+
+/** Room above the buttons for what the command is doing, which sits over it. */
+function ActionsExample({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <Example label={label}>
+      <div className="p-2 pt-20">{children}</div>
+    </Example>
   )
 }
 

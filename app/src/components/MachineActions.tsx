@@ -121,7 +121,20 @@ export function ActionsPanel({
     { kind: 'reboot', label: 'Reboot', icon: <RotateCcw aria-hidden /> },
   ]
   return (
-    <section aria-label="Actions" className="space-y-2">
+    // Relative: what the command is doing sits over the space above the
+    // buttons, so its coming and going moves nothing else on the page.
+    <section aria-label="Actions" className="relative">
+      {/* Always there, so a screen reader announces each change. Flush right,
+          and grows upward over the name when a reason runs long. */}
+      <output
+        className={cn(
+          'absolute right-0 bottom-full mb-1 block max-w-full bg-background pl-2 text-right',
+          line?.tone === 'problem' && 'font-medium text-destructive',
+          line?.tone === 'done' && 'font-medium',
+        )}
+      >
+        {line ? line.text : null}
+      </output>
       <div className="grid grid-cols-3 gap-2">
         {buttons.map(({ kind, label, icon }) => (
           <Button
@@ -136,16 +149,6 @@ export function ActionsPanel({
           </Button>
         ))}
       </div>
-      {/* Always there, so a screen reader announces each change. */}
-      <output
-        className={cn(
-          'block',
-          line?.tone === 'problem' && 'font-medium text-destructive',
-          line?.tone === 'done' && 'font-medium',
-        )}
-      >
-        {line ? line.text : null}
-      </output>
       <AlertDialog open={stillAsking !== null} onOpenChange={(open) => !open && setAsking(null)}>
         {stillAsking && <AskFirst machine={machine} kind={stillAsking} onConfirm={() => onPress(stillAsking)} />}
       </AlertDialog>

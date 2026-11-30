@@ -265,16 +265,16 @@ async def handle_power_events(request: web.Request) -> web.Response:
             return errors.error(400, errors.BAD_REQUEST, "'before' must be an event id")
 
     asset_id = request.query.get("asset_id")
-    plug_id: int | None = None
     if asset_id is not None:
         from juice.identity import resolve_asset
 
         resolution = resolve_asset(request.app["floor_state"], asset_id)
         if not resolution.found:
             return errors.error(404, errors.UNKNOWN_MACHINE, f"no machine with asset id {asset_id}")
-        plug_id = resolution.plug_id
 
-    rows = store.recent_power_events(limit=limit, before=before_id, plug_id=plug_id)
+    # By machine, not by its outlet: a machine moved onto an outlet would
+    # otherwise show what was done to the machine there before it.
+    rows = store.recent_power_events(limit=limit, before=before_id, asset_id=asset_id)
     events = [
         {
             "event_id": r["event_id"],
@@ -286,7 +286,9 @@ async def handle_power_events(request: web.Request) -> web.Response:
             "error": r["error"],
             "operation_id": r["operation_id"],
             "machine": (
-                None if not r.get("machine_name") else {"name": r["machine_name"], "asset_id": None}
+                None
+                if not r["machine_asset_id"]
+                else {"name": r["machine_name"], "asset_id": r["machine_asset_id"]}
             ),
             "plug_id": r["plug_id"],
         }

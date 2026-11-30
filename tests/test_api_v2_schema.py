@@ -114,6 +114,43 @@ async def test_responses_match_their_wire_type(store: Store, variant: str, logge
 
 
 @pytest.mark.asyncio
+async def test_the_audit_log_matches_its_wire_type(store: Store) -> None:
+    """Signed in only, so not in _PATHS: an event on a machine, one on an
+    outlet with none, and a failure, which reach every nullable field."""
+    plug = store.ensure_plug(DEV, DEV + "00", "Godzilla - M0001")
+    store.update_assignment(
+        plug, store.ensure_machine("M0001", "Godzilla"), datetime(2026, 1, 1, tzinfo=UTC)
+    )
+    bare = store.ensure_plug(DEV, DEV + "01", "Spare")
+    now = datetime.now(UTC)
+    store.record_power_event(now, plug, "turn_off", "individual", "dana@example.org", "ok")
+    store.record_power_event(
+        now,
+        bare,
+        "turn_on",
+        "all_on",
+        "sam@example.org",
+        "error",
+        operation_id="op1",
+        error="strip did not answer",
+    )
+    # The old pages' refusal of a reboot on a locked machine: one row, action `reboot`.
+    store.record_power_event(
+        now, plug, "reboot", "reboot", "sam@example.org", "refused", error="machine is locked"
+    )
+    route = "GET /api/v2/power-events"
+    async with TestClient(TestServer(_app(_state(), store))) as client:
+        await client.get("/login")
+        every = _decode(await _get(client, "/api/v2/power-events"), route)
+        mine = _decode(await _get(client, "/api/v2/power-events?asset_id=M0001&limit=1"), route)
+
+    assert [e.action for e in every.events] == ["reboot", "turn_on", "turn_off"]
+    assert every.events[1].machine is None
+    assert every.events[2].machine.asset_id == "M0001"
+    assert len(mine.events) == 1 and mine.next_before == mine.events[0].event_id
+
+
+@pytest.mark.asyncio
 async def test_the_type_carries_the_redaction(store: Store) -> None:
     """Operator-only keys are UNSET for anonymous callers, and omitted, not null."""
     state = _variants()["pending"]

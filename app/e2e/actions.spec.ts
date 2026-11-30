@@ -21,6 +21,10 @@ function status(page: Page) {
   return page.getByRole('region', { name: 'Status' })
 }
 
+function latest(page: Page) {
+  return page.getByRole('region', { name: 'Recently' }).getByRole('listitem').first()
+}
+
 test('an operator turns a machine off and on, and sees each confirmed', async ({ page }) => {
   await page.goto(`/app/m/${JUNK_YARD}`)
   await signIn(page)
@@ -33,6 +37,9 @@ test('an operator turns a machine off and on, and sees each confirmed', async ({
   await expect(status(page)).toContainText('Off')
   await expect(actions(page).getByRole('button', { name: 'Off' })).toBeDisabled()
   await expect(actions(page).getByRole('button', { name: 'Reboot' })).toBeDisabled()
+  // And the audit log has it, without a reload.
+  await expect(latest(page)).toContainText('You turned this off')
+  await expect(latest(page)).toContainText('just now')
   await expectNoAxeViolations(page)
 
   await actions(page).getByRole('button', { name: 'On' }).click()
@@ -47,6 +54,7 @@ test('a reboot goes off and comes back on', async ({ page }) => {
   await expect(actions(page).getByRole('status')).toContainText('Rebooting…')
   await expect(actions(page).getByRole('button', { name: 'Off' })).toBeDisabled()
   await expect(actions(page).getByRole('status')).toHaveText('Rebooted', { timeout: 15_000 })
+  await expect(latest(page)).toContainText('You rebooted this')
   await expect(status(page)).toContainText('Powered')
 })
 
@@ -55,4 +63,6 @@ test('a visitor sees what a machine is doing, and no way to switch it', async ({
   await expect(status(page)).toContainText('Powered')
   await expect(page.getByRole('region', { name: 'Actions' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Reboot' })).toHaveCount(0)
+  // Who did what names people: not for visitors.
+  await expect(page.getByRole('region', { name: 'Recently' })).toHaveCount(0)
 })

@@ -1,0 +1,187 @@
+import { describe, expect, it } from 'vitest'
+import type { PowerEvent } from '@/api/schema'
+import { ApiError } from '@/api/client'
+import { recentEntries, recentLoadProblem, whenText } from './events'
+
+const at = (minute: number) => new Date(2026, 10, 30, 14, minute).toISOString()
+
+let id = 100
+function event(over: Partial<PowerEvent>): PowerEvent {
+  id -= 1
+  return {
+    event_id: id,
+    ts: at(0),
+    action: 'turn_off',
+    source: 'individual',
+    result: 'ok',
+    actor: 'sam@example.org',
+    error: null,
+    operation_id: null,
+    machine: { name: 'Whirlwind', asset_id: 'M0021' },
+    plug_id: 21,
+    ...over,
+  }
+}
+
+const texts = (events: PowerEvent[], me: string | null = 'dana@example.org') => recentEntries(events, me).map((e) => e.text)
+
+describe('recentEntries', () => {
+  it('says who switched the machine, and you when it was you', () => {
+    expect(
+      texts([event({ actor: 'dana@example.org', action: 'turn_on' }), event({ actor: 'sam@example.org' })]),
+    ).toEqual(['You turned this on', 'Sam turned this off'])
+  })
+
+  it('names a bulk run by its button', () => {
+    expect(texts([event({ source: 'all_off' }), event({ source: 'all_on', action: 'turn_on' })])).toEqual([
+      'Sam turned this off with All off',
+      'Sam turned this on with All on',
+    ])
+  })
+
+  it('gives the reason for a failure or a refusal, as a problem', () => {
+    const entries = recentEntries(
+      [
+        event({ result: 'error', error: 'strip did not answer' }),
+        event({ result: 'refused', action: 'turn_on', error: 'machine is startup-locked' }),
+        event({ result: 'error', source: 'all_on', action: 'turn_on', error: 'strip did not answer' }),
+      ],
+      null,
+    )
+    expect(entries.map((e) => e.text)).toEqual([
+      'Sam couldn’t turn this off: strip did not answer',
+      'Sam couldn’t turn this on: machine is startup-locked',
+      'Sam couldn’t turn this on with All on: strip did not answer',
+    ])
+    expect(entries.map((e) => e.tone)).toEqual(['problem', 'problem', 'problem'])
+  })
+
+  it('makes one entry of a reboot’s two halves', () => {
+    const entries = recentEntries(
+      [
+        event({ source: 'reboot', action: 'turn_on', ts: at(1) }),
+        event({ source: 'reboot', action: 'turn_off', ts: at(0) }),
+        event({ action: 'turn_on', ts: at(0) }),
+      ],
+      null,
+    )
+    expect(entries.map((e) => e.text)).toEqual(['Sam rebooted this', 'Sam turned this on'])
+    // The time it came back on: when the reboot was done.
+    expect(entries[0]?.at).toBe(Date.parse(at(1)))
+  })
+
+  it('says when a reboot left the machine off', () => {
+    expect(
+      texts([
+        event({ source: 'reboot', action: 'turn_on', result: 'refused', error: 'machine was locked during reboot' }),
+        event({ source: 'reboot', action: 'turn_off' }),
+      ]),
+    ).toEqual(['Sam’s reboot left this off: machine was locked during reboot'])
+  })
+
+  it('says when a reboot couldn’t start', () => {
+    expect(texts([event({ source: 'reboot', result: 'error', error: 'strip did not answer' })])).toEqual([
+      'Sam couldn’t reboot this: strip did not answer',
+    ])
+  })
+
+  it('says a reboot was started when its second half isn’t there yet', () => {
+    expect(texts([event({ source: 'reboot' })])).toEqual(['Sam started a reboot'])
+  })
+
+  it('pairs a reboot’s halves however long its retries took', () => {
+    expect(
+      texts([
+        event({ source: 'reboot', action: 'turn_on', ts: at(9) }),
+        event({ source: 'reboot', action: 'turn_off', ts: at(0) }),
+      ]),
+    ).toEqual(['Sam rebooted this'])
+  })
+
+  it('says why the old pages refused a reboot', () => {
+    expect(texts([event({ source: 'reboot', action: 'reboot', result: 'refused', error: 'machine is locked' })])).toEqual([
+      'Sam couldn’t reboot this: machine is locked',
+    ])
+  })
+
+  it('doesn’t pair the halves of two people’s reboots', () => {
+    expect(
+      texts([
+        event({ source: 'reboot', action: 'turn_on', actor: 'sam@example.org' }),
+        event({ source: 'reboot', action: 'turn_off', actor: 'dana@example.org' }),
+      ]),
+    ).toEqual(['Sam rebooted this', 'You started a reboot'])
+  })
+
+  it('says what juice did on its own', () => {
+    expect(
+      texts([
+        event({ action: 'report', source: 'flipfix', actor: 'system', error: 'FlipFix: filed unplayable report #12' }),
+        event({ source: 'overload', actor: 'system', error: '812W sustained vs 140W baseline' }),
+        event({ source: 'overload', actor: 'system', result: 'shadow', error: '812W sustained vs 140W baseline' }),
+        event({ source: 'overload', actor: 'system', result: 'error', error: 'strip did not answer' }),
+        event({ action: 'report', source: 'flipfix', actor: 'system', result: 'error', error: 'FlipFix: FAILED to append to open report #12' }),
+      ]),
+    ).toEqual([
+      'juice reported this to FlipFix: filed unplayable report #12',
+      'juice turned this off for drawing too much: 812W sustained vs 140W baseline',
+      'juice would have turned this off for drawing too much (overload protection is in shadow mode): 812W sustained vs 140W baseline',
+      'juice couldn’t turn this off for drawing too much: strip did not answer',
+      'juice couldn’t report this to FlipFix: FAILED to append to open report #12',
+    ])
+  })
+
+  it('says why a FlipFix report failed', () => {
+    expect(
+      texts([event({ action: 'report', source: 'flipfix', actor: 'system', result: 'error', error: 'FlipFix report failed (status 500)' })]),
+    ).toEqual(['juice couldn’t report this to FlipFix: FlipFix report failed (status 500)'])
+  })
+
+  it('keeps the last five', () => {
+    const many = Array.from({ length: 8 }, (_, i) => event({ ts: at(10 - i) }))
+    expect(recentEntries(many, null)).toHaveLength(5)
+  })
+
+  it('gives each entry a key of its own', () => {
+    const entries = recentEntries(
+      [event({ source: 'reboot', action: 'turn_on' }), event({ source: 'reboot', action: 'turn_off' }), event({})],
+      null,
+    )
+    expect(new Set(entries.map((e) => e.key)).size).toBe(entries.length)
+  })
+})
+
+describe('whenText', () => {
+  const now = new Date(2026, 10, 30, 14, 30).getTime()
+
+  it('counts minutes within the hour', () => {
+    expect(whenText(now - 20_000, now)).toBe('just now')
+    expect(whenText(now - 2 * 60_000, now)).toBe('2 min ago')
+    expect(whenText(now - 59 * 60_000, now)).toBe('59 min ago')
+  })
+
+  it('gives the clock time earlier today', () => {
+    expect(whenText(new Date(2026, 10, 30, 9, 2).getTime(), now)).toBe('9:02 AM')
+  })
+
+  it('gives the day this week, and the date before that', () => {
+    expect(whenText(new Date(2026, 10, 29, 21, 15).getTime(), now)).toBe('Sun 9:15 PM')
+    expect(whenText(new Date(2026, 10, 24, 9, 2).getTime(), now)).toBe('Tue 9:02 AM')
+    expect(whenText(new Date(2026, 10, 23, 9, 2).getTime(), now)).toBe('Nov 23')
+    expect(whenText(new Date(2025, 10, 23, 9, 2).getTime(), now)).toBe('Nov 23, 2025')
+  })
+
+  it('treats a time a little ahead of this clock as just now', () => {
+    expect(whenText(now + 30_000, now)).toBe('just now')
+  })
+})
+
+describe('recentLoadProblem', () => {
+  it('says what failed, and juice’s reason when it gave one', () => {
+    expect(recentLoadProblem(new ApiError(500, 'internal', 'database is locked'))).toBe(
+      'Couldn’t load who did what recently: database is locked',
+    )
+    expect(recentLoadProblem(new TypeError('Failed to fetch'))).toBe('Couldn’t load who did what recently: juice can’t be reached')
+    expect(recentLoadProblem(new Error('?'))).toBe('Couldn’t load who did what recently.')
+  })
+})

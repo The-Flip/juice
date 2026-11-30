@@ -337,13 +337,18 @@ def _seed_power_events(store, rng, emeter, now) -> None:
     mostly all-on/all-off, then individual, a few reboots)."""
     assigned = [e for e in emeter if e["machine_id"]]
     actor = "dev@localhost"
-    for d in range(6):
-        day = now - timedelta(days=d, hours=2)
+    # Oldest first, and all in the past, as a live server writes them: the
+    # audit log is read newest first by event id, so a row written out of
+    # order would be listed out of order.
+    for d in reversed(range(6)):
+        opening = now - timedelta(days=d, hours=10)
         for pid in (e["plug_id"] for e in rng.sample(assigned, k=min(8, len(assigned)))):
-            store.record_power_event(day, pid, "turn_on", "all_on", actor, "ok", operation_id="op")
+            store.record_power_event(
+                opening, pid, "turn_on", "all_on", actor, "ok", operation_id="op"
+            )
         for pid in (e["plug_id"] for e in rng.sample(assigned, k=min(6, len(assigned)))):
             store.record_power_event(
-                day + timedelta(hours=10),
+                opening + timedelta(hours=8),
                 pid,
                 "turn_off",
                 "all_off",
@@ -352,8 +357,11 @@ def _seed_power_events(store, rng, emeter, now) -> None:
                 operation_id="op",
             )
     one = rng.choice(assigned)["plug_id"]
-    store.record_power_event(now - timedelta(hours=3), one, "turn_off", "individual", actor, "ok")
-    store.record_power_event(now - timedelta(hours=1), one, "turn_off", "reboot", actor, "ok")
+    store.record_power_event(now - timedelta(hours=1), one, "turn_off", "individual", actor, "ok")
+    # A reboot is two rows: the off half, and the on half after the hold.
+    reboot = now - timedelta(minutes=30)
+    store.record_power_event(reboot, one, "turn_off", "reboot", actor, "ok")
+    store.record_power_event(reboot + timedelta(seconds=4), one, "turn_on", "reboot", actor, "ok")
 
 
 if __name__ == "__main__":

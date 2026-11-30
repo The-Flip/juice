@@ -1906,13 +1906,20 @@ class Store:
         return int(row[0])
 
     def recent_power_events(
-        self, limit: int = 50, before: int | None = None, plug_id: int | None = None
+        self,
+        limit: int = 50,
+        before: int | None = None,
+        plug_id: int | None = None,
+        asset_id: str | None = None,
     ) -> list[dict]:
         """Return recent power events (newest first), joined with machine + plug alias.
 
         `before`: if given, only events with event_id strictly less than this are returned —
         used for cursor-style pagination back through history.
-        `plug_id`: if given, restrict to events for that outlet (the per-machine detail view).
+        `plug_id`: if given, restrict to events for that outlet.
+        `asset_id`: if given, restrict to events on whichever outlet that machine was
+        assigned to at the time — a machine's history, across moves, and not the history
+        of the machines that were on its outlet before it.
         """
         conditions: list[str] = []
         params: list[object] = []
@@ -1922,6 +1929,9 @@ class Store:
         if plug_id is not None:
             conditions.append("pe.plug_id = ?")
             params.append(plug_id)
+        if asset_id is not None:
+            conditions.append("m.asset_id = ?")
+            params.append(asset_id)
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         params.append(limit)
         rows = self._conn.execute(
@@ -1929,7 +1939,8 @@ class Store:
             SELECT pe.event_id, pe.ts, pe.plug_id, pe.action, pe.source,
                    pe.operation_id, pe.actor, pe.result, pe.error,
                    p.alias AS plug_alias,
-                   m.name  AS machine_name
+                   m.name  AS machine_name,
+                   m.asset_id AS machine_asset_id
             FROM power_events pe
             LEFT JOIN plugs p ON p.plug_id = pe.plug_id
             LEFT JOIN assignments a
@@ -1956,6 +1967,7 @@ class Store:
                 "error": r[8],
                 "plug_alias": r[9],
                 "machine_name": r[10],
+                "machine_asset_id": r[11],
             }
             for r in rows
         ]

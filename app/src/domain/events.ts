@@ -1,0 +1,133 @@
+// Who did what to a machine recently (IA §4 "Machine" item 3), from the audit
+// log (api_v2.md §7 power-events): one line per thing done, newest first, so
+// two people converging on one machine can see what has been tried.
+import type { PowerEvent } from '@/api/schema'
+import { ApiError } from '@/api/client'
+import { clockText } from './clock'
+import { who } from './commands'
+
+/** How many entries the machine page shows. */
+export const RECENT_ENTRIES = 5
+
+export interface RecentEntry {
+  key: string
+  text: string
+  tone: 'done' | 'problem'
+  /** When it happened (ms). */
+  at: number
+}
+
+/**
+ * The newest entries, from events newest first, for the person whose actor
+ * is `me`. A reboot's off and on halves become one entry.
+ */
+export function recentEntries(events: readonly PowerEvent[], me: string | null): RecentEntry[] {
+  const entries: RecentEntry[] = []
+  let paired: PowerEvent | undefined
+  for (const [i, event] of events.entries()) {
+    if (event === paired) continue
+    if (entries.length === RECENT_ENTRIES) break
+    const before = events[i + 1]
+    if (before && areOneReboot(event, before)) paired = before
+    entries.push({ key: String(event.event_id), ...describe(event, me), at: Date.parse(event.ts) })
+  }
+  return entries
+}
+
+/**
+ * Whether `on` is the second half of the reboot `off` began, given they are
+ * next to each other. No limit on the time between: the on half waits out
+ * the hold and both halves' retries, and nothing else can be done to the
+ * machine while a reboot is under way.
+ */
+function areOneReboot(on: PowerEvent, off: PowerEvent): boolean {
+  return (
+    on.source === 'reboot' &&
+    on.action === 'turn_on' &&
+    off.source === 'reboot' &&
+    off.action === 'turn_off' &&
+    on.actor === off.actor
+  )
+}
+
+function describe(event: PowerEvent, me: string | null): { text: string; tone: RecentEntry['tone'] } {
+  const ok = event.result === 'ok' || event.result === 'shadow'
+  const tone = ok ? 'done' : 'problem'
+  const reason = event.error ? `: ${event.error}` : ''
+  const mine = me !== null && event.actor === me
+  const name = mine ? 'You' : event.actor === 'system' ? 'juice' : who(event.actor)
+  const whose = mine ? 'Your' : `${name}’s`
+  const to = event.action === 'turn_on' ? 'on' : 'off'
+  switch (event.source) {
+    case 'individual':
+      return { tone, text: ok ? `${name} turned this ${to}` : `${name} couldn’t turn this ${to}${reason}` }
+    case 'all_on':
+    case 'all_off': {
+      const button = event.source === 'all_on' ? 'All on' : 'All off'
+      return {
+        tone,
+        text: ok ? `${name} turned this ${to} with ${button}` : `${name} couldn’t turn this ${to} with ${button}${reason}`,
+      }
+    }
+    case 'reboot':
+      // The on half says how the reboot ended; the off half alone, how it began.
+      if (event.action === 'turn_on') {
+        return { tone, text: ok ? `${name} rebooted this` : `${whose} reboot left this off${reason}` }
+      }
+      // The off half alone, or (from the old pages) a refused reboot's one row.
+      return { tone, text: ok ? `${name} started a reboot` : `${name} couldn’t reboot this${reason}` }
+    case 'overload':
+      return {
+        tone,
+        text:
+          event.result === 'shadow'
+            ? `juice would have turned this off for drawing too much (overload protection is in shadow mode)${reason}`
+            : ok
+              ? `juice turned this off for drawing too much${reason}`
+              : `juice couldn’t turn this off for drawing too much${reason}`,
+      }
+    case 'flipfix': {
+      const note = event.error ? `: ${event.error.replace(/^FlipFix: /, '')}` : ''
+      return { tone, text: ok ? `juice reported this to FlipFix${note}` : `juice couldn’t report this to FlipFix${note}` }
+    }
+    default: {
+      const unknown: never = event.source
+      throw new Error(`unknown event source: ${String(unknown)}`)
+    }
+  }
+}
+
+const MINUTE = 60_000
+const weekdayTime = new Intl.DateTimeFormat('en-US', { weekday: 'short' })
+const monthDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
+const monthDayYear = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+
+/** When something happened, as said at `now`: "2 min ago", "9:02 AM", "Tue 9:02 AM", "Nov 23". */
+export function whenText(at: number, now: number): string {
+  const ago = now - at
+  // A time a little ahead (the server's clock) is as good as now.
+  if (ago < MINUTE) return 'just now'
+  if (ago < 60 * MINUTE) return `${Math.floor(ago / MINUTE)} min ago`
+  const days = daysBetween(at, now)
+  if (days === 0) return clockText(at)
+  if (days < 7) return `${weekdayTime.format(at)} ${clockText(at)}`
+  return new Date(at).getFullYear() === new Date(now).getFullYear() ? monthDay.format(at) : monthDayYear.format(at)
+}
+
+/** Calendar days from `from` to `to`, on this device's calendar. */
+function daysBetween(from: number, to: number): number {
+  const midnight = (t: number) => {
+    const d = new Date(t)
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  }
+  // Rounded: a day with a daylight-saving change is 23 or 25 hours.
+  return Math.round((midnight(to) - midnight(from)) / (24 * 60 * MINUTE))
+}
+
+/** Why the list isn't there. Quiet: the rest of the page is unaffected, and the list is read again on reconnecting. */
+export function recentLoadProblem(error: unknown): string {
+  const lead = 'Couldn’t load who did what recently'
+  if (error instanceof ApiError) return `${lead}: ${error.message}`
+  if (error instanceof TypeError) return `${lead}: juice can’t be reached`
+  return `${lead}.`
+}

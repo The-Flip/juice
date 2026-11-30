@@ -368,7 +368,10 @@ unmetered outlet does not report a total that silently omits it.
 `power-events` is the audit log: `event_id`, `ts`, `action`, `source`, `result`
 (`ok`/`error`/`refused`), `actor`, `error`, `operation_id`, `machine`.
 Cursor-paginate on `next_before`; when it is `null` you have reached the end.
-An oversized `limit` is a 400, never a silent clamp.
+An oversized `limit` is a 400, never a silent clamp. `asset_id` filters by
+machine, not by its current outlet: the events on whichever outlet it was on at
+the time, so a machine moved onto an outlet doesn't inherit what was done to the
+one before it. `machine` is the machine on the outlet at the time, or `null`.
 
 ### Metrics — one window convention
 

@@ -141,6 +141,16 @@ export interface ErrorContext {
   requested_days?: number
 }
 /**
+ * The machine on the outlet when the event happened.
+ *
+ * This interface was referenced by `JuiceApiV2`'s JSON-Schema
+ * via the `definition` "EventMachine".
+ */
+export interface EventMachine {
+  asset_id: string
+  name: string
+}
+/**
  * One machine, its status derived once, server-side (§3).
  *
  * This interface was referenced by `JuiceApiV2`'s JSON-Schema
@@ -211,6 +221,32 @@ export interface Me {
   capabilities: string[]
   email?: string
   name?: string
+}
+/**
+ * One row of the audit log: who did what to an outlet, and how it went.
+ *
+ * This interface was referenced by `JuiceApiV2`'s JSON-Schema
+ * via the `definition` "PowerEvent".
+ */
+export interface PowerEvent {
+  action: 'reboot' | 'report' | 'turn_off' | 'turn_on'
+  actor: string
+  error: string | null
+  event_id: number
+  machine: EventMachine | null
+  operation_id: string | null
+  plug_id: number
+  result: 'error' | 'ok' | 'refused' | 'shadow'
+  source: 'all_off' | 'all_on' | 'flipfix' | 'individual' | 'overload' | 'reboot'
+  ts: string
+}
+/**
+ * This interface was referenced by `JuiceApiV2`'s JSON-Schema
+ * via the `definition` "PowerEventList".
+ */
+export interface PowerEventList {
+  events: PowerEvent[]
+  next_before: number | null
 }
 /**
  * This interface was referenced by `JuiceApiV2`'s JSON-Schema

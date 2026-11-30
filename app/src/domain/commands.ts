@@ -118,7 +118,7 @@ const WORDS: Record<
 
 
 /** Who someone is, at the start of a line: the name part of their email, capitalised. */
-function who(actor: string): string {
+export function who(actor: string): string {
   const name = actor.split('@')[0] || actor
   return name.charAt(0).toUpperCase() + name.slice(1)
 }

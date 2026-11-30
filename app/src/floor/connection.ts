@@ -2,6 +2,7 @@
 // reconnect with backoff, notice a connection that has gone silent, and
 // re-read what the screen shows whenever the stream says it missed something.
 import { SseParser } from '@/api/sse'
+import { hasEnded } from '@/domain/commands'
 import type { StreamFrame } from '@/api/schema'
 import { follow, NEW_LINK, reconnectDelay, resyncDelay, type Link } from '@/domain/stream'
 import { useFloor } from './store'
@@ -20,8 +21,10 @@ const STEADY_MS = 10_000
  * whatever the screen shows, and rejects if it couldn't; the live fields are
  * cleared only after a re-read worked, so a stale tick never sits over a
  * fresh read, and a failed re-read leaves the latest the stream said.
+ * `commandEnded` is told the machine whenever a command on one ends, so what
+ * the screen read about it (who did what) can be read again.
  */
-export function startFloorStream(resync: () => Promise<unknown>): () => void {
+export function startFloorStream(resync: () => Promise<unknown>, commandEnded: (assetId: string) => void): () => void {
   const stop = new AbortController()
   const floor = useFloor.getState()
   let link: Link = NEW_LINK
@@ -67,7 +70,10 @@ export function startFloorStream(resync: () => Promise<unknown>): () => void {
     link = step.link
     if (frame.type === 'hello') floor.setConnection('live')
     if (frame.type === 'reading_tick') floor.takeTick(frame)
-    if (frame.type === 'command') floor.takeCommand(frame)
+    if (frame.type === 'command') {
+      floor.takeCommand(frame)
+      if (frame.asset_id !== null && hasEnded(frame.phase)) commandEnded(frame.asset_id)
+    }
     // Every hello re-reads, the first one too: what the screen read before
     // this connection was subscribed may have changed in between, and a
     // command that ended then would never be heard of.
