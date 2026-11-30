@@ -3,7 +3,7 @@ import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Machine } from '@/api/schema'
-import { json, renderAt } from '@/test-render'
+import { json, renderAt, stubServer } from '@/test-render'
 
 const visitor = { audience: 'anonymous', capabilities: [] }
 
@@ -23,9 +23,7 @@ const comet: Machine = {
 
 /** A server that answers /me as a visitor, and the machine however the test says. */
 function serve(answer: () => Promise<Response>) {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn<typeof fetch>(async (input) => {
+  stubServer(vi.fn<typeof fetch>(async (input) => {
       const url = String(input)
       if (url === '/api/v2/me') return json(visitor)
       if (url.startsWith('/api/v2/machines/')) return answer()
@@ -127,12 +125,11 @@ describe('Machine', () => {
     expect(screen.queryByText(/Kasa/)).not.toBeInTheDocument()
   })
 
-  it('says when it last read the machine, since this page doesn’t update by itself yet', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(2026, 10, 30, 14, 5).getTime() })
+  it('says nothing of when it was read while the stream may yet keep it current', async () => {
     serve(async () => json(comet))
     renderAt('/m/M0003')
     await screen.findByRole('heading', { level: 1, name: 'Comet' })
-    expect(statusRegion()).toHaveTextContent('As of 2:05 PM')
+    expect(statusRegion()).not.toHaveTextContent(/As of/)
   })
 
   it('says it could not load the machine, and Retry tries again', async () => {

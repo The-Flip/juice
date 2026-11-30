@@ -3,12 +3,20 @@ import { rememberSignedIn, useSession } from '@/api/me'
 import { Header } from '@/components/Header'
 import { LoadError } from '@/components/LoadError'
 import { NavBar } from '@/components/NavBar'
+import { NotLiveBanner } from '@/components/NotLiveBanner'
 import { SessionEndedBanner } from '@/components/SessionEndedBanner'
 import { signInHref, signOutHref } from '@/domain/session'
+import { useConnection } from '@/floor/store'
+import { useFloorStream } from '@/floor/useFloorStream'
 
-/** Every screen: the header, then the session-ended banner or a load error, then the screen. */
+/**
+ * Every screen: the header, then the session-ended banner or a load error and
+ * the not-live banner, then the screen. The shell keeps the live stream open.
+ */
 export function Shell() {
   const session = useSession()
+  useFloorStream()
+  const connection = useConnection()
   const location = useLocation()
   // The full path, /app/ included: /login and /logout send the browser back here.
   const here = useHref(location)
@@ -30,6 +38,7 @@ export function Shell() {
       />
       {failed && <LoadError error={session.error} retrying={session.isFetching} />}
       {session.data?.kind === 'ended' && <SessionEndedBanner signInHref={signInHref(here)} />}
+      <NotLiveBanner down={connection === 'down'} />
       <div className="flex-1">
         <Outlet />
       </div>

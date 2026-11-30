@@ -17,7 +17,7 @@ from pathlib import Path
 import click
 import msgspec
 
-from juice.api.v2.wire import RESPONSES
+from juice.api.v2.wire import RESPONSES, UNION_NAMES
 
 SCHEMA_PATH = Path(__file__).resolve().parents[3] / "api_v2.schema.json"
 
@@ -26,6 +26,14 @@ def generate() -> str:
     """The schema as the exact text to commit: stable key order, trailing newline."""
     types = list(RESPONSES.values())
     roots, components = msgspec.json.schema_components(types, ref_template="#/$defs/{name}")
+    roots = list(roots)
+    # A union root has no name; give it one, so clients get a type for it.
+    for i, route in enumerate(RESPONSES):
+        if route in UNION_NAMES:
+            components[UNION_NAMES[route]] = roots[i]
+            roots[i] = {"$ref": f"#/$defs/{UNION_NAMES[route]}"}
+        elif "$ref" not in roots[i]:
+            raise ValueError(f"{route} is a union with no name: add it to wire.UNION_NAMES")
     schema = {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "juice /api/v2",

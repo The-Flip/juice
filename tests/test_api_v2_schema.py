@@ -12,6 +12,7 @@ technology.md §3.1):
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 
 import msgspec
@@ -21,7 +22,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from juice.api.v2 import ROUTES
 from juice.api.v2.schema import SCHEMA_PATH, generate
-from juice.api.v2.wire import RESPONSES
+from juice.api.v2.wire import RESPONSES, StreamFrame
 from juice.floor_state import FloorState
 from juice.readings import PlugReading
 from juice.server import create_app
@@ -128,3 +129,87 @@ async def test_the_type_carries_the_redaction(store: Store) -> None:
     assert anon.plug_id is msgspec.UNSET and op.plug_id == 1
     assert anon.pending_command.actor is msgspec.UNSET
     assert op.pending_command.actor == "dana@example.org"
+
+
+# --- The stream ---------------------------------------------------------------
+
+
+async def _frames(state: FloorState, store: Store, *, logged_in: bool) -> list[bytes]:
+    """Every kind of frame a subscriber can be sent, read off a real stream:
+    hello, a reading tick, a command (operators only) and a resync notice."""
+    from juice.floor_state import publish
+    from juice.server import _readings_snapshot
+
+    async with TestClient(TestServer(_app(state, store))) as client:
+        if logged_in:
+            await client.get("/login")
+        resp = await client.get("/api/v2/stream")
+        assert resp.status == 200
+
+        async def frame() -> bytes:
+            raw = await asyncio.wait_for(resp.content.readuntil(b"\n\n"), timeout=5)
+            return raw.decode().removeprefix("data: ").strip().encode()
+
+        frames = [await frame()]  # hello
+        publish(state, {"type": "readings", "machines": _readings_snapshot(state)})
+        frames.append(await frame())
+        if logged_in:
+            state.commands.open(
+                kind="reboot",
+                plug_id=1,
+                actor="dana@example.org",
+                source="manual",
+                asset_id="M0001",
+            )
+            frames.append(await frame())
+        publish(state, {"type": "resync_required"})
+        frames.append(await frame())
+        resp.close()
+    return frames
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("variant", ["normal", "unreachable"])
+@pytest.mark.parametrize("logged_in", [False, True], ids=["anonymous", "operator"])
+async def test_stream_frames_match_their_wire_type(
+    store: Store, variant: str, logged_in: bool
+) -> None:
+    frames = await _frames(_variants()[variant], store, logged_in=logged_in)
+    decoded = [msgspec.json.decode(f, type=StreamFrame, strict=True) for f in frames]
+
+    kinds = [type(d).__name__ for d in decoded]
+    expected = ["StreamHello", "ReadingTick", "CommandEvent", "ResyncRequired"]
+    assert kinds == (expected if logged_in else [k for k in expected if k != "CommandEvent"])
+    assert [d.seq for d in decoded] == list(range(1, len(decoded) + 1))
+
+
+@pytest.mark.asyncio
+async def test_a_tick_carries_the_redaction(store: Store) -> None:
+    anon = await _frames(_variants()["normal"], store, logged_in=False)
+    op = await _frames(_variants()["normal"], store, logged_in=True)
+    anon_tick = msgspec.json.decode(anon[1], type=StreamFrame, strict=True)
+    op_tick = msgspec.json.decode(op[1], type=StreamFrame, strict=True)
+
+    assert anon_tick.machines[0].plug_id is msgspec.UNSET
+    assert op_tick.machines[0].plug_id == 1
+
+
+def test_the_stream_sends_only_frames_with_a_wire_type() -> None:
+    """A frame the stream passes but `StreamFrame` doesn't declare is one the
+    web app has no type for: it would be stepped over, or worse."""
+    from typing import get_args
+
+    from juice.api.v2.stream import V2_EVENT_TYPES
+
+    tags = {frame.__struct_config__.tag for frame in get_args(StreamFrame)}
+    assert tags == V2_EVENT_TYPES
+
+
+def test_a_union_response_must_be_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without a name, a union is emitted inline and the app gets no type for it."""
+    from juice.api.v2 import schema, wire
+
+    monkeypatch.setattr(schema, "UNION_NAMES", {})
+    monkeypatch.setattr(schema, "RESPONSES", {"GET /api/v2/stream": wire.StreamFrame})
+    with pytest.raises(ValueError, match="GET /api/v2/stream"):
+        schema.generate()

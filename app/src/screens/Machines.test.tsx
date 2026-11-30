@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Machine } from '@/api/schema'
-import { json, renderAt } from '@/test-render'
+import { json, renderAt, stubServer } from '@/test-render'
 
 const visitor = { audience: 'anonymous', capabilities: [] }
 
@@ -30,7 +30,7 @@ function serve(machines: () => Promise<Response>) {
     if (url === '/api/v2/machines') return machines()
     throw new Error(`unexpected fetch: ${url}`)
   })
-  vi.stubGlobal('fetch', fetchStub)
+  stubServer(fetchStub)
   return fetchStub
 }
 
@@ -165,7 +165,7 @@ describe('Machines', () => {
       if (!up) throw new TypeError('Failed to fetch')
       return String(input) === '/api/v2/me' ? json(visitor) : json({ machines: [machine({ asset_id: 'M0001', name: 'Blackout' })] })
     })
-    vi.stubGlobal('fetch', fetchStub)
+    stubServer(fetchStub)
     renderAt('/machines')
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(2))
     up = true

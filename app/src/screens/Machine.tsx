@@ -6,6 +6,8 @@ import { LoadError } from '@/components/LoadError'
 import { MachineStatus } from '@/components/MachineStatus'
 import { useSession } from '@/api/me'
 import { identityText, machineLoadProblem, twoOutletsText, wiringText } from '@/domain/machines'
+import { withLive } from '@/domain/stream'
+import { useConnection, useLastTickWhileDown, useLiveMachine } from '@/floor/store'
 import { useNow } from '@/lib/useNow'
 
 /** A machine's page (`/m/:asset_id`, IA §4 "Machine"): what it is doing now, and since when. */
@@ -66,7 +68,13 @@ function Problem({ assetId, machine }: { assetId: string; machine: ReturnType<ty
   }
 }
 
-function Details({ machine, readAt }: { machine: MachineData; readAt: number }) {
+function Details({ machine: read, readAt }: { machine: MachineData; readAt: number }) {
+  const machine = withLive(read, useLiveMachine(read.asset_id))
+  // With the stream down, the page says how old what it shows is: the later of
+  // the read and the last tick. Not while connecting: the banner covers a
+  // stream that never comes up, and the line would flash on every load.
+  const down = useConnection() === 'down'
+  const lastTick = useLastTickWhileDown()
   const now = useNow()
   const wiring = wiringText(machine)
   return (
@@ -75,7 +83,7 @@ function Details({ machine, readAt }: { machine: MachineData; readAt: number }) 
       <h1 className="text-2xl font-semibold break-words">{machine.name}</h1>
       <p className="text-muted-foreground">{identityText(machine)}</p>
       <div className="mt-4">
-        <MachineStatus machine={machine} now={now} readAt={readAt} />
+        <MachineStatus machine={machine} now={now} asOf={down ? Math.max(readAt, lastTick ?? 0) : null} />
       </div>
       {wiring && <p className="mt-4 text-muted-foreground">{wiring}</p>}
     </>

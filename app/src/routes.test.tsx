@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { rememberSignedIn } from './api/me'
-import { json, renderAt } from './test-render'
+import { json, renderAt, stubServer } from './test-render'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -10,7 +10,7 @@ afterEach(() => {
 
 describe('the shell', () => {
   it('offers Sign in to a visitor, with no banner', async () => {
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
     renderAt('/')
     expect(await screen.findByRole('link', { name: 'Sign in' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Settings/ })).not.toBeInTheDocument()
@@ -18,9 +18,7 @@ describe('the shell', () => {
   })
 
   it('puts who is signed in and Sign out, last, in the gear menu', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>(async () => json({ audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'd@x' })),
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'd@x' })),
     )
     // Any path but a real screen's: this fetch answers everything as /me.
     renderAt('/somewhere/deep')
@@ -37,9 +35,7 @@ describe('the shell', () => {
   })
 
   it('forgets this browser was signed in when Sign out is chosen', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>(async () => json({ audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'd@x' })),
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'd@x' })),
     )
     renderAt('/')
     await userEvent.click(await screen.findByRole('button', { name: /^Settings/ }))
@@ -52,7 +48,7 @@ describe('the shell', () => {
   })
 
   it('has Home in the bottom navigation bar on every screen', async () => {
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
     renderAt('/no-such-screen')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
     expect(within(nav).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/')
@@ -61,7 +57,7 @@ describe('the shell', () => {
 
   it('says loudly when a session has ended, with Sign in again', async () => {
     rememberSignedIn(true)
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
     renderAt('/')
     expect(await screen.findByText(/your session ended/i)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Sign in again' })).toBeInTheDocument()
@@ -72,7 +68,7 @@ describe('the shell', () => {
       .fn<typeof globalThis.fetch>()
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
       .mockResolvedValueOnce(json({ audience: 'anonymous', capabilities: [] }))
-    vi.stubGlobal('fetch', fetchMe)
+    stubServer(fetchMe)
     renderAt('/')
 
     expect(await screen.findByText(/can.t reach juice/i)).toBeInTheDocument()
@@ -87,7 +83,7 @@ describe('the shell', () => {
       .fn<typeof globalThis.fetch>()
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
       .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
-    vi.stubGlobal('fetch', fetchMe)
+    stubServer(fetchMe)
     renderAt('/')
 
     await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
@@ -104,7 +100,7 @@ describe('the shell', () => {
         .fn<typeof globalThis.fetch>()
         .mockResolvedValueOnce(json({ audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'd@x' }))
         .mockResolvedValue(json({ audience: 'anonymous', capabilities: [] }))
-      vi.stubGlobal('fetch', fetchMe)
+      stubServer(fetchMe)
       renderAt('/')
       expect(await screen.findByRole('button', { name: /^Settings/ })).toBeInTheDocument()
 
@@ -116,9 +112,7 @@ describe('the shell', () => {
   })
 
   it('shows the server’s error when juice answers with one', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>(async () => json({ error: { code: 'internal', message: 'database is locked' } }, 500)),
+    stubServer(vi.fn<typeof fetch>(async () => json({ error: { code: 'internal', message: 'database is locked' } }, 500)),
     )
     renderAt('/')
     expect(await screen.findByText(/database is locked/)).toBeInTheDocument()
@@ -126,7 +120,7 @@ describe('the shell', () => {
   })
 
   it('says so for an unknown page', async () => {
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
     renderAt('/no-such-screen')
     expect(await screen.findByRole('heading', { name: 'No such page' })).toBeInTheDocument()
   })
@@ -134,7 +128,7 @@ describe('the shell', () => {
 
 describe('the states gallery', () => {
   it('renders every example', async () => {
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
     renderAt('/_states')
     expect(await screen.findByRole('heading', { name: 'States' })).toBeInTheDocument()
     expect(screen.getByText(/database is locked/)).toBeInTheDocument()

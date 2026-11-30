@@ -1,5 +1,139 @@
 {
   "$defs": {
+    "CommandEvent": {
+      "additionalProperties": false,
+      "description": "A command's lifecycle (\u00a76): one frame per phase it reaches.",
+      "properties": {
+        "actor": {
+          "type": "string"
+        },
+        "asset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "attempt": {
+          "type": "integer"
+        },
+        "command_id": {
+          "type": "string"
+        },
+        "confirmed_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expect": {
+          "$ref": "#/$defs/CommandExpect"
+        },
+        "issued_at": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "reboot",
+            "turn_off",
+            "turn_on"
+          ]
+        },
+        "operation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "phase": {
+          "enum": [
+            "accepted",
+            "awaiting_relay",
+            "confirmed",
+            "dispatching",
+            "failed",
+            "refused",
+            "retrying",
+            "superseded",
+            "timed_out"
+          ]
+        },
+        "plug_id": {
+          "type": "integer"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "source": {
+          "type": "string"
+        },
+        "timeout_ms": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "command"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "command_id",
+        "kind",
+        "phase",
+        "attempt",
+        "plug_id",
+        "asset_id",
+        "actor",
+        "source",
+        "operation_id",
+        "expect",
+        "issued_at",
+        "error",
+        "confirmed_by",
+        "timeout_ms"
+      ],
+      "title": "CommandEvent",
+      "type": "object"
+    },
+    "CommandExpect": {
+      "additionalProperties": false,
+      "properties": {
+        "relay": {
+          "enum": [
+            "off",
+            "on"
+          ]
+        }
+      },
+      "required": [
+        "relay"
+      ],
+      "title": "CommandExpect",
+      "type": "object"
+    },
     "Machine": {
       "additionalProperties": false,
       "description": "One machine, its status derived once, server-side (\u00a73).",
@@ -265,6 +399,209 @@
       ],
       "title": "PendingCommand",
       "type": "object"
+    },
+    "ReadingTick": {
+      "additionalProperties": false,
+      "properties": {
+        "machines": {
+          "items": {
+            "$ref": "#/$defs/TickMachine"
+          },
+          "type": "array"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "reading_tick"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "machines"
+      ],
+      "title": "ReadingTick",
+      "type": "object"
+    },
+    "ResyncRequired": {
+      "additionalProperties": false,
+      "description": "Events were dropped for this subscriber: re-read what you show.",
+      "properties": {
+        "seq": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "resync_required"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq"
+      ],
+      "title": "ResyncRequired",
+      "type": "object"
+    },
+    "StreamFrame": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StreamHello"
+        },
+        {
+          "$ref": "#/$defs/ReadingTick"
+        },
+        {
+          "$ref": "#/$defs/CommandEvent"
+        },
+        {
+          "$ref": "#/$defs/ResyncRequired"
+        }
+      ],
+      "discriminator": {
+        "mapping": {
+          "command": "#/$defs/CommandEvent",
+          "hello": "#/$defs/StreamHello",
+          "reading_tick": "#/$defs/ReadingTick",
+          "resync_required": "#/$defs/ResyncRequired"
+        },
+        "propertyName": "type"
+      }
+    },
+    "StreamHello": {
+      "additionalProperties": false,
+      "description": "First on every connection. A new `epoch` means the server restarted.",
+      "properties": {
+        "current_operation": {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "epoch": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "hello"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "epoch",
+        "current_operation"
+      ],
+      "title": "StreamHello",
+      "type": "object"
+    },
+    "TickMachine": {
+      "additionalProperties": false,
+      "description": "One machine's live fields in a reading tick. Join on `asset_id`.",
+      "properties": {
+        "activity": {
+          "anyOf": [
+            {
+              "enum": [
+                "abandoned",
+                "attract",
+                "playing"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "activity_unknown_because": {
+          "anyOf": [
+            {
+              "enum": [
+                "no_measurement",
+                "not_drawing",
+                "uncalibrated",
+                "unmetered",
+                "unreachable"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "asset_id": {
+          "type": "string"
+        },
+        "draw_watts": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plug_id": {
+          "type": "integer"
+        },
+        "relay": {
+          "anyOf": [
+            {
+              "enum": [
+                "off",
+                "on"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "abandoned",
+            "attract",
+            "no_draw",
+            "off",
+            "playing",
+            "powered",
+            "unreachable"
+          ]
+        },
+        "status_since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "asset_id",
+        "status",
+        "activity",
+        "activity_unknown_because",
+        "status_since",
+        "relay",
+        "draw_watts"
+      ],
+      "title": "TickMachine",
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -278,6 +615,9 @@
     },
     "GET /api/v2/me": {
       "$ref": "#/$defs/Me"
+    },
+    "GET /api/v2/stream": {
+      "$ref": "#/$defs/StreamFrame"
     }
   },
   "title": "juice /api/v2"

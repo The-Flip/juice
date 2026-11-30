@@ -7,10 +7,10 @@ import { activityNote, drawText, lockLabel, statusSinceText } from '@/domain/mac
 /**
  * A machine's status as its own page shows it: the status as the headline,
  * since when, why juice can't say more if it can't, a lock, and the draw now.
- * `readAt` is when it was read: until the stream keeps the page current, the
- * page says how old its snapshot is.
+ * `asOf` is when a snapshot was read, for a page the stream isn't keeping
+ * current; null when it is.
  */
-export function MachineStatus({ machine, now, readAt }: { machine: Machine; now: number; readAt: number }) {
+export function MachineStatus({ machine, now, asOf }: { machine: Machine; now: number; asOf: number | null }) {
   const since = statusSinceText(machine, now)
   const note = activityNote(machine)
   const lock = lockLabel(machine.lock_mode)
@@ -31,7 +31,7 @@ export function MachineStatus({ machine, now, readAt }: { machine: Machine; now:
         <dt className="text-muted-foreground">Draw now</dt>
         <dd className="font-medium">{drawText(machine.draw_watts)}</dd>
       </dl>
-      <p className="text-sm text-muted-foreground">{asOfText(readAt)}</p>
+      {asOf !== null && <p className="text-sm text-muted-foreground">{asOfText(asOf)}</p>}
     </section>
   )
 }

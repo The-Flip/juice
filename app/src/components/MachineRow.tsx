@@ -3,14 +3,17 @@ import { Link } from 'react-router'
 import type { Machine } from '@/api/schema'
 import { StatusChip } from '@/components/StatusChip'
 import { lockLabel } from '@/domain/machines'
+import { withLive } from '@/domain/stream'
+import { useLiveMachine } from '@/floor/store'
 
 /**
  * One machine in a list, on one line of fixed height so a long list stays
  * dense: the name (clipped if it is long), a lock if it has one, and the
  * status with its colour on the right edge. The whole row leads to the
- * machine's page, where the rest is.
+ * machine's page, where the rest is. Live: a tick changes just this row.
  */
-export function MachineRow({ machine }: { machine: Machine }) {
+export function MachineRow({ machine: read }: { machine: Machine }) {
+  const machine = withLive(read, useLiveMachine(read.asset_id))
   const lock = lockLabel(machine.lock_mode)
   return (
     <li>

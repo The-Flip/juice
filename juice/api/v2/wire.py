@@ -22,7 +22,7 @@ this trial changes no bytes on the wire.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 import msgspec
 from msgspec import UNSET, UnsetType
@@ -97,10 +97,83 @@ class MachineList(Wire):
     machines: list[Machine]
 
 
+# --- GET /api/v2/stream: one frame per SSE event (§5) -------------------------
+#
+# Each frame names its kind in `type` and carries the connection's dense `seq`.
+# Anonymous subscribers get hello, reading_tick and resync_required; command
+# frames name people and go to signed-in subscribers only.
+
+
+class StreamHello(Wire, tag_field="type", tag="hello"):
+    """First on every connection. A new `epoch` means the server restarted."""
+
+    seq: int
+    epoch: str
+    # The bulk operation running when the subscriber joined; always null for
+    # anonymous subscribers. Not typed yet: no client reads it before the
+    # hub's open-and-close controls, which will type the operation itself.
+    current_operation: dict[str, Any] | None
+
+
+class TickMachine(Wire):
+    """One machine's live fields in a reading tick. Join on `asset_id`."""
+
+    asset_id: str
+    status: Status
+    activity: Literal["attract", "playing", "abandoned"] | None
+    activity_unknown_because: UnknownBecause | None
+    status_since: str | None
+    relay: Literal["on", "off"] | None
+    draw_watts: float | None
+    plug_id: int | UnsetType = UNSET
+
+
+class ReadingTick(Wire, tag_field="type", tag="reading_tick"):
+    seq: int
+    machines: list[TickMachine]
+
+
+class CommandExpect(Wire):
+    relay: Literal["on", "off"]
+
+
+class CommandEvent(Wire, tag_field="type", tag="command"):
+    """A command's lifecycle (§6): one frame per phase it reaches."""
+
+    seq: int
+    command_id: str
+    kind: Kind
+    phase: Phase
+    attempt: int
+    plug_id: int
+    asset_id: str | None
+    actor: str
+    source: str
+    operation_id: str | None
+    expect: CommandExpect
+    issued_at: str
+    error: str | None
+    confirmed_by: str | None
+    # Budget left before the server gives up, in ms; a retry extends it (§6).
+    timeout_ms: int
+
+
+class ResyncRequired(Wire, tag_field="type", tag="resync_required"):
+    """Events were dropped for this subscriber: re-read what you show."""
+
+    seq: int
+
+
+StreamFrame = StreamHello | ReadingTick | CommandEvent | ResyncRequired
+
+
 # Every top-level shape the schema covers, in the order the schema lists them.
-# The generated schema and the response-shape tests both read this.
-RESPONSES: dict[str, type[Wire]] = {
+# The generated schema and the response-shape tests both read this. A union
+# (the stream's frames) has no name of its own, so UNION_NAMES gives it one.
+RESPONSES: dict[str, Any] = {
     "GET /api/v2/me": Me,
     "GET /api/v2/machines": MachineList,
     "GET /api/v2/machines/{asset_id}": Machine,
+    "GET /api/v2/stream": StreamFrame,
 }
+UNION_NAMES: dict[str, str] = {"GET /api/v2/stream": "StreamFrame"}

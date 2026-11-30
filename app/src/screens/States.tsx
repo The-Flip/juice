@@ -5,6 +5,7 @@ import { Header } from '@/components/Header'
 import { LoadError } from '@/components/LoadError'
 import { MachineRow } from '@/components/MachineRow'
 import { MachineStatus } from '@/components/MachineStatus'
+import { NotLiveBanner } from '@/components/NotLiveBanner'
 import { StatusChip } from '@/components/StatusChip'
 import { SessionEndedBanner } from '@/components/SessionEndedBanner'
 import { STATUSES, type Status } from '@/domain/status'
@@ -37,6 +38,11 @@ export function States() {
           <SessionEndedBanner signInHref="/login" />
         </Example>
       </Section>
+      <Section title="Not live">
+        <Example label="the stream is down">
+          <NotLiveBanner down />
+        </Example>
+      </Section>
       <Section title="Status">
         <Example label="every status">
           <ul className="space-y-2 p-3">
@@ -65,10 +71,13 @@ export function States() {
       </Section>
       <Section title="Machine status">
         {STATUSES.map((status) => (
-          <Example key={status} label={status}>
-            <MachineStatus machine={statusExamples(now)[status]} now={now} readAt={now} />
+          <Example key={status} label={`${status}, not live (as of)`}>
+            <MachineStatus machine={statusExamples(now)[status]} now={now} asOf={now} />
           </Example>
         ))}
+        <Example label="attract, live (no “as of”)">
+          <MachineStatus machine={statusExamples(now).attract} now={now} asOf={null} />
+        </Example>
         <Example label="powered, uncalibrated">
           <MachineStatus
             machine={example({
@@ -78,14 +87,14 @@ export function States() {
               status_since: minutesAgo(now, 75),
             })}
             now={now}
-            readAt={now}
+            asOf={now}
           />
         </Example>
         <Example label="locked off, a day off">
           <MachineStatus
             machine={example({ status: 'off', activity: null, relay: 'off', draw_watts: 0, lock_mode: 'off', status_since: minutesAgo(now, 60 * 26) })}
             now={now}
-            readAt={now}
+            asOf={now}
           />
         </Example>
       </Section>
