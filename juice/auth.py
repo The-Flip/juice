@@ -133,13 +133,34 @@ def setup_dev_auth(app: web.Application) -> None:
     app.router.add_get("/api/me", handle_me)
 
 
+def safe_next(value: str | None) -> str:
+    """Where to send someone after /login or /logout: the `next` they asked
+    for if it is a path on this origin, otherwise `/`.
+
+    `next` exists so the v2 app at /app/ gets its user back instead of the v1
+    dashboard. Only a plain absolute path is accepted -- not `//host` or
+    `/\\host` (browsers read both as another origin), no control characters
+    (browsers drop a tab or newline, so `/\\t/host` becomes `//host`), nothing
+    with a scheme -- so it can never be used as an open redirect.
+    """
+    if (
+        not value
+        or not value.startswith("/")
+        or value.startswith("//")
+        or "\\" in value
+        or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)
+    ):
+        return "/"
+    return value
+
+
 async def handle_dev_login(request: web.Request) -> web.Response:
     """Dev-only one-click login: mint a local operator session (with the
     control_power capability), no OAuth provider involved."""
     session = await get_session(request)
     session["user"] = {"sub": "dev", "name": "Developer", "email": "dev@localhost"}
     session["capabilities"] = ["control_power"]
-    raise web.HTTPFound("/")
+    raise web.HTTPFound(safe_next(request.query.get("next")))
 
 
 def bearer_token(request: web.Request) -> str | None:
@@ -268,6 +289,7 @@ async def handle_login(request: web.Request) -> web.Response:
 
     session["oauth_state"] = state
     session["code_verifier"] = code_verifier
+    session["next"] = safe_next(request.query.get("next"))
 
     params = {
         "response_type": "code",
@@ -337,14 +359,14 @@ async def handle_callback(request: web.Request) -> web.Response:
     session.pop("oauth_state", None)
     session.pop("code_verifier", None)
 
-    raise web.HTTPFound("/")
+    raise web.HTTPFound(safe_next(session.pop("next", None)))
 
 
 async def handle_logout(request: web.Request) -> web.Response:
     """Clear session and redirect to home."""
     session = await get_session(request)
     session.clear()
-    raise web.HTTPFound("/")
+    raise web.HTTPFound(safe_next(request.query.get("next")))
 
 
 async def handle_me(request: web.Request) -> web.Response:
