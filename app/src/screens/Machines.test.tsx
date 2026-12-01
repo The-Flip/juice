@@ -183,3 +183,143 @@ describe('Machines', () => {
     expect(within(nav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
   })
 })
+
+describe('Searching Machines', () => {
+  const three = async () =>
+    json({
+      machines: [
+        machine({ asset_id: 'M0011', name: 'Attack From Mars', status: 'playing', activity: 'playing' }),
+        machine({ asset_id: 'M0006', name: 'Revenge From Mars' }),
+        machine({ asset_id: 'M0021', name: 'Whirlwind' }),
+      ],
+    })
+  const field = () => screen.getByRole('searchbox', { name: 'Search machines' })
+  const rows = () => within(screen.getByRole('list', { name: 'Machines' })).getAllByRole('listitem')
+
+  it('narrows the list as you type, and says how many of all match', async () => {
+    serve(three)
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    await userEvent.type(field(), 'mars')
+    expect(rows().map((r) => r.textContent)).toEqual(['Attack From MarsPlaying', 'Revenge From MarsAttract'])
+    expect(screen.getByText('2 of 3 machines')).toBeInTheDocument()
+  })
+
+  it('starts from the search in the address', async () => {
+    serve(three)
+    renderAt('/machines?q=whirl')
+    await screen.findByRole('list', { name: 'Machines' })
+    expect(field()).toHaveValue('whirl')
+    expect(rows()).toHaveLength(1)
+  })
+
+  it('opens the one match on Enter', async () => {
+    const attack = machine({ asset_id: 'M0011', name: 'Attack From Mars', status: 'playing', activity: 'playing' })
+    stubServer(async (input) => {
+      const url = String(input)
+      if (url === '/api/v2/me') return json(visitor)
+      if (url === '/api/v2/machines') return three()
+      if (url === '/api/v2/machines/M0011') return json(attack)
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    await userEvent.type(field(), 'att mars{Enter}')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Attack From Mars' })).toBeInTheDocument()
+  })
+
+  it('comes back up from a machine to the list as it was left', async () => {
+    const revenge = machine({ asset_id: 'M0006', name: 'Revenge From Mars' })
+    stubServer(async (input) => {
+      const url = String(input)
+      if (url === '/api/v2/me') return json(visitor)
+      if (url === '/api/v2/machines') return three()
+      if (url === '/api/v2/machines/M0006') return json(revenge)
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    await userEvent.type(field(), 'mars')
+    // At once, before the address has caught up with the typing.
+    await userEvent.click(screen.getByRole('link', { name: /Revenge From Mars/ }))
+    await screen.findByRole('heading', { level: 1, name: 'Revenge From Mars' })
+    await userEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Machines' }))
+    expect(await screen.findByRole('searchbox', { name: 'Search machines' })).toHaveValue('mars')
+    expect(rows()).toHaveLength(2)
+  })
+
+  it('goes up to the whole list from a machine reached some other way', async () => {
+    const revenge = machine({ asset_id: 'M0006', name: 'Revenge From Mars' })
+    stubServer(async (input) => {
+      const url = String(input)
+      if (url === '/api/v2/me') return json(visitor)
+      if (url === '/api/v2/machines') return three()
+      if (url === '/api/v2/machines/M0006') return json(revenge)
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    renderAt('/m/M0006')
+    await screen.findByRole('heading', { level: 1, name: 'Revenge From Mars' })
+    await userEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Machines' }))
+    expect(await screen.findByRole('searchbox', { name: 'Search machines' })).toHaveValue('')
+    expect(rows()).toHaveLength(3)
+  })
+
+  it('puts the keyboard away on Enter with several matches, and stays', async () => {
+    serve(three)
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    await userEvent.type(field(), 'mars{Enter}')
+    expect(field()).not.toHaveFocus()
+    expect(screen.getByRole('heading', { level: 1, name: 'Machines' })).toBeInTheDocument()
+    expect(rows()).toHaveLength(2)
+  })
+
+  it('shows every machine again from Machines in the bar', async () => {
+    serve(three)
+    renderAt('/machines?q=mars')
+    await screen.findByRole('list', { name: 'Machines' })
+    expect(rows()).toHaveLength(2)
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Machines' }))
+    expect(field()).toHaveValue('')
+    expect(rows()).toHaveLength(3)
+  })
+
+  it('says when nothing matches, and Clear brings everything back', async () => {
+    serve(three)
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    await userEvent.type(field(), 'xyzzy')
+    expect(screen.getByText('No machine matches “xyzzy”.')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Machines' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(field()).toHaveValue('')
+    expect(field()).toHaveFocus()
+    expect(rows()).toHaveLength(3)
+    expect(screen.getByText('3 machines')).toBeInTheDocument()
+  })
+
+  it('clears from the field’s own button', async () => {
+    serve(three)
+    renderAt('/machines?q=mars')
+    await screen.findByRole('list', { name: 'Machines' })
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(field()).toHaveValue('')
+    expect(field()).toHaveFocus()
+    expect(screen.queryByRole('button', { name: 'Clear search' })).not.toBeInTheDocument()
+  })
+
+  it('waits for a tap on a phone, where a keyboard would cover the list', async () => {
+    serve(three)
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    expect(field()).not.toHaveFocus()
+  })
+
+  it('is ready to type into on a wider screen', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 768px)' }))
+    serve(three)
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    expect(field()).toHaveFocus()
+  })
+})

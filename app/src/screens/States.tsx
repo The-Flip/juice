@@ -5,6 +5,7 @@ import { Header } from '@/components/Header'
 import { LoadError } from '@/components/LoadError'
 import { ActionsPanel } from '@/components/MachineActions'
 import { MachineRow } from '@/components/MachineRow'
+import { SearchField, SearchResults } from '@/components/MachineSearch'
 import { MachineStatus } from '@/components/MachineStatus'
 import { RecentList, Recently } from '@/components/RecentEvents'
 import { NotLiveBanner } from '@/components/NotLiveBanner'
@@ -71,6 +72,33 @@ export function States() {
               machine={example({ name: 'Medieval Madness (Limited Edition, Royal Edition)', lock_mode: 'on' })}
             />
           </ul>
+        </Example>
+      </Section>
+      <Section title="Machine search">
+        <Example label="searched, two of five match">
+          <div className="py-3">
+            <SearchField query="mars" onChange={ignore} onClear={ignore} onSubmit={ignore} />
+            <SearchResults
+              query="mars"
+              matching={[
+                example({ asset_id: 'M0011', name: 'Attack From Mars', status: 'playing', activity: 'playing' }),
+                example({ asset_id: 'M0006', name: 'Revenge From Mars' }),
+              ]}
+              total={5}
+              onClear={ignore}
+            />
+          </div>
+        </Example>
+        <Example label="nothing matches a long search">
+          <div className="py-3">
+            <SearchField query="medieval madness royal edition" onChange={ignore} onClear={ignore} onSubmit={ignore} />
+            <SearchResults query="medieval madness royal edition" matching={[]} total={31} onClear={ignore} />
+          </div>
+        </Example>
+        <Example label="empty field">
+          <div className="py-3">
+            <SearchField query="" onChange={ignore} onClear={ignore} onSubmit={ignore} />
+          </div>
         </Example>
       </Section>
       <Section title="Machine status">

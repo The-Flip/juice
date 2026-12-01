@@ -1,5 +1,5 @@
 import { ChevronLeft } from 'lucide-react'
-import { Link, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 import type { Machine as MachineData } from '@/api/schema'
 import { useMachine } from '@/api/machines'
 import { LoadError } from '@/components/LoadError'
@@ -7,6 +7,7 @@ import { MachineActions } from '@/components/MachineActions'
 import { MachineStatus } from '@/components/MachineStatus'
 import { RecentEvents } from '@/components/RecentEvents'
 import { useSession } from '@/api/me'
+import { backToMachines } from '@/domain/search'
 import { identityText, machineLoadProblem, twoOutletsText, wiringText } from '@/domain/machines'
 import { withLive } from '@/domain/stream'
 import { useConnection, useLastTickWhileDown, useLiveMachine } from '@/floor/store'
@@ -16,9 +17,11 @@ import { useNow } from '@/lib/useNow'
 export function Machine() {
   const { assetId = '' } = useParams()
   const machine = useMachine(assetId)
+  // Up to Machines as it was left, search and all, when that is where you came from.
+  const up = backToMachines(useLocation().state)
   return (
     <main className="mx-auto w-full max-w-2xl px-4 pt-1 pb-6">
-      <Link to="/machines" className="-ml-2 inline-flex min-h-11 items-center gap-1 pr-2 text-muted-foreground">
+      <Link to={up} className="-ml-2 inline-flex min-h-11 items-center gap-1 pr-2 text-muted-foreground">
         <ChevronLeft aria-hidden className="size-5" />
         Machines
       </Link>

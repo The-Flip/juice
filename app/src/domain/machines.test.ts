@@ -6,6 +6,7 @@ import {
   drawText,
   identityText,
   lockLabel,
+  machinePath,
   machineLoadProblem,
   twoOutletsText,
   machineCount,
@@ -175,5 +176,12 @@ describe('twoOutletsText', () => {
   it('tells someone signed in what to fix, and a visitor only what is wrong', () => {
     expect(twoOutletsText('M0021', true)).toBe('Two outlets are labelled M0021. Fix the Kasa label so only one is.')
     expect(twoOutletsText('M0021', false)).toBe('juice can’t tell which outlet this machine is on right now.')
+  })
+})
+
+describe('machinePath', () => {
+  it('addresses a machine by its asset tag', () => {
+    expect(machinePath('M0021')).toBe('/m/M0021')
+    expect(machinePath('M 1/2')).toBe('/m/M%201%2F2')
   })
 })

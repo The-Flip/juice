@@ -9,6 +9,11 @@ import { durationText } from '@/domain/duration'
 // differ where those differ ("Pokemon (Premium)").
 const LEADING_ARTICLE = /^(The|A|An)\s+/i
 
+/** A machine's page: by asset tag, never by outlet, so a link survives the machine moving (IA §1). */
+export function machinePath(assetId: string): string {
+  return `/m/${encodeURIComponent(assetId)}`
+}
+
 /** The name a machine is filed under: "The Addams Family" under A. */
 export function sortName(name: string): string {
   return name.replace(LEADING_ARTICLE, '') || name
