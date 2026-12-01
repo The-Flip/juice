@@ -1161,7 +1161,20 @@ def _build_targets(
     outlet_plug_ids: list[int] | None = None,
     restrict_to: set[int] | None = None,
 ) -> list[int]:
-    """Plug IDs to act on for an all-on / all-off.
+    """Plug IDs to act on for an all-on / all-off: `_plan_targets` without its skips."""
+    return _plan_targets(state, kind, outlet_plug_ids, restrict_to)[0]
+
+
+def _plan_targets(
+    state: FloorState,
+    kind: str,
+    outlet_plug_ids: list[int] | None = None,
+    restrict_to: set[int] | None = None,
+) -> tuple[list[int], list[tuple[int, str]]]:
+    """Plug IDs to act on for an all-on / all-off, and the machines left alone
+    with why: `already_on`, `already_off`, `locked_on`, `locked_off`, `playing`, `no_reading`.
+    Only machines are reported as skipped; an outlet with nothing on it that is
+    already in the state asked for is not news.
 
     Machines come first, sorted by year ascending; non-machine outlets (passed in,
     already ordered) are appended **last** so they switch after every machine.
@@ -1192,26 +1205,33 @@ def _build_targets(
     """
     on = kind == "all_on"
     ranked: list[tuple[int, int]] = []  # (year_key, plug_id)
+    skipped: list[tuple[int, str]] = []
     for plug_id, (_name, asset_id, year) in state.assignments.items():
         if restrict_to is not None and plug_id not in restrict_to:
             continue
         relay_on = _relay_on(state, plug_id)
 
         if on and relay_on:
+            skipped.append((plug_id, "already_on"))
             continue
         if not on and not relay_on:
+            unread = plug_id not in state.plug_readings
+            skipped.append((plug_id, "no_reading" if unread else "already_off"))
             continue
 
         mode = state.lock_modes.get(asset_id)
         if not on and mode == "on":  # locked-on: keep it on, skip from all-off
+            skipped.append((plug_id, "locked_on"))
             continue
         if on and mode == "off":  # locked-off: keep it off, skip from all-on
+            skipped.append((plug_id, "locked_off"))
             continue
 
         if not on:
             buf = state.watt_buffers.get(plug_id)
             cal = state.calibrations.get(plug_id)
             if buf and cal and classify_last(list(buf), cal) is Activity.PLAYING:
+                skipped.append((plug_id, "playing"))
                 continue
 
         ranked.append((year if year is not None else 0, plug_id))
@@ -1229,7 +1249,7 @@ def _build_targets(
             continue
         targets.append(plug_id)
 
-    return targets
+    return targets, skipped
 
 
 def _is_drawing(state: FloorState, plug_id: int) -> bool:
@@ -1282,6 +1302,14 @@ def _op_machine_name(state: FloorState, plug_id: int) -> str | None:
         return machine[0]
     plug_info = state.plugs.get(plug_id)
     return plug_info[2] if plug_info else None
+
+
+def _publish_operation(state: FloorState, op: Operation) -> None:
+    """The whole operation, by machine, for /api/v2's `operation` frame: sent
+    when it starts, after each step, and when it ends."""
+    from juice.api.v2.operations import operation_view
+
+    publish(state, {"type": "operation", "operation": operation_view(state, op)})
 
 
 async def _execute_step(
@@ -1407,6 +1435,7 @@ async def _execute_step(
     if error is not None:
         step_event["error"] = error
     publish(state, step_event)
+    _publish_operation(state, op)
     if result == "ok":
         publish(
             state,
@@ -1444,6 +1473,7 @@ async def run_operation(
     which would 409-lock every future bulk op until restart.
     """
     publish(state, {"type": "operation_started", "operation": _operation_to_dict(op)})
+    _publish_operation(state, op)
     action = "turn_on" if on else "turn_off"
     total = len(op.targets)
 
@@ -1501,6 +1531,7 @@ async def run_operation(
         op.current_machine = None
         # Free the slot even if the completion publish raises (see above).
         try:
+            _publish_operation(state, op)
             publish(
                 state,
                 {
@@ -1513,6 +1544,31 @@ async def run_operation(
             )
         finally:
             state.current_operation = None
+
+
+def plan_operation(
+    state: FloorState, kind: str, plug_ids: list[int] | None = None
+) -> tuple[list[int], int, list[tuple[int, str]]]:
+    """What an all-on / all-off would do now: its targets in the order it would
+    switch them, how many of those go at once up front, and the machines it
+    would leave alone with why. Global when `plug_ids` is None, else one
+    strip's plugs. What starts an operation and what previews one both ask here,
+    so a preview says exactly what a start would do.
+    """
+    if plug_ids is None:
+        # Global: sweep EVERY unassigned outlet, not just the recently-drawing
+        # subset — an all-on/all-off should reach idle/never-used outlets too.
+        outlet_ids = [pid for pid in state.plugs if pid not in state.assignments]
+        targets, skipped = _plan_targets(state, kind, outlet_ids)
+    else:
+        # Strip-scoped: only this strip's machines + its unassigned outlets.
+        outlet_ids = _strip_outlet_ids(state, plug_ids)
+        targets, skipped = _plan_targets(state, kind, outlet_ids, restrict_to=set(plug_ids))
+
+    # Load-free outlets carry no inrush, so flip them all at once up front; the
+    # rest (machines, drawing outlets) keep the staggered ramp.
+    instant, staggered = _partition_instant(state, targets)
+    return instant + staggered, len(instant), skipped
 
 
 async def _start_operation(
@@ -1552,20 +1608,7 @@ async def _start_operation(
             status=409,
         )
 
-    if plug_ids is None:
-        # Global: sweep EVERY unassigned outlet, not just the recently-drawing
-        # subset — an all-on/all-off should reach idle/never-used outlets too.
-        outlet_ids = [pid for pid in state.plugs if pid not in state.assignments]
-        targets = _build_targets(state, kind, outlet_ids)
-    else:
-        # Strip-scoped: only this strip's machines + its unassigned outlets.
-        outlet_ids = _strip_outlet_ids(state, plug_ids)
-        targets = _build_targets(state, kind, outlet_ids, restrict_to=set(plug_ids))
-
-    # Load-free outlets carry no inrush, so flip them all at once up front; the
-    # rest (machines, drawing outlets) keep the staggered ramp.
-    instant, staggered = _partition_instant(state, targets)
-    targets = instant + staggered
+    targets, instant_count, skipped = plan_operation(state, kind, plug_ids)
 
     op = Operation(
         id=uuid.uuid4().hex,
@@ -1574,11 +1617,12 @@ async def _start_operation(
         started_by=_actor(request),
         targets=targets,
         label=label,
+        skipped=skipped,
     )
     state.current_operation = op
     on = kind == "all_on"
     sleep = 2.0 if on else 1.0
-    asyncio.create_task(run_operation(state, store, op, on, sleep, instant_count=len(instant)))
+    asyncio.create_task(run_operation(state, store, op, on, sleep, instant_count=instant_count))
     log.info("Started %s op %s by %s (%d targets)", kind, op.id, op.started_by, len(targets))
     return web.json_response({"operation_id": op.id, "targets": len(targets)})
 

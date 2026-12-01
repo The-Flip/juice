@@ -193,8 +193,9 @@ state on a live server.
   means "accepted", not "done".
 - Show refusals with their reason, including who holds a conflicting command
   or operation ("Dana is rebooting this").
-- All on / all off never run on one tap: a confirmation sheet that says what
-  will happen and what will be skipped, then press-and-hold.
+- All on / all off never run on one tap: a confirmation that says what will
+  happen and what will be skipped, from the server's preview. A plain confirm
+  button; no press-and-hold on top of it.
 
 ### Navigation and identity
 

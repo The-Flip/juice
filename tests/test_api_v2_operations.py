@@ -53,6 +53,7 @@ def _running(state: FloorState) -> Operation:
         targets=[1, 2, 3],
     )
     op.index = 1
+    op.completed = [1]
     state.current_operation = op
     return op
 
@@ -111,10 +112,10 @@ class TestConflict:
         operation = body["error"]["detail"]["operation"]
         assert operation["started_by"] == "dana@theflip.museum"
         assert operation["kind"] == "all_on"
-        assert operation["index"] == 1
-        assert operation["total"] == 3
+        assert len(operation["switched"]) + len(operation["failed"]) == 1
+        assert len(operation["targets"]) == 3
         # Enough to render "Dana started All On - 1 of 3. [Watch] [Cancel]".
-        assert operation["id"] == "op-abc"
+        assert operation["operation_id"] == "op-abc"
 
 
 class TestValidation:
@@ -243,3 +244,221 @@ class TestNoCollectorRefusesTheWholeOperation:
             await client.get("/login")
             resp = await client.post("/api/v2/operations", json={"kind": "all_off"})
         assert resp.status in (202, 200), await resp.text()
+
+
+# --- What an operation will do, and what it did, by machine -------------------
+#
+# The app speaks asset tags, never plug ids, and a confirmation has to say
+# exactly what will happen and what will be left alone, and why. Only the
+# server knows its own rules (`_build_targets`), so it says.
+
+
+def _reading(on: bool, watts: float) -> PlugReading:
+    return PlugReading(
+        child_id="c", alias="a", is_on=on, watts=watts, voltage=120.0, amps=0.0, total_kwh=0.0
+    )
+
+
+def _floor() -> FloorState:
+    """Six machines, one for each way an operation can treat one.
+
+    1 Godzilla      2021  on, drawing
+    2 Comet         1980  off
+    3 Blackout      1990  off, locked off
+    4 Funhouse      1990  on, locked on
+    5 Whirlwind     1988  on, being played
+    6 Gorgar        1979  never read
+    7 (no machine)        an empty outlet, off
+    """
+    from collections import deque
+
+    from juice.state import Calibration
+
+    state = FloorState()
+    machines = {
+        1: ("Godzilla", "M0001", 2021, _reading(True, 210.0)),
+        2: ("Comet", "M0002", 1980, _reading(False, 0.0)),
+        3: ("Blackout", "M0003", 1990, _reading(False, 0.0)),
+        4: ("Funhouse", "M0004", 1990, _reading(True, 150.0)),
+        5: ("Whirlwind", "M0005", 1988, _reading(True, 260.0)),
+        6: ("Gorgar", "M0006", 1979, None),
+    }
+    for plug_id, (name, tag, year, reading) in machines.items():
+        state.plugs[plug_id] = (DEV, f"{DEV}{plug_id:02d}", f"{name} - {tag}")
+        state.plug_has_emeter[plug_id] = True
+        state.assignments[plug_id] = (name, tag, year)
+        if reading is not None:
+            state.plug_readings[plug_id] = reading
+    state.plugs[7] = (DEV, f"{DEV}07", "Spare outlet")
+    state.plug_readings[7] = _reading(False, 0.0)
+    state.lock_modes["M0003"] = "off"
+    state.lock_modes["M0004"] = "on"
+    cal = Calibration(idle_max_rsd=1.0, play_min_rsd=5.0)
+    state.calibrations[5] = cal
+    state.watt_buffers[5] = deque(
+        [200.0, 280.0, 220.0, 320.0, 260.0, 310.0, 230.0, 290.0] * 6, maxlen=64
+    )
+    return state
+
+
+def _names(entries: list[dict]) -> list[str]:
+    return [e["name"] for e in entries]
+
+
+class TestPreview:
+    @pytest.mark.asyncio
+    async def test_all_on_says_what_it_will_switch_and_what_it_leaves_alone(
+        self, store: Store
+    ) -> None:
+        async with await _client(_floor(), store) as client:
+            await client.get("/login")
+            resp = await client.get("/api/v2/operations/preview?kind=all_on")
+            assert resp.status == 200, await resp.text()
+            plan = await resp.json()
+
+        assert plan["kind"] == "all_on"
+        # Oldest first; the empty outlet goes too, all at once at the start.
+        assert plan["targets"] == [
+            {"asset_id": None, "name": "Spare outlet"},
+            {"asset_id": "M0006", "name": "Gorgar"},
+            {"asset_id": "M0002", "name": "Comet"},
+        ]
+        assert sorted((s["asset_id"], s["reason"]) for s in plan["skipped"]) == [
+            ("M0001", "already_on"),
+            ("M0003", "locked_off"),
+            ("M0004", "already_on"),
+            ("M0005", "already_on"),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_all_off_leaves_games_in_play_and_says_so(self, store: Store) -> None:
+        async with await _client(_floor(), store) as client:
+            await client.get("/login")
+            plan = await (await client.get("/api/v2/operations/preview?kind=all_off")).json()
+
+        assert _names(plan["targets"]) == ["Godzilla"]
+        assert sorted((s["asset_id"], s["reason"]) for s in plan["skipped"]) == [
+            ("M0002", "already_off"),
+            ("M0003", "already_off"),
+            ("M0004", "locked_on"),
+            ("M0005", "playing"),
+            ("M0006", "no_reading"),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_asks_which_kind(self, store: Store) -> None:
+        async with await _client(_floor(), store) as client:
+            await client.get("/login")
+            resp = await client.get("/api/v2/operations/preview?kind=sideways")
+            assert resp.status == 400
+            assert (await resp.json())["error"]["code"] == "bad_request"
+
+    @pytest.mark.asyncio
+    async def test_is_for_those_who_can_switch_machines(self, store: Store) -> None:
+        async with await _client(_floor(), store) as client:
+            resp = await client.get("/api/v2/operations/preview?kind=all_on")
+            assert resp.status == 401
+
+
+class TestOperationByMachine:
+    @pytest.mark.asyncio
+    async def test_starting_one_answers_with_what_it_will_do(self, store: Store) -> None:
+        state = _floor()
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.post("/api/v2/operations", json={"kind": "all_off"})
+            assert resp.status == 202, await resp.text()
+            operation = (await resp.json())["operation"]
+
+        assert operation["kind"] == "all_off"
+        assert operation["state"] == "running"
+        assert _names(operation["targets"]) == ["Godzilla"]
+        assert {s["asset_id"]: s["reason"] for s in operation["skipped"]}["M0005"] == "playing"
+        assert operation["started_by"]
+        assert set(operation) == {
+            "operation_id",
+            "kind",
+            "state",
+            "started_at",
+            "started_by",
+            "targets",
+            "current",
+            "switched",
+            "failed",
+            "skipped",
+        }
+
+    @pytest.mark.asyncio
+    async def test_the_running_one_and_a_refusal_carry_the_same_shape(self, store: Store) -> None:
+        state = _state()
+        _running(state)
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            current = (await (await client.get("/api/v2/operations/current")).json())["operation"]
+            refused = await (
+                await client.post("/api/v2/operations", json={"kind": "all_off"})
+            ).json()
+
+        assert current["operation_id"] == "op-abc"
+        assert refused["error"]["detail"]["operation"] == current
+
+
+class TestOperationFrames:
+    """Everyone signed in sees a run start, move and end, whoever started it."""
+
+    @pytest.mark.asyncio
+    async def test_a_run_publishes_itself_at_every_step(self, store: Store) -> None:
+        import asyncio
+
+        from juice.server import plan_operation, run_operation
+
+        class Plug:
+            alias = "x"
+
+            def __init__(self, fail: bool = False) -> None:
+                self.fail = fail
+
+            async def turn_on(self) -> None:
+                if self.fail:
+                    raise RuntimeError("strip did not answer")
+
+            turn_off = turn_on
+
+        state = _floor()
+        state.plug_objects = {pid: Plug(fail=pid == 2) for pid in state.plugs}
+        targets, instant_count, skipped = plan_operation(state, "all_on")
+        op = Operation(
+            id="op-1",
+            kind="all_on",
+            started_at=datetime.now(UTC),
+            started_by="dana@theflip.museum",
+            targets=targets,
+            skipped=skipped,
+        )
+        state.current_operation = op
+        queue: asyncio.Queue = asyncio.Queue()
+        state.event_subscribers.add(queue)
+
+        await run_operation(state, store, op, on=True, sleep=0, instant_count=instant_count)
+
+        frames = []
+        while not queue.empty():
+            event = queue.get_nowait()
+            if event["type"] == "operation":
+                frames.append(event["operation"])
+        assert [f["state"] for f in frames] == ["running"] * 4 + ["complete"]
+        assert [len(f["switched"]) + len(f["failed"]) for f in frames] == [0, 1, 2, 3, 3]
+        last = frames[-1]
+        assert _names(last["switched"]) == ["Spare outlet", "Gorgar"]
+        assert last["failed"] == [
+            {"asset_id": "M0002", "name": "Comet", "error": "strip did not answer"}
+        ]
+        assert ("M0003", "locked_off") in [(s["asset_id"], s["reason"]) for s in last["skipped"]]
+        assert last["current"] is None
+
+    def test_the_stream_passes_them_to_the_signed_in_only(self) -> None:
+        from juice.api.v2.stream import project
+
+        frame = {"type": "operation", "operation": {"operation_id": "op-1"}}
+        assert project(frame, public=False) == frame
+        assert project(frame, public=True) is None

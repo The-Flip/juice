@@ -18,6 +18,82 @@
       "title": "AlreadyThere",
       "type": "object"
     },
+    "BulkOperation": {
+      "additionalProperties": false,
+      "description": "All on or all off: what it will switch, in order, and how it is going.",
+      "properties": {
+        "current": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OperationTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "failed": {
+          "items": {
+            "$ref": "#/$defs/OperationFailure"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "all_off",
+            "all_on"
+          ]
+        },
+        "operation_id": {
+          "type": "string"
+        },
+        "skipped": {
+          "items": {
+            "$ref": "#/$defs/OperationSkip"
+          },
+          "type": "array"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "started_by": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "cancelled",
+            "complete",
+            "running"
+          ]
+        },
+        "switched": {
+          "items": {
+            "$ref": "#/$defs/OperationTarget"
+          },
+          "type": "array"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/OperationTarget"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "operation_id",
+        "kind",
+        "state",
+        "started_at",
+        "started_by",
+        "targets",
+        "current",
+        "switched",
+        "failed",
+        "skipped"
+      ],
+      "title": "BulkOperation",
+      "type": "object"
+    },
     "CommandAccepted": {
       "additionalProperties": false,
       "description": "202: the device call has started. Follow `command_id` on the stream.",
@@ -247,6 +323,27 @@
       "title": "CommandHolder",
       "type": "object"
     },
+    "CurrentOperation": {
+      "additionalProperties": false,
+      "description": "The running operation, or null: never a bare null.",
+      "properties": {
+        "operation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BulkOperation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "operation"
+      ],
+      "title": "CurrentOperation",
+      "type": "object"
+    },
     "ErrorBody": {
       "additionalProperties": false,
       "properties": {
@@ -292,7 +389,7 @@
           "type": "integer"
         },
         "operation": {
-          "type": "object"
+          "$ref": "#/$defs/BulkOperation"
         },
         "requested_days": {
           "type": "integer"
@@ -556,6 +653,150 @@
       "title": "Me",
       "type": "object"
     },
+    "OperationFailure": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset_id",
+        "name",
+        "error"
+      ],
+      "title": "OperationFailure",
+      "type": "object"
+    },
+    "OperationFrame": {
+      "additionalProperties": false,
+      "description": "A bulk operation, whole: when it starts, after each step, and when it\nends. Signed-in subscribers only, since it names who started it.",
+      "properties": {
+        "operation": {
+          "$ref": "#/$defs/BulkOperation"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "operation"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "operation"
+      ],
+      "title": "OperationFrame",
+      "type": "object"
+    },
+    "OperationPlan": {
+      "additionalProperties": false,
+      "description": "What an operation would do if started now (`GET /operations/preview`).",
+      "properties": {
+        "kind": {
+          "enum": [
+            "all_off",
+            "all_on"
+          ]
+        },
+        "skipped": {
+          "items": {
+            "$ref": "#/$defs/OperationSkip"
+          },
+          "type": "array"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/OperationTarget"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "targets",
+        "skipped"
+      ],
+      "title": "OperationPlan",
+      "type": "object"
+    },
+    "OperationSkip": {
+      "additionalProperties": false,
+      "description": "A machine the operation left alone, and why: already in the state asked\nfor, locked the other way, in play (all off only), or never read, so not\nknown to be on (all off only).",
+      "properties": {
+        "asset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "already_off",
+            "already_on",
+            "locked_off",
+            "locked_on",
+            "no_reading",
+            "playing"
+          ]
+        }
+      },
+      "required": [
+        "asset_id",
+        "name",
+        "reason"
+      ],
+      "title": "OperationSkip",
+      "type": "object"
+    },
+    "OperationTarget": {
+      "additionalProperties": false,
+      "description": "Something an operation switches: a machine, or an outlet with nothing\non it (`asset_id` null, `name` the outlet's label).",
+      "properties": {
+        "asset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset_id",
+        "name"
+      ],
+      "title": "OperationTarget",
+      "type": "object"
+    },
     "PendingCommand": {
       "additionalProperties": false,
       "description": "A command in flight. `status` is observed; this is intent (\u00a71).",
@@ -779,6 +1020,9 @@
           "$ref": "#/$defs/CommandEvent"
         },
         {
+          "$ref": "#/$defs/OperationFrame"
+        },
+        {
           "$ref": "#/$defs/ResyncRequired"
         }
       ],
@@ -786,6 +1030,7 @@
         "mapping": {
           "command": "#/$defs/CommandEvent",
           "hello": "#/$defs/StreamHello",
+          "operation": "#/$defs/OperationFrame",
           "reading_tick": "#/$defs/ReadingTick",
           "resync_required": "#/$defs/ResyncRequired"
         },
@@ -799,7 +1044,7 @@
         "current_operation": {
           "anyOf": [
             {
-              "type": "object"
+              "$ref": "#/$defs/BulkOperation"
             },
             {
               "type": "null"
@@ -937,6 +1182,12 @@
     "GET /api/v2/me": {
       "$ref": "#/$defs/Me"
     },
+    "GET /api/v2/operations/current": {
+      "$ref": "#/$defs/CurrentOperation"
+    },
+    "GET /api/v2/operations/preview": {
+      "$ref": "#/$defs/OperationPlan"
+    },
     "GET /api/v2/power-events": {
       "$ref": "#/$defs/PowerEventList"
     },
@@ -948,6 +1199,12 @@
     },
     "POST /api/v2/machines/{asset_id}/reboot": {
       "$ref": "#/$defs/CommandAccepted"
+    },
+    "POST /api/v2/operations": {
+      "$ref": "#/$defs/CurrentOperation"
+    },
+    "POST /api/v2/operations/{operation_id}/cancel": {
+      "$ref": "#/$defs/CurrentOperation"
     }
   },
   "title": "juice /api/v2"

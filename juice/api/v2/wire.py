@@ -97,6 +97,65 @@ class MachineList(Wire):
     machines: list[Machine]
 
 
+# --- Bulk operations: /operations/*, the hello and the operation frame (§6) ---
+
+
+OperationKind = Literal["all_on", "all_off"]
+
+
+class OperationTarget(Wire):
+    """Something an operation switches: a machine, or an outlet with nothing
+    on it (`asset_id` null, `name` the outlet's label)."""
+
+    asset_id: str | None
+    name: str
+
+
+class OperationFailure(OperationTarget):
+    error: str
+
+
+class OperationSkip(OperationTarget):
+    """A machine the operation left alone, and why: already in the state asked
+    for, locked the other way, in play (all off only), or never read, so not
+    known to be on (all off only)."""
+
+    reason: Literal["already_on", "already_off", "locked_on", "locked_off", "playing", "no_reading"]
+
+
+class BulkOperation(Wire):
+    """All on or all off: what it will switch, in order, and how it is going."""
+
+    operation_id: str
+    kind: OperationKind
+    state: Literal["running", "complete", "cancelled"]
+    started_at: str
+    started_by: str
+    # Everything it will switch, in the order it switches them.
+    targets: list[OperationTarget]
+    # The one being switched now, while it runs; null between steps and after.
+    current: OperationTarget | None
+    # The device took the command. Whether the relay moved is the command's to
+    # confirm, on the stream.
+    switched: list[OperationTarget]
+    failed: list[OperationFailure]
+    skipped: list[OperationSkip]
+
+
+class CurrentOperation(Wire):
+    """The running operation, or null: never a bare null."""
+
+    operation: BulkOperation | None
+
+
+class OperationPlan(Wire):
+    """What an operation would do if started now (`GET /operations/preview`)."""
+
+    kind: OperationKind
+    targets: list[OperationTarget]
+    skipped: list[OperationSkip]
+
+
 # --- GET /api/v2/stream: one frame per SSE event (§5) -------------------------
 #
 # Each frame names its kind in `type` and carries the connection's dense `seq`.
@@ -110,9 +169,8 @@ class StreamHello(Wire, tag_field="type", tag="hello"):
     seq: int
     epoch: str
     # The bulk operation running when the subscriber joined; always null for
-    # anonymous subscribers. Not typed yet: no client reads it before the
-    # hub's open-and-close controls, which will type the operation itself.
-    current_operation: dict[str, Any] | None
+    # anonymous subscribers.
+    current_operation: BulkOperation | None
 
 
 class TickMachine(Wire):
@@ -158,13 +216,21 @@ class CommandEvent(Wire, tag_field="type", tag="command"):
     timeout_ms: int
 
 
+class OperationFrame(Wire, tag_field="type", tag="operation"):
+    """A bulk operation, whole: when it starts, after each step, and when it
+    ends. Signed-in subscribers only, since it names who started it."""
+
+    seq: int
+    operation: BulkOperation
+
+
 class ResyncRequired(Wire, tag_field="type", tag="resync_required"):
     """Events were dropped for this subscriber: re-read what you show."""
 
     seq: int
 
 
-StreamFrame = StreamHello | ReadingTick | CommandEvent | ResyncRequired
+StreamFrame = StreamHello | ReadingTick | CommandEvent | OperationFrame | ResyncRequired
 
 
 # --- POST /machines/{asset_id}/power and /reboot (§6) -------------------------
@@ -211,9 +277,8 @@ class ErrorContext(Wire):
     lock_mode: LockMode | UnsetType = UNSET
     # ambiguous_assignment: the plug ids that claim the tag.
     candidates: list[int] | UnsetType = UNSET
-    # operation_in_progress: the running operation. Typed with the hub's
-    # open-and-close controls, like `StreamHello.current_operation`.
-    operation: dict[str, Any] | UnsetType = UNSET
+    # operation_in_progress: the running operation.
+    operation: BulkOperation | UnsetType = UNSET
     # bad_request on a window or a breakdown.
     hours: int | UnsetType = UNSET
     requested_days: int | UnsetType = UNSET
@@ -281,6 +346,11 @@ RESPONSES: dict[str, Any] = {
     "POST /api/v2/machines/{asset_id}/power": CommandAccepted,
     "POST /api/v2/machines/{asset_id}/reboot": CommandAccepted,
     "GET /api/v2/power-events": PowerEventList,
+    "GET /api/v2/operations/current": CurrentOperation,
+    "GET /api/v2/operations/preview": OperationPlan,
+    # 202, with the operation it started.
+    "POST /api/v2/operations": CurrentOperation,
+    "POST /api/v2/operations/{operation_id}/cancel": CurrentOperation,
 }
 UNION_NAMES: dict[str, str] = {"GET /api/v2/stream": "StreamFrame"}
 

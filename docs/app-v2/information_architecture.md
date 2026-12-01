@@ -121,15 +121,15 @@ and the screen the public lands on. Top to bottom, on a phone:
      what will happen: "Turns on 31 machines, one at a time, oldest
      first. Skips 2 locked off." (Figures illustrative.) For all-off it lists the machines currently
      in play, which will be skipped, so nobody's game is interrupted by
-     accident. The sheet's confirm button is a press-and-hold so a stray tap in
-     a pocket does nothing.
+     accident. The confirmation is the safeguard; its button is an ordinary
+     one, not a press-and-hold.
    - **A running operation replaces the buttons** with its progress: "Turning
      on · 12 of 31 · started by Dana 40 s ago", with Cancel. Machines light up
      on the floor grid in sequence, which shows the gradual turn-on (and looks
      good doing it). Tapping it opens the Operation screen.
-   - **When it finishes,** a summary stays on the hub until dismissed: what
-     came on, what failed, what was skipped and why. "3 machines didn't come
-     up" must not disappear when the progress bar does.
+   - **When it finishes,** a summary stays on the hub until dismissed, with
+     one easy tap: what came on, what failed, what was skipped and why. "3
+     machines didn't come up" must not disappear when the progress bar does.
 
 4. **The floor now.** Headline counts (on, playing, problems) and a grid of
    every machine as a tile, coloured by status, grouped by strip so it matches
@@ -330,9 +330,9 @@ or a server change to make before building the screen that depends on it.
 - **Is reboot from the hub too easy?** Putting Reboot on abandoned-game rows
   saves the most common daytime task a tap, but a confirmation is the only
   thing between a misread row and a live game ending.
-- **How long do finished results stay on the hub?** The all-on summary and
-  "Turned off by juice" both persist. Until dismissed, until the next
-  operation, or for a fixed time?
+- **How long does "Turned off by juice" stay on the hub?** The bulk
+  operation summary stays until dismissed (decided); whether auto-offs work
+  the same way is open.
 - **Do operators think in floor areas** (front room, back row) rather than
   strips? If so, "by location" and the floor grid should group by area.
   (`user_needs.md` §7.)

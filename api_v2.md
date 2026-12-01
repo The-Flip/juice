@@ -327,25 +327,57 @@ power to a machine that is smoking.
 ### Bulk operations
 
 ```text
-GET  /api/v2/operations/current      → {"operation": null}  (never a bare null)
-POST /api/v2/operations              → {"kind": "all_on"|"all_off",
-                                        "scope": {"device_id": "…"}}   → 202
+GET  /api/v2/operations/current               → {"operation": null}  (never a bare null)
+GET  /api/v2/operations/preview?kind=all_on   → what a start would do now
+POST /api/v2/operations                       → {"kind": "all_on"|"all_off",
+                                                 "scope": {"device_id": "…"}}   → 202
 POST /api/v2/operations/{id}/cancel
 ```
 
 Omit `scope` entirely for a museum-wide operation. A present-but-not-an-object
 `scope` is a 400 — a malformed scope must never become "the whole museum".
 
+An operation, wherever it appears (`current`, the 202, a cancel, the 409
+below, the stream's `hello` and `operation` frames), is one shape, by machine:
+
+```json
+{"operation_id": "9f2c…", "kind": "all_on", "state": "running",
+ "started_at": "…", "started_by": "dana@theflip.museum",
+ "targets":  [{"asset_id": null, "name": "Spare outlet"},
+              {"asset_id": "M0006", "name": "Gorgar"},
+              {"asset_id": "M0002", "name": "Comet"}],
+ "current":  {"asset_id": "M0006", "name": "Gorgar"},
+ "switched": [{"asset_id": null, "name": "Spare outlet"}],
+ "failed":   [],
+ "skipped":  [{"asset_id": "M0003", "name": "Blackout", "reason": "locked_off"}]}
+```
+
+`targets` is everything it will switch, in order: outlets with nothing on them
+(`asset_id` null) all at once first, then machines one at a time, oldest
+first. Progress is `switched` plus `failed` against `targets`. `switched` means
+the device took the command; whether the relay moved is that machine's
+command to confirm (below). `state` is `running`, `complete` or `cancelled`.
+
+**Skipped, not failed.** A machine is left alone, and listed in `skipped` with
+its `reason`, when it is `already_on` (on an all-on) or `already_off` (on an all-off), `locked_on` (on an
+all-off) or `locked_off` (on an all-on), `playing` (on an all-off, so nobody's
+game is interrupted), or has `no_reading` (on an all-off: not known to be on).
+
+**Preview.** `GET /operations/preview?kind=` answers `{kind, targets,
+skipped}` by the same rules a start applies, museum-wide, so a confirmation
+can say exactly what will happen: "Turns on 29 machines, one at a time,
+oldest first. Skips 2 locked off." It changes nothing, and the floor can change
+between it and the start.
+
 One operation runs at a time (the building is one power domain and the
 inter-step stagger limits inrush). A second returns 409
-`operation_in_progress` with the running operation attached, enough to render
-"Dana started All On — 12 of 31. [Watch] [Cancel]".
+`operation_in_progress` with the running operation as `detail.operation`,
+enough to render "Dana started All On — 12 of 31. [Watch] [Cancel]".
 
-Bulk steps mint commands too, correlated by `operation_id`.
-
-Machines are skipped, not failed, when a lock forbids the direction or when the
-machine is currently `playing` on an all-off. Say *why* something was skipped;
-the server knows.
+**On the stream,** signed-in subscribers get an `operation` frame with the
+whole operation when it starts, after each step, and when it ends (`state`
+`complete` or `cancelled`); `hello.current_operation` is the running one, or
+null. Bulk steps mint commands too, correlated by `operation_id`.
 
 ---
 

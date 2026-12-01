@@ -321,3 +321,97 @@ async def test_errors_match_the_error_body(store: Store) -> None:
     ]
     assert bodies[3].error.detail.lock_mode == "on"
     assert bodies[4].error.detail.command.actor == "dana@example.org"
+
+
+# --- Bulk operations --------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_operations_answer_with_their_wire_types(store: Store) -> None:
+    """The preview, a start, the running one, a refusal naming it, and a cancel."""
+    from juice.api.v2.wire import ErrorBody
+
+    state = _state()
+    state.plugs[2] = (DEV, DEV + "01", "Spare outlet")
+    state.plug_readings[2] = PlugReading(
+        child_id=DEV + "01",
+        alias="Spare outlet",
+        is_on=True,
+        watts=0.0,
+        voltage=120.0,
+        amps=0.0,
+        total_kwh=0.0,
+    )
+    state.plugs[3] = (DEV, DEV + "02", "Comet - M0003")
+    state.assignments[3] = ("Comet", "M0003", 2022)
+    state.plug_readings[3] = state.plug_readings[1]
+    state.plug_objects = {1: _Plug(), 2: _Plug(), 3: _Plug()}
+    async with TestClient(TestServer(_app(state, store))) as client:
+        await client.get("/login")
+        _decode(
+            await _get(client, "/api/v2/operations/preview?kind=all_on"),
+            "GET /api/v2/operations/preview",
+        )
+        idle = _decode(
+            await _get(client, "/api/v2/operations/current"), "GET /api/v2/operations/current"
+        )
+        assert idle.operation is None
+
+        resp = await client.post("/api/v2/operations", json={"kind": "all_off"})
+        assert resp.status == 202, await resp.text()
+        started = _decode(await resp.read(), "POST /api/v2/operations")
+        assert started.operation is not None
+        assert [t.asset_id for t in started.operation.targets] == [None, "M0001", "M0003"]
+
+        # Still running: the second step waits out the stagger.
+        running = _decode(
+            await _get(client, "/api/v2/operations/current"), "GET /api/v2/operations/current"
+        )
+        assert running.operation is not None
+
+        resp = await client.post("/api/v2/operations", json={"kind": "all_on"})
+        assert resp.status == 409
+        refusal = msgspec.json.decode(await resp.read(), type=ErrorBody, strict=True)
+        assert refusal.error.detail.operation.operation_id == started.operation.operation_id
+
+        resp = await client.post(f"/api/v2/operations/{started.operation.operation_id}/cancel")
+        assert resp.status == 200, await resp.text()
+        _decode(await resp.read(), "POST /api/v2/operations/{operation_id}/cancel")
+
+
+@pytest.mark.asyncio
+async def test_an_operation_on_the_stream_matches_its_wire_type(store: Store) -> None:
+    """The hello names the running operation, and the operation frame carries it."""
+    from datetime import UTC, datetime
+
+    from juice.floor_state import Operation, publish
+    from juice.server import _publish_operation
+
+    state = _state()
+    op = Operation(
+        id="op-1",
+        kind="all_on",
+        started_at=datetime.now(UTC),
+        started_by="dana@example.org",
+        targets=[1],
+        skipped=[(1, "already_on")],
+    )
+    state.current_operation = op
+    async with TestClient(TestServer(_app(state, store))) as client:
+        await client.get("/login")
+        resp = await client.get("/api/v2/stream")
+
+        async def frame():
+            raw = await asyncio.wait_for(resp.content.readuntil(b"\n\n"), timeout=5)
+            body = raw.decode().removeprefix("data: ").strip().encode()
+            return msgspec.json.decode(body, type=StreamFrame, strict=True)
+
+        hello = await frame()
+        assert hello.current_operation.operation_id == "op-1"
+        _publish_operation(state, op)
+        operation = await frame()
+        assert type(operation).__name__ == "OperationFrame"
+        assert operation.operation.skipped[0].reason == "already_on"
+        publish(state, {"type": "resync_required"})
+        await frame()
+        resp.close()

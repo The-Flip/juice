@@ -5,4 +5,5 @@
 3. Add basic machine detail page.
 4. Add machine actions on detail page.
 5. Add search to machine spoke.
-6. Add the "the floor now" section to the home.
+6. Add "all on" and "all off" buttons to the bottom of the machines page.
+7. Add the "the floor now" section to the home.

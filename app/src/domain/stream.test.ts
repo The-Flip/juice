@@ -34,6 +34,29 @@ describe('follow: the stream contract (api_v2.md §5)', () => {
     expect(follow(link, tick(3)).resync).toBe(true)
   })
 
+  it('counts an operation frame like any other in the sequence', () => {
+    const operation: StreamFrame = {
+      type: 'operation',
+      seq: 2,
+      operation: {
+        operation_id: 'op-1',
+        kind: 'all_on',
+        state: 'running',
+        started_at: '2026-12-01T09:00:00+00:00',
+        started_by: 'dana@example.org',
+        targets: [],
+        current: null,
+        switched: [],
+        failed: [],
+        skipped: [],
+      },
+    }
+    const { link } = follow(NEW_LINK, hello(1))
+    const step = follow(link, operation)
+    expect(step.resync).toBe(false)
+    expect(follow(step.link, tick(4)).resync).toBe(true)
+  })
+
   it('re-reads when the server says it dropped events', () => {
     const { link } = follow(NEW_LINK, hello(1))
     expect(follow(link, resync(2)).resync).toBe(true)
