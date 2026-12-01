@@ -220,6 +220,16 @@ class _FakePlug:
         )
         if self._has_emeter and watts is not None:
             update_buffer(self._state, self._plug_id, watts)
+        # Start the new status's duration, as `cache_reading` does with each
+        # reading tap sends; otherwise a reboot reads "Off for 10 h".
+        track_status(
+            self._state,
+            self._plug_id,
+            self._state.plug_readings[self._plug_id],
+            has_emeter=self._has_emeter,
+            offline=self._state.plugs[self._plug_id][0] in self._state.offline_since,
+            now=datetime.now(UTC),
+        )
 
 
 def _install_fake_devices(state: FloorState) -> None:

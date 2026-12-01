@@ -129,3 +129,28 @@ class TestInjectProblemStates:
         state = FloorState()
         inject_problem_states(state)  # must not raise
         assert state.offline_since == {}
+
+
+def test_switching_a_fake_plug_stamps_its_new_status():
+    """A power command on the fixture starts a new status duration, as a reading
+    from tap does in production (`cache_reading` → `track_status`). Without it a
+    reboot showed "Off for 10 h 21 m": the old status's start, under the new status."""
+    import asyncio
+    from datetime import UTC, datetime, timedelta
+
+    from tests.e2e.serve import _FakePlug
+
+    state = _state_with_plugs()
+    long_ago = datetime.now(UTC) - timedelta(hours=10)
+    state.status_since[1] = ("powered", long_ago)
+    plug = _FakePlug(state, 1, "DEV_0_01", "Machine 1", has_emeter=True, on_watts=120.0)
+
+    asyncio.run(plug.turn_off())
+    status, since = state.status_since[1]
+    assert status == "off"
+    assert since > long_ago + timedelta(hours=9)
+
+    asyncio.run(plug.turn_on())
+    status, since_on = state.status_since[1]
+    assert status == "powered"
+    assert since_on >= since
