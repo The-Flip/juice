@@ -89,7 +89,7 @@ it; nothing renders a raw axis.
 | `no_draw` | relay on, metered, `draw < 2W` | No draw | `#ff9500` orange |
 | `powered` | relay on, drawing or unmeasurable, activity unknown | Powered | `#007aff` blue |
 | `attract` | drawing, classified ATTRACT | Attract | `#007aff` blue |
-| `playing` | drawing, classified PLAYING | In play | `#34c759` green |
+| `playing` | drawing, classified PLAYING | Playing | `#34c759` green |
 | `abandoned` | drawing, classified IDLE | Abandoned | `#f5c41a` yellow |
 
 Every existing colour keeps its meaning. **`state-null` disappears entirely** — there is

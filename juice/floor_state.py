@@ -48,6 +48,8 @@ class Operation:
     label: str | None = (
         None  # human scope label for the banner (e.g. "Backline strip"); None for global
     )
+    # Machines left alone, with why (`server._plan_targets`): (plug_id, reason).
+    skipped: list[tuple[int, str]] = field(default_factory=list)
 
 
 @dataclass

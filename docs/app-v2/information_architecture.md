@@ -28,8 +28,10 @@ Two refinements to the pure pattern, both deliberate:
 
 ### Navigation rules
 
-- **Home is always one tap away.** Every screen has a "Floor" home control in
-  the same place. Nothing more than one *Back* from a spoke's top level.
+- **Home is always one tap away.** Navigation is a bar of controls along the
+  bottom of every screen, within thumb reach; **Home** (a house icon) is always
+  in it, in the same place. Nothing more than one *Back* from a spoke's top
+  level.
 - **Back goes up, not back in time.** The hierarchy is stable, so Back from a
   strip always goes to its circuit, however you arrived.
 - **Every screen has a URL**, and machines are addressed by `asset_id`
@@ -87,7 +89,9 @@ Depth by audience:
 The screen staff open first, the screen the front-desk tablet shows all day,
 and the screen the public lands on. Top to bottom, on a phone:
 
-1. **Header.** "juice", a search field, and the sign-in state. A session that
+1. **Header.** "juice", a search field, and the sign-in state: **Sign in** for
+   a visitor; once signed in, a gear button opening a menu with the person's
+   name at the top and **Sign out** as its last item. A session that
    has *ended* (as opposed to a visitor who never signed in) gets a banner
    with a one-tap "Sign in again", because a silently expired session looks
    like broken buttons (`user_needs.md` §4.7).
@@ -117,17 +121,22 @@ and the screen the public lands on. Top to bottom, on a phone:
      what will happen: "Turns on 31 machines, one at a time, oldest
      first. Skips 2 locked off." (Figures illustrative.) For all-off it lists the machines currently
      in play, which will be skipped, so nobody's game is interrupted by
-     accident. The sheet's confirm button is a press-and-hold so a stray tap in
-     a pocket does nothing.
+     accident. The confirmation is the safeguard; its button is an ordinary
+     one, not a press-and-hold.
    - **A running operation replaces the buttons** with its progress: "Turning
-     on · 12 of 31 · started by Dana 40 s ago", with Cancel. Machines light up
+     on · 12 of 31 · started by Dana 40 s ago", with **Stop** (not "Cancel":
+     it stops the run between machines, and turns nothing back). Machines light up
      on the floor grid in sequence, which shows the gradual turn-on (and looks
      good doing it). Tapping it opens the Operation screen.
-   - **When it finishes,** a summary stays on the hub until dismissed: what
-     came on, what failed, what was skipped and why. "3 machines didn't come
-     up" must not disappear when the progress bar does.
+   - **When it finishes,** a summary stays on the hub until dismissed, with
+     one easy tap: what came on, what failed, what was skipped and why. "3
+     machines didn't come up" must not disappear when the progress bar does.
+     "Came on" counts only machines a reading showed switched, not those whose
+     strip merely took the command. The summary shows only on the device that
+     started the run (other devices see the progress, then the buttons again),
+     and stays there through other runs and a reload until dismissed.
 
-4. **The floor now.** Headline counts (on, in play, problems) and a grid of
+4. **The floor now.** Headline counts (on, playing, problems) and a grid of
    every machine as a tile, coloured by status, grouped by strip so it matches
    the room. Tapping a tile opens the machine. On the tablet this is the bulk
    of the screen and must be readable from three feet away.
@@ -150,8 +159,20 @@ two arrangements:
 - **By location:** grouped by strip, in the order the strips sit on the floor,
   for "the one by the window" or "the third one on that row".
 
-A filter row narrows by status (in play, off, locked, problems). Every row
+Beside the count, a **Sort** menu orders the list (and a search's matches):
+**A–Z** (the default); **Status**, trouble first: Unreachable, Abandoned, No
+draw, Playing, Attract, Powered, Off, A–Z within each, re-sorting live as
+statuses change; or **Year**, oldest first, a machine with no year last. The
+sort is in the address (`?sort=status`, `?sort=year`; A–Z leaves it out), so
+Back from a machine returns to it. By location, when built, is a grouping, not
+a fourth sort.
+
+A filter row narrows by status (playing, off, locked, problems). Every row
 leads to the machine.
+
+At the bottom, for staff who can switch machines, **Open and close**: Turn all
+on and Turn all off, their progress and their summary, as described for the
+hub (§3 item 3). It is built here first; the hub gets the same section.
 
 ### Machine (`/m/:asset_id`) — one machine, now
 
@@ -197,7 +218,7 @@ without actor names.
 
 Play hours per machine and the busy grid (day of week × hour), over a chosen
 window. Public, and the spoke pinball fans will spend longest in, so it
-carries the most explanation: what "in play" means, and why some machines
+carries the most explanation: what "playing" means, and why some machines
 cannot be measured. Each machine row links to its machine page.
 
 ### Power & cost (`/power`) — usage, cost, capacity
@@ -312,11 +333,8 @@ or a server change to make before building the screen that depends on it.
 5. **Acknowledging an auto-off.** Keeping "Turned off by juice" on the hub
    until someone acknowledges it needs somewhere to store the
    acknowledgement, shared between operators.
-6. **Why a bulk operation skipped a machine.** The API cannot say a machine was
-   skipped because it was in play (finding 11 on `proto/ui-v2`), which the
-   all-off summary needs.
-7. **Environment.** `/api/v2` has no air endpoint.
-8. **Floor order of strips.** "By location" needs the strips in the order they
+6. **Environment.** `/api/v2` has no air endpoint.
+7. **Floor order of strips.** "By location" needs the strips in the order they
    sit on the floor. Nothing records that today.
 
 ---
@@ -326,9 +344,9 @@ or a server change to make before building the screen that depends on it.
 - **Is reboot from the hub too easy?** Putting Reboot on abandoned-game rows
   saves the most common daytime task a tap, but a confirmation is the only
   thing between a misread row and a live game ending.
-- **How long do finished results stay on the hub?** The all-on summary and
-  "Turned off by juice" both persist. Until dismissed, until the next
-  operation, or for a fixed time?
+- **How long does "Turned off by juice" stay on the hub?** The bulk
+  operation summary stays until dismissed (decided); whether auto-offs work
+  the same way is open.
 - **Do operators think in floor areas** (front room, back row) rather than
   strips? If so, "by location" and the floor grid should group by area.
   (`user_needs.md` §7.)

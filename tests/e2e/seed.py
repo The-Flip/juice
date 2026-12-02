@@ -108,6 +108,44 @@ MACHINE_NAMES = [
     "Junk Yard",
     "No Good Gofers",
 ]
+# The year each was made. juice doesn't store it: production has it from the
+# FlipFix roster, which the fixture has no connection to, so `serve.py` lays
+# these onto the floor instead. One is left unknown, as FlipFix can.
+MACHINE_YEARS: dict[str, int | None] = {
+    "Blackout": 1980,
+    "Cyclone": 1988,
+    "Comet": 1985,
+    "Monopoly": 2001,
+    "Star Trek": 1991,
+    "Revenge From Mars": 1999,
+    "The Getaway: High Speed II": 1992,
+    "The Addams Family": 1992,
+    "Medieval Madness": 1997,
+    "Twilight Zone": 1993,
+    "Attack From Mars": 1995,
+    "Cactus Canyon": 1998,
+    "Theatre of Magic": 1995,
+    "Tales of the Arabian Nights": 1996,
+    "Indiana Jones": 1993,
+    "Godzilla": 2021,
+    "Stranger Things": 2019,
+    "Jurassic Park": 1993,
+    "Black Knight": 1980,
+    "Funhouse": 1990,
+    "Whirlwind": 1990,
+    "Tempest (Arcade)": 1981,
+    "Centipede (Arcade)": 1981,
+    "Ms. Pac-Man (Arcade)": 1982,
+    "Galaga (Arcade)": 1981,
+    "Defender (Arcade)": 1981,
+    "Asteroids (Arcade)": 1979,
+    "Pokemon (Premium)": None,
+    "Scared Stiff": 1996,
+    "Junk Yard": 1996,
+    "No Good Gofers": 1997,
+}
+assert set(MACHINE_YEARS) == set(MACHINE_NAMES)
+
 # 3 of them sit on the single no-emeter plugs (on/off only, like prod EP10s).
 NO_EMETER_NAMES = set(MACHINE_NAMES[-3:])
 
@@ -337,13 +375,18 @@ def _seed_power_events(store, rng, emeter, now) -> None:
     mostly all-on/all-off, then individual, a few reboots)."""
     assigned = [e for e in emeter if e["machine_id"]]
     actor = "dev@localhost"
-    for d in range(6):
-        day = now - timedelta(days=d, hours=2)
+    # Oldest first, and all in the past, as a live server writes them: the
+    # audit log is read newest first by event id, so a row written out of
+    # order would be listed out of order.
+    for d in reversed(range(6)):
+        opening = now - timedelta(days=d, hours=10)
         for pid in (e["plug_id"] for e in rng.sample(assigned, k=min(8, len(assigned)))):
-            store.record_power_event(day, pid, "turn_on", "all_on", actor, "ok", operation_id="op")
+            store.record_power_event(
+                opening, pid, "turn_on", "all_on", actor, "ok", operation_id="op"
+            )
         for pid in (e["plug_id"] for e in rng.sample(assigned, k=min(6, len(assigned)))):
             store.record_power_event(
-                day + timedelta(hours=10),
+                opening + timedelta(hours=8),
                 pid,
                 "turn_off",
                 "all_off",
@@ -352,8 +395,11 @@ def _seed_power_events(store, rng, emeter, now) -> None:
                 operation_id="op",
             )
     one = rng.choice(assigned)["plug_id"]
-    store.record_power_event(now - timedelta(hours=3), one, "turn_off", "individual", actor, "ok")
-    store.record_power_event(now - timedelta(hours=1), one, "turn_off", "reboot", actor, "ok")
+    store.record_power_event(now - timedelta(hours=1), one, "turn_off", "individual", actor, "ok")
+    # A reboot is two rows: the off half, and the on half after the hold.
+    reboot = now - timedelta(minutes=30)
+    store.record_power_event(reboot, one, "turn_off", "reboot", actor, "ok")
+    store.record_power_event(reboot + timedelta(seconds=4), one, "turn_on", "reboot", actor, "ok")
 
 
 if __name__ == "__main__":

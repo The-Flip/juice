@@ -110,9 +110,8 @@ async def handle_floor(request: web.Request) -> web.Response:
 
     groups = _grouped(state, machines, public=public)
 
-    from juice.server import _operation_to_dict
+    from juice.api.v2.operations import running_operation
 
-    operation = state.current_operation
     return web.json_response(
         {
             "counts": {
@@ -136,11 +135,7 @@ async def handle_floor(request: web.Request) -> web.Response:
             "groups": groups,
             # Public viewers never see who is running a bulk operation — an
             # actor is an email address. Mirrors v1's public SSE behaviour.
-            "operation": (
-                None
-                if public or operation is None or operation.state != "running"
-                else _operation_to_dict(operation)
-            ),
+            "operation": None if public else running_operation(state),
         }
     )
 

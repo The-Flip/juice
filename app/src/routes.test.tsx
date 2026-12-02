@@ -1,0 +1,136 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { rememberSignedIn } from './api/me'
+import { json, renderAt, stubServer } from './test-render'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('the shell', () => {
+  it('offers Sign in to a visitor, with no banner', async () => {
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
+    renderAt('/')
+    expect(await screen.findByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Settings/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/session ended/i)).not.toBeInTheDocument()
+  })
+
+  it('puts who is signed in and Sign out, last, in the gear menu', async () => {
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'd@x' })),
+    )
+    // Any path but a real screen's: this fetch answers everything as /me.
+    renderAt('/somewhere/deep')
+    const gear = await screen.findByRole('button', { name: 'Settings, signed in as Dana' })
+    // Only the gear shows until the menu opens.
+    expect(within(screen.getByRole('banner')).queryByText('Dana')).not.toBeInTheDocument()
+    await userEvent.click(gear)
+
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByText('Dana')).toBeInTheDocument()
+    const items = within(menu).getAllByRole('menuitem')
+    expect(items.at(-1)).toHaveTextContent('Sign out')
+    expect(items.at(-1)).toHaveAttribute('href', '/logout?next=%2Fsomewhere%2Fdeep')
+  })
+
+  it('forgets this browser was signed in when Sign out is chosen', async () => {
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'd@x' })),
+    )
+    renderAt('/')
+    await userEvent.click(await screen.findByRole('button', { name: /^Settings/ }))
+    const signOut = within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Sign out' })
+    // jsdom can't follow the link; stop it so only the click handler runs.
+    signOut.addEventListener('click', (e) => e.preventDefault())
+    expect(localStorage.getItem('juice.signedIn')).toBe('1')
+    await userEvent.click(signOut)
+    expect(localStorage.getItem('juice.signedIn')).toBeNull()
+  })
+
+  it('has Home in the bottom navigation bar on every screen', async () => {
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
+    renderAt('/no-such-screen')
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    expect(within(nav).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/')
+    expect(within(nav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('says loudly when a session has ended, with Sign in again', async () => {
+    rememberSignedIn(true)
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
+    renderAt('/')
+    expect(await screen.findByText(/your session ended/i)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sign in again' })).toBeInTheDocument()
+  })
+
+  it('says it cannot reach juice, and Retry tries again', async () => {
+    const fetchMe = vi
+      .fn<typeof globalThis.fetch>()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(json({ audience: 'anonymous', capabilities: [] }))
+    stubServer(fetchMe)
+    renderAt('/')
+
+    expect(await screen.findByText(/can.t reach juice/i)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.queryByText(/can.t reach juice/i)).not.toBeInTheDocument()
+  })
+
+  it('shows that a retry is under way, and keeps saying so if it fails again', async () => {
+    let answer: (value: Response) => void = () => {}
+    const fetchMe = vi
+      .fn<typeof globalThis.fetch>()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    stubServer(fetchMe)
+    renderAt('/')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('button', { name: 'Retrying…' })).toBeDisabled()
+    answer(json({ error: { code: 'internal', message: 'database is locked' } }, 500))
+    expect(await screen.findByText(/database is locked/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
+  })
+
+  it('notices a session ending without a reload, for the tablet left open all day', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const fetchMe = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(json({ audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'd@x' }))
+        .mockResolvedValue(json({ audience: 'anonymous', capabilities: [] }))
+      stubServer(fetchMe)
+      renderAt('/')
+      expect(await screen.findByRole('button', { name: /^Settings/ })).toBeInTheDocument()
+
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      expect(await screen.findByText(/your session ended/i)).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows the server’s error when juice answers with one', async () => {
+    stubServer(vi.fn<typeof fetch>(async () => json({ error: { code: 'internal', message: 'database is locked' } }, 500)),
+    )
+    renderAt('/')
+    expect(await screen.findByText(/database is locked/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
+
+  it('says so for an unknown page', async () => {
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
+    renderAt('/no-such-screen')
+    expect(await screen.findByRole('heading', { name: 'No such page' })).toBeInTheDocument()
+  })
+})
+
+describe('the states gallery', () => {
+  it('renders every example', async () => {
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
+    renderAt('/_states')
+    expect(await screen.findByRole('heading', { name: 'States' })).toBeInTheDocument()
+    expect(screen.getByText(/database is locked/)).toBeInTheDocument()
+  })
+})

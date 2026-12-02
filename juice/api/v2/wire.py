@@ -22,7 +22,7 @@ this trial changes no bytes on the wire.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 import msgspec
 from msgspec import UNSET, UnsetType
@@ -97,10 +97,263 @@ class MachineList(Wire):
     machines: list[Machine]
 
 
+# --- Bulk operations: /operations/*, the hello and the operation frame (§6) ---
+
+
+OperationKind = Literal["all_on", "all_off"]
+
+
+class OperationTarget(Wire):
+    """Something an operation switches: a machine, or an outlet with nothing
+    on it (`asset_id` null, `name` the outlet's label)."""
+
+    asset_id: str | None
+    name: str
+
+
+class OperationFailure(OperationTarget):
+    error: str
+
+
+class OperationSkip(OperationTarget):
+    """A machine the operation left alone, and why: already in the state asked
+    for, locked the other way, in play (all off only), or never read, so not
+    known to be on (all off only)."""
+
+    reason: Literal["already_on", "already_off", "locked_on", "locked_off", "playing", "no_reading"]
+
+
+class BulkOperation(Wire):
+    """All on or all off: what it will switch, in order, and how it is going."""
+
+    operation_id: str
+    kind: OperationKind
+    state: Literal["running", "complete", "cancelled"]
+    started_at: str
+    started_by: str
+    # Everything it will switch, in the order it switches them.
+    targets: list[OperationTarget]
+    # The one being switched now, while it runs; null between steps and after.
+    current: OperationTarget | None
+    # A reading showed the relay where it was asked. A relay that never did is
+    # in `failed`, "relay never confirmed".
+    switched: list[OperationTarget]
+    failed: list[OperationFailure]
+    skipped: list[OperationSkip]
+
+
+class CurrentOperation(Wire):
+    """The running operation, or null: never a bare null."""
+
+    operation: BulkOperation | None
+
+
+class OperationPlan(Wire):
+    """What an operation would do if started now (`GET /operations/preview`)."""
+
+    kind: OperationKind
+    targets: list[OperationTarget]
+    skipped: list[OperationSkip]
+
+
+# --- GET /api/v2/stream: one frame per SSE event (§5) -------------------------
+#
+# Each frame names its kind in `type` and carries the connection's dense `seq`.
+# Anonymous subscribers get hello, reading_tick and resync_required; command
+# frames name people and go to signed-in subscribers only.
+
+
+class StreamHello(Wire, tag_field="type", tag="hello"):
+    """First on every connection. A new `epoch` means the server restarted."""
+
+    seq: int
+    epoch: str
+    # The bulk operation running when the subscriber joined; always null for
+    # anonymous subscribers.
+    current_operation: BulkOperation | None
+
+
+class TickMachine(Wire):
+    """One machine's live fields in a reading tick. Join on `asset_id`."""
+
+    asset_id: str
+    status: Status
+    activity: Literal["attract", "playing", "abandoned"] | None
+    activity_unknown_because: UnknownBecause | None
+    status_since: str | None
+    relay: Literal["on", "off"] | None
+    draw_watts: float | None
+    plug_id: int | UnsetType = UNSET
+
+
+class ReadingTick(Wire, tag_field="type", tag="reading_tick"):
+    seq: int
+    machines: list[TickMachine]
+
+
+class CommandExpect(Wire):
+    relay: Literal["on", "off"]
+
+
+class CommandEvent(Wire, tag_field="type", tag="command"):
+    """A command's lifecycle (§6): one frame per phase it reaches."""
+
+    seq: int
+    command_id: str
+    kind: Kind
+    phase: Phase
+    attempt: int
+    plug_id: int
+    asset_id: str | None
+    actor: str
+    source: str
+    operation_id: str | None
+    expect: CommandExpect
+    issued_at: str
+    error: str | None
+    confirmed_by: str | None
+    # Budget left before the server gives up, in ms; a retry extends it (§6).
+    timeout_ms: int
+
+
+class OperationFrame(Wire, tag_field="type", tag="operation"):
+    """A bulk operation, whole: when it starts, after each step, and when it
+    ends. Signed-in subscribers only, since it names who started it."""
+
+    seq: int
+    operation: BulkOperation
+
+
+class ResyncRequired(Wire, tag_field="type", tag="resync_required"):
+    """Events were dropped for this subscriber: re-read what you show."""
+
+    seq: int
+
+
+StreamFrame = StreamHello | ReadingTick | CommandEvent | OperationFrame | ResyncRequired
+
+
+# --- POST /machines/{asset_id}/power and /reboot (§6) -------------------------
+
+
+class CommandAccepted(Wire):
+    """202: the device call has started. Follow `command_id` on the stream."""
+
+    command_id: str
+    kind: Kind
+    expect: CommandExpect
+    timeout_ms: int
+    stream: str
+    terminal_phases: list[Phase]
+
+
+class AlreadyThere(Wire):
+    """200: nothing to follow; the machine was already where it was asked to be."""
+
+    ok: bool
+    already: bool
+
+
+# --- Every error, on every route (§2) ----------------------------------------
+
+
+class CommandHolder(Wire):
+    """The command a `command_in_flight` refusal is waiting on."""
+
+    command_id: str
+    kind: Kind
+    phase: Phase
+    actor: str
+    attempt: int
+
+
+class ErrorContext(Wire):
+    """What makes an error actionable. Each code sends the keys it has."""
+
+    # command_in_flight: who holds the machine, so the app can say "Dana is
+    # rebooting this" rather than a bare refusal.
+    command: CommandHolder | UnsetType = UNSET
+    # machine_locked: which way.
+    lock_mode: LockMode | UnsetType = UNSET
+    # ambiguous_assignment: the plug ids that claim the tag.
+    candidates: list[int] | UnsetType = UNSET
+    # operation_in_progress: the running operation.
+    operation: BulkOperation | UnsetType = UNSET
+    # bad_request on a window or a breakdown.
+    hours: int | UnsetType = UNSET
+    requested_days: int | UnsetType = UNSET
+    max_days: int | UnsetType = UNSET
+    allowed: list[str] | UnsetType = UNSET
+
+
+class ErrorDetail(Wire):
+    code: str
+    message: str
+    detail: ErrorContext | UnsetType = UNSET
+
+
+class ErrorBody(Wire):
+    error: ErrorDetail
+
+
+# --- GET /api/v2/power-events: the audit log (signed in only) ---------------
+
+
+class EventMachine(Wire):
+    """The machine on the outlet when the event happened."""
+
+    name: str
+    asset_id: str
+
+
+class PowerEvent(Wire):
+    """One row of the audit log: who did what to an outlet, and how it went."""
+
+    event_id: int
+    ts: str
+    # `report` is juice filing a FlipFix report about an overload shutdown;
+    # `reboot`, the old pages refusing a reboot of a locked machine (one row,
+    # where a reboot that ran is two: its `turn_off` and `turn_on` halves).
+    action: Literal["turn_on", "turn_off", "report", "reboot"]
+    # Who started it: one person (`individual`, or a `reboot`'s two legs), a
+    # bulk run (`all_on`, `all_off`), or juice itself (`overload`, `flipfix`).
+    source: Literal["individual", "reboot", "all_on", "all_off", "overload", "flipfix"]
+    # `shadow`: an overload shutdown that the shadow mode only logged.
+    result: Literal["ok", "error", "refused", "shadow"]
+    actor: str
+    error: str | None
+    operation_id: str | None
+    # Null when no machine was on the outlet.
+    machine: EventMachine | None
+    plug_id: int
+
+
+class PowerEventList(Wire):
+    events: list[PowerEvent]
+    # The `before` for the next page; null at the end of history.
+    next_before: int | None
+
+
 # Every top-level shape the schema covers, in the order the schema lists them.
-# The generated schema and the response-shape tests both read this.
-RESPONSES: dict[str, type[Wire]] = {
+# The generated schema and the response-shape tests both read this. A union
+# (the stream's frames) has no name of its own, so UNION_NAMES gives it one.
+RESPONSES: dict[str, Any] = {
     "GET /api/v2/me": Me,
     "GET /api/v2/machines": MachineList,
     "GET /api/v2/machines/{asset_id}": Machine,
+    "GET /api/v2/stream": StreamFrame,
+    # 202; a 200 is `AlreadyThere` (below), told apart by the status.
+    "POST /api/v2/machines/{asset_id}/power": CommandAccepted,
+    "POST /api/v2/machines/{asset_id}/reboot": CommandAccepted,
+    "GET /api/v2/power-events": PowerEventList,
+    "GET /api/v2/operations/current": CurrentOperation,
+    "GET /api/v2/operations/preview": OperationPlan,
+    # 202, with the operation it started.
+    "POST /api/v2/operations": CurrentOperation,
+    "POST /api/v2/operations/{operation_id}/cancel": CurrentOperation,
 }
+UNION_NAMES: dict[str, str] = {"GET /api/v2/stream": "StreamFrame"}
+
+# Shapes no single route owns, which the schema carries all the same: the 200
+# of a write that had nothing to do, and the error body every route can send.
+SHARED: list[Any] = [AlreadyThere, ErrorBody]

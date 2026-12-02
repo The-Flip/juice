@@ -1,8 +1,9 @@
 # CLAUDE.md — the v2 web app
 
 The new juice web app: a mobile-first client for `/api/v2`, replacing the v1
-pages in `juice/server.py` and `juice/web/`. It is **not scaffolded yet**;
-commands below are the intended ones.
+pages in `juice/server.py` and `juice/web/`. juice serves its build at
+`/app/` (`juice/app_files.py`): `npm run build` locally, or the Docker image's
+Node stage in production.
 
 Read before building a screen:
 
@@ -95,7 +96,8 @@ than working around them. The e2e tests and screenshots are still yours to run.
 **Look at the screenshots.** Don't judge a screen from its source. Compare
 against the IA doc's description of that screen, at 390 × 844 first. Check:
 can you tell every status apart at a glance, is every tap target big enough,
-does anything overflow or truncate a machine's name?
+does anything overflow? In lists a long machine name clips to keep rows one
+line; on a machine's own page it must be shown in full.
 
 ### 4. Independent review
 
@@ -179,7 +181,7 @@ state on a live server.
   `activity`; if a screen seems to need that, the server is missing something.
 - Seven statuses, one label and one colour each, defined in **one** module that
   every screen uses: `unreachable` Unreachable, `off` Off, `no_draw` No draw,
-  `powered` Powered, `attract` Attract, `playing` In play, `abandoned`
+  `powered` Powered, `attract` Attract, `playing` Playing, `abandoned`
   Abandoned. Colours per `status_vocabulary.md` §2.
 - When `activity` is unknown, show the reason (`activity_unknown_because`),
   e.g. "uncalibrated — play time not measurable", never a blank.
@@ -192,8 +194,9 @@ state on a live server.
   means "accepted", not "done".
 - Show refusals with their reason, including who holds a conflicting command
   or operation ("Dana is rebooting this").
-- All on / all off never run on one tap: a confirmation sheet that says what
-  will happen and what will be skipped, then press-and-hold.
+- All on / all off never run on one tap: a confirmation that says what will
+  happen and what will be skipped, from the server's preview. A plain confirm
+  button; no press-and-hold on top of it.
 
 ### Navigation and identity
 
@@ -202,7 +205,7 @@ state on a live server.
   `/app/` in a link.
 - Machines are addressed by `asset_id` (`/m/M0021`), never `plug_id`.
 - A machine's name, wherever it appears, links to its page.
-- Every screen has a URL, a "Floor" home control, and search.
+- Every screen has a URL, the bottom navigation bar with Home in it, and search.
 
 ### Public vs signed in
 

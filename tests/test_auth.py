@@ -422,3 +422,81 @@ class TestSessionLifetime:
 
             resp = await client.get("/api/machines")
             assert (await resp.json())["authed"] is False
+
+
+class TestNext:
+    """`?next=` brings someone back to where they signed in or out from (the v2
+    app at /app/), and never anywhere off this origin."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            ("/app/", "/app/"),
+            ("/app/m/M0021?x=1", "/app/m/M0021?x=1"),
+            (None, "/"),
+            ("", "/"),
+            ("//evil.com", "/"),
+            ("/\\evil.com", "/"),
+            ("https://evil.com", "/"),
+            ("app/", "/"),
+            ("javascript:alert(1)", "/"),
+            ("/\t/evil.com", "/"),
+            ("/\n/evil.com", "/"),
+        ],
+    )
+    def test_safe_next(self, value, expected) -> None:
+        from juice.auth import safe_next
+
+        assert safe_next(value) == expected
+
+    @pytest.mark.asyncio
+    async def test_oauth_login_returns_to_next(self, mock_api) -> None:
+        from urllib.parse import parse_qs, urlparse
+
+        app = make_app()
+        async with TestClient(TestServer(app)) as client:
+            resp = await client.get("/login?next=/app/m/M0021", allow_redirects=False)
+            state = parse_qs(urlparse(resp.headers["Location"]).query)["state"][0]
+            _stub_token(mock_api)
+            _stub_userinfo(mock_api)
+            resp = await client.get(
+                f"/callback?code=fake-code&state={state}", allow_redirects=False
+            )
+            assert resp.headers["Location"] == "/app/m/M0021"
+
+    @pytest.mark.asyncio
+    async def test_oauth_login_refuses_offsite_next(self, mock_api) -> None:
+        from urllib.parse import parse_qs, urlparse
+
+        app = make_app()
+        async with TestClient(TestServer(app)) as client:
+            resp = await client.get("/login?next=//evil.com", allow_redirects=False)
+            state = parse_qs(urlparse(resp.headers["Location"]).query)["state"][0]
+            _stub_token(mock_api)
+            _stub_userinfo(mock_api)
+            resp = await client.get(
+                f"/callback?code=fake-code&state={state}", allow_redirects=False
+            )
+            assert resp.headers["Location"] == "/"
+
+    @pytest.mark.asyncio
+    async def test_logout_returns_to_next(self, mock_api) -> None:
+        app = make_app()
+        async with TestClient(TestServer(app)) as client:
+            await _login_session(client, mock_api)
+            resp = await client.get("/logout?next=/app/", allow_redirects=False)
+            assert resp.headers["Location"] == "/app/"
+            resp = await client.get("/logout?next=https://evil.com", allow_redirects=False)
+            assert resp.headers["Location"] == "/"
+
+    @pytest.mark.asyncio
+    async def test_dev_login_returns_to_next(self) -> None:
+        from juice.auth import setup_dev_auth
+
+        app = web.Application()
+        setup_dev_auth(app)
+        async with TestClient(TestServer(app)) as client:
+            resp = await client.get("/login?next=/app/", allow_redirects=False)
+            assert resp.headers["Location"] == "/app/"
+            resp = await client.get("/login?next=//evil.com", allow_redirects=False)
+            assert resp.headers["Location"] == "/"

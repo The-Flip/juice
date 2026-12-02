@@ -29,7 +29,7 @@ from juice.readings import PlugReading
 from juice.server import BUFFER_SIZE, seed_buffers, start_server, track_status
 from juice.state import OFF_WATTS, Calibration
 from juice.store import Store
-from tests.e2e.seed import seed_fixture_db
+from tests.e2e.seed import MACHINE_YEARS, seed_fixture_db
 
 log = logging.getLogger(__name__)
 
@@ -180,8 +180,9 @@ class _FakePlug:
 
     Fidelity caveat: this bypasses the real path, where tap sends a live frame
     the moment a command moves a relay and the projection refreshes
-    plug_readings from it. So the e2e exercises the handler + UI-settle flow,
-    but NOT that reconciliation — keep that covered by the collector_tap tests.
+    plug_readings from it. `_readings_ticker` offers the relay to the command
+    registry once a second instead, so commands settle; the real projection's
+    reconciliation stays covered by the collector_tap tests.
     """
 
     def __init__(
@@ -219,6 +220,16 @@ class _FakePlug:
         )
         if self._has_emeter and watts is not None:
             update_buffer(self._state, self._plug_id, watts)
+        # Start the new status's duration, as `cache_reading` does with each
+        # reading tap sends; otherwise a reboot reads "Off for 10 h".
+        track_status(
+            self._state,
+            self._plug_id,
+            self._state.plug_readings[self._plug_id],
+            has_emeter=self._has_emeter,
+            offline=self._state.plugs[self._plug_id][0] in self._state.offline_since,
+            now=datetime.now(UTC),
+        )
 
 
 def _install_fake_devices(state: FloorState) -> None:
@@ -242,6 +253,13 @@ def _install_fake_devices(state: FloorState) -> None:
         )
 
 
+def _lay_on_years(state: FloorState) -> None:
+    """Each machine's year, as production has it from the FlipFix roster.
+    The fixture has no FlipFix, and the store doesn't keep years."""
+    for plug_id, (name, asset_id, _year) in list(state.assignments.items()):
+        state.assignments[plug_id] = (name, asset_id, MACHINE_YEARS.get(name))
+
+
 async def _readings_ticker(state: FloorState) -> None:
     """Stand in for the live projection's ~1 Hz SSE publish so live tiles/sparklines update
     and the power-control pending state reconciles. Reuses the real snapshot+publish
@@ -251,6 +269,17 @@ async def _readings_ticker(state: FloorState) -> None:
 
     while True:
         await asyncio.sleep(1.0)
+        # Offer each relay to the command registry, as the live projection's
+        # `cache_reading` does with every reading tap sends, so a command
+        # settles `confirmed` (and a reboot sees its off leg) rather than
+        # timing out. Before the subscriber check: a command must settle
+        # whether or not a page is watching.
+        now = datetime.now(UTC)
+        for plug_id, reading in list(state.plug_readings.items()):
+            state.commands.reconcile(plug_id, relay_on=reading.is_on, reading_ts=now)
+        # And settle what never confirmed as `timed_out`, as the live loop's
+        # sweep does, so the page hears the server give up rather than guess.
+        state.commands.sweep()
         if not state.event_subscribers:
             continue
         try:
@@ -272,6 +301,7 @@ async def _run(
     with Store(db_path) as store:
         state = FloorState()
         hydrate_assignments(state, store)  # plugs/assignments/strips/circuits/locks from DB
+        _lay_on_years(state)  # what FlipFix's roster would say
         _load_calibrations(state, store)  # per-plug calibrations for the live state band
         seed_buffers(state, store)  # sparkline ring buffers from recent readings
         _snapshot_plug_readings(state, store)  # current power/on-off for the tiles

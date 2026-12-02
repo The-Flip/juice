@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 
 from aiohttp import web
 
+from juice.app_files import APP_DIST, add_app_routes
 from juice.chart import MAX_HOURS, ChartBusyError, ChartWorker, bucket_seconds, iso_z
 from juice.commands import Command
 from juice.control import Controllable, call_with_retry
@@ -1161,7 +1162,20 @@ def _build_targets(
     outlet_plug_ids: list[int] | None = None,
     restrict_to: set[int] | None = None,
 ) -> list[int]:
-    """Plug IDs to act on for an all-on / all-off.
+    """Plug IDs to act on for an all-on / all-off: `_plan_targets` without its skips."""
+    return _plan_targets(state, kind, outlet_plug_ids, restrict_to)[0]
+
+
+def _plan_targets(
+    state: FloorState,
+    kind: str,
+    outlet_plug_ids: list[int] | None = None,
+    restrict_to: set[int] | None = None,
+) -> tuple[list[int], list[tuple[int, str]]]:
+    """Plug IDs to act on for an all-on / all-off, and the machines left alone
+    with why: `already_on`, `already_off`, `locked_on`, `locked_off`, `playing`, `no_reading`.
+    Only machines are reported as skipped; an outlet with nothing on it that is
+    already in the state asked for is not news.
 
     Machines come first, sorted by year ascending; non-machine outlets (passed in,
     already ordered) are appended **last** so they switch after every machine.
@@ -1192,26 +1206,33 @@ def _build_targets(
     """
     on = kind == "all_on"
     ranked: list[tuple[int, int]] = []  # (year_key, plug_id)
+    skipped: list[tuple[int, str]] = []
     for plug_id, (_name, asset_id, year) in state.assignments.items():
         if restrict_to is not None and plug_id not in restrict_to:
             continue
         relay_on = _relay_on(state, plug_id)
 
         if on and relay_on:
+            skipped.append((plug_id, "already_on"))
             continue
         if not on and not relay_on:
+            unread = plug_id not in state.plug_readings
+            skipped.append((plug_id, "no_reading" if unread else "already_off"))
             continue
 
         mode = state.lock_modes.get(asset_id)
         if not on and mode == "on":  # locked-on: keep it on, skip from all-off
+            skipped.append((plug_id, "locked_on"))
             continue
         if on and mode == "off":  # locked-off: keep it off, skip from all-on
+            skipped.append((plug_id, "locked_off"))
             continue
 
         if not on:
             buf = state.watt_buffers.get(plug_id)
             cal = state.calibrations.get(plug_id)
             if buf and cal and classify_last(list(buf), cal) is Activity.PLAYING:
+                skipped.append((plug_id, "playing"))
                 continue
 
         ranked.append((year if year is not None else 0, plug_id))
@@ -1229,7 +1250,7 @@ def _build_targets(
             continue
         targets.append(plug_id)
 
-    return targets
+    return targets, skipped
 
 
 def _is_drawing(state: FloorState, plug_id: int) -> bool:
@@ -1284,6 +1305,14 @@ def _op_machine_name(state: FloorState, plug_id: int) -> str | None:
     return plug_info[2] if plug_info else None
 
 
+def _publish_operation(state: FloorState, op: Operation) -> None:
+    """The whole operation, by machine, for /api/v2's `operation` frame: sent
+    when it starts, after each step, and when it ends."""
+    from juice.api.v2.operations import operation_view
+
+    publish(state, {"type": "operation", "operation": operation_view(state, op)})
+
+
 async def _execute_step(
     state: FloorState,
     store: Store,
@@ -1293,13 +1322,15 @@ async def _execute_step(
     on: bool,
     action: str,
     total: int,
-) -> None:
+) -> Command | None:
     """Switch one plug: turn on/off with retry, record the audit row, publish the
     step + power_change events, and (on success of an all-on) force a re-poll.
 
     Self-contained per plug so it can run either in the staggered loop or
-    concurrently in the instant batch. Mutates op.completed/op.failed but not the
-    banner's op.index/op.current_machine (the caller owns that bookkeeping).
+    concurrently in the instant batch. A failure goes in op.failed here; a plug
+    that took the command is returned, still waiting for its relay to agree
+    (`_settle_step` decides switched or failed). The caller owns the banner's
+    op.index/op.current_machine.
     """
     machine_name = _op_machine_name(state, plug_id)
     plug = state.plug_objects.get(plug_id)
@@ -1321,6 +1352,7 @@ async def _execute_step(
 
     result: str
     error: str | None = None
+    dispatched: Command | None = None
     if plug is None:
         error = "plug not available"
         result = "error"
@@ -1380,9 +1412,9 @@ async def _execute_step(
             state.commands.record_failure(command, error)
         else:
             result = "ok"
-            op.completed.append(plug_id)
             # tap accepted; a relay reading still decides `confirmed`.
             state.commands.record_dispatched(command)
+            dispatched = command
 
     store.record_power_event(
         ts,
@@ -1407,6 +1439,7 @@ async def _execute_step(
     if error is not None:
         step_event["error"] = error
     publish(state, step_event)
+    _publish_operation(state, op)
     if result == "ok":
         publish(
             state,
@@ -1418,6 +1451,22 @@ async def _execute_step(
                 "source": op.kind,
             },
         )
+    return dispatched
+
+
+async def _settle_step(state: FloorState, op: Operation, plug_id: int, command: Command) -> None:
+    """A plug that took the command counts as switched once a reading shows its
+    relay where it was asked, and as failed if none does by the command's
+    deadline: the strip saying "ok" isn't the machine being on."""
+    await state.commands.settle(command)
+    if command.phase == "confirmed":
+        op.completed.append(plug_id)
+    elif command.phase == "superseded":
+        # Switched from its page, or by an overload shutdown, mid-run.
+        op.failed.append((plug_id, "switched by another command meanwhile"))
+    else:
+        op.failed.append((plug_id, command.error or command.phase))
+    _publish_operation(state, op)
 
 
 async def run_operation(
@@ -1439,16 +1488,40 @@ async def run_operation(
     failures).
 
     Per-plug device failures are absorbed by `_execute_step` (recorded as failed
-    targets). The whole body runs under try/finally so an *unexpected* error
+    targets). A plug that took the command is switched only once its relay is
+    seen to agree (`_settle_step`): that wait runs beside the later steps, and
+    the run ends when every one has settled. The whole body runs under try/finally so an *unexpected* error
     (e.g. a DB write failing) can never strand `state.current_operation` set,
     which would 409-lock every future bulk op until restart.
     """
     publish(state, {"type": "operation_started", "operation": _operation_to_dict(op)})
+    _publish_operation(state, op)
     action = "turn_on" if on else "turn_off"
     total = len(op.targets)
 
     instant = op.targets[:instant_count]
     staggered = op.targets[instant_count:]
+    settling: list[asyncio.Task[None]] = []
+    # Stop ends the switching, not the run: it stays `running` (holding the
+    # one slot, and saying so on every frame) until every relay has settled.
+    stopped = False
+
+    def settle(plug_id: int, command: Command | None) -> None:
+        if command is not None:
+            settling.append(asyncio.create_task(_settle_step(state, op, plug_id, command)))
+
+    def settle_after_error(plug_id: int, exc: BaseException) -> None:
+        """A step raised. If its strip had taken the command, its relay still
+        decides; otherwise it failed."""
+        command = state.commands.in_flight_for_plug(plug_id)
+        if (
+            command is not None
+            and command.operation_id == op.id
+            and command.phase == "awaiting_relay"
+        ):
+            settle(plug_id, command)
+        elif plug_id not in op.completed and all(p != plug_id for p, _ in op.failed):
+            op.failed.append((plug_id, str(exc)))
 
     try:
         # Cancelled before we ran a single step: don't let the (possibly empty)
@@ -1472,12 +1545,15 @@ async def run_operation(
             for plug_id, res in zip(instant, results, strict=True):
                 if isinstance(res, BaseException):
                     log.error("Instant step for plug %d raised: %s", plug_id, res)
+                    settle_after_error(plug_id, res)
+                else:
+                    settle(plug_id, res)
             op.index = len(instant)
 
         # Real loads: stagger to spread inrush current.
         for offset, plug_id in enumerate(staggered):
             if op.cancel_requested:
-                op.state = "cancelled"
+                stopped = True
                 break
             idx = instant_count + offset
             op.index = idx
@@ -1485,14 +1561,23 @@ async def run_operation(
             # Isolate each step like the instant batch: an unexpected DB/SSE error
             # records this plug as failed but must not strand the rest unattempted.
             try:
-                await _execute_step(state, store, op, plug_id, idx, on, action, total)
+                settle(
+                    plug_id, await _execute_step(state, store, op, plug_id, idx, on, action, total)
+                )
             except Exception as e:
                 log.error("Staggered step for plug %d raised: %s", plug_id, e, exc_info=True)
-                if plug_id not in op.completed and all(p != plug_id for p, _ in op.failed):
-                    op.failed.append((plug_id, str(e)))
+                settle_after_error(plug_id, e)
             if idx < total - 1 and sleep > 0:
                 await asyncio.sleep(sleep)
     finally:
+        # The relays still to agree: each settles by its command's deadline.
+        if settling:
+            results = await asyncio.gather(*settling, return_exceptions=True)
+            for res in results:
+                if isinstance(res, BaseException):
+                    log.error("Settling a step raised: %s", res)
+        if stopped:
+            op.state = "cancelled"
         # Always close the op out, even on an unexpected error — otherwise a stuck
         # state.current_operation 409-locks every future bulk op until restart.
         if op.state != "cancelled":
@@ -1501,6 +1586,7 @@ async def run_operation(
         op.current_machine = None
         # Free the slot even if the completion publish raises (see above).
         try:
+            _publish_operation(state, op)
             publish(
                 state,
                 {
@@ -1512,7 +1598,34 @@ async def run_operation(
                 },
             )
         finally:
-            state.current_operation = None
+            # Only its own: a run that outlived its slot mustn't clear the next one's.
+            if state.current_operation is op:
+                state.current_operation = None
+
+
+def plan_operation(
+    state: FloorState, kind: str, plug_ids: list[int] | None = None
+) -> tuple[list[int], int, list[tuple[int, str]]]:
+    """What an all-on / all-off would do now: its targets in the order it would
+    switch them, how many of those go at once up front, and the machines it
+    would leave alone with why. Global when `plug_ids` is None, else one
+    strip's plugs. What starts an operation and what previews one both ask here,
+    so a preview says exactly what a start would do.
+    """
+    if plug_ids is None:
+        # Global: sweep EVERY unassigned outlet, not just the recently-drawing
+        # subset — an all-on/all-off should reach idle/never-used outlets too.
+        outlet_ids = [pid for pid in state.plugs if pid not in state.assignments]
+        targets, skipped = _plan_targets(state, kind, outlet_ids)
+    else:
+        # Strip-scoped: only this strip's machines + its unassigned outlets.
+        outlet_ids = _strip_outlet_ids(state, plug_ids)
+        targets, skipped = _plan_targets(state, kind, outlet_ids, restrict_to=set(plug_ids))
+
+    # Load-free outlets carry no inrush, so flip them all at once up front; the
+    # rest (machines, drawing outlets) keep the staggered ramp.
+    instant, staggered = _partition_instant(state, targets)
+    return instant + staggered, len(instant), skipped
 
 
 async def _start_operation(
@@ -1552,20 +1665,7 @@ async def _start_operation(
             status=409,
         )
 
-    if plug_ids is None:
-        # Global: sweep EVERY unassigned outlet, not just the recently-drawing
-        # subset — an all-on/all-off should reach idle/never-used outlets too.
-        outlet_ids = [pid for pid in state.plugs if pid not in state.assignments]
-        targets = _build_targets(state, kind, outlet_ids)
-    else:
-        # Strip-scoped: only this strip's machines + its unassigned outlets.
-        outlet_ids = _strip_outlet_ids(state, plug_ids)
-        targets = _build_targets(state, kind, outlet_ids, restrict_to=set(plug_ids))
-
-    # Load-free outlets carry no inrush, so flip them all at once up front; the
-    # rest (machines, drawing outlets) keep the staggered ramp.
-    instant, staggered = _partition_instant(state, targets)
-    targets = instant + staggered
+    targets, instant_count, skipped = plan_operation(state, kind, plug_ids)
 
     op = Operation(
         id=uuid.uuid4().hex,
@@ -1574,11 +1674,12 @@ async def _start_operation(
         started_by=_actor(request),
         targets=targets,
         label=label,
+        skipped=skipped,
     )
     state.current_operation = op
     on = kind == "all_on"
     sleep = 2.0 if on else 1.0
-    asyncio.create_task(run_operation(state, store, op, on, sleep, instant_count=len(instant)))
+    asyncio.create_task(run_operation(state, store, op, on, sleep, instant_count=instant_count))
     log.info("Started %s op %s by %s (%d targets)", kind, op.id, op.started_by, len(targets))
     return web.json_response({"operation_id": op.id, "targets": len(targets)})
 
@@ -3043,6 +3144,7 @@ def create_app(
     tap_devices: Callable[[list[dict]], None] | None = None,
     tap_live: Callable[[list[list]], Awaitable[None]] | None = None,
     tap_control: TapControl | None = None,
+    app_dist: Path | None = APP_DIST,
 ) -> web.Application:
     app = web.Application()
     app["floor_state"] = floor_state
@@ -3138,6 +3240,9 @@ def create_app(
     app.on_cleanup.append(_close_chart_worker)
 
     app.router.add_get("/", handle_dashboard)
+    # The v2 web app, when it has been built (`juice/app_files.py`).
+    if app_dist is not None:
+        add_app_routes(app, app_dist)
     app.router.add_get("/favicon.svg", handle_favicon)
     app.router.add_get("/favicon.ico", handle_favicon)
     app.router.add_get("/machine/{plug_id}", handle_machine_detail)

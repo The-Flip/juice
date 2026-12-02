@@ -36,7 +36,13 @@ frozen but still serving the old UI; do not build new features on it.
 
 ### The v2 web app
 
-The new web UI will live in `app/` (not scaffolded yet). Its design documents
+The new web UI lives in `app/`, and juice serves its build (`app/dist`) at
+`/app/` beside v1 (`juice/app_files.py`; every address there that isn't a
+built file answers with `index.html`, since the app routes itself, and /app/
+is public because the data behind it comes from `/api/v2`). The `Dockerfile`
+builds it in a Node stage that stays out of the running image; unbuilt, /app/
+isn't there. CI checks it in the `app` job, and runs its e2e in the advisory
+`app-e2e` job. Its design documents
 are in `docs/app-v2/` — roles and tasks (`README.md`), screens and navigation
 (`information_architecture.md`), stack and setup (`technology.md`) — and
 `app/CLAUDE.md` holds the rules for working in it, including test-first

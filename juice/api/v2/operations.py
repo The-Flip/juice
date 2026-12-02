@@ -14,13 +14,84 @@ All On 40 seconds ago, 12 of 31" and offer to watch or cancel it.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 from aiohttp import web
 
 from juice.api.access import Access, access
 from juice.api.v2 import errors
 from juice.api.v2.collector import COLLECTOR_OFFLINE, collector_offline
 
+if TYPE_CHECKING:
+    from juice.floor_state import FloorState, Operation
+
 _KINDS = {"all_on", "all_off"}
+
+
+def _target(state: FloorState, plug_id: int) -> dict[str, Any]:
+    """One thing an operation switches: a machine by asset tag, or an outlet
+    with nothing on it, by its label (`asset_id` null)."""
+    assignment = state.assignments.get(plug_id)
+    if assignment is not None:
+        return {"asset_id": assignment[1], "name": assignment[0]}
+    plug = state.plugs.get(plug_id)
+    return {"asset_id": None, "name": plug[2] if plug else f"Outlet {plug_id}"}
+
+
+def _skips(state: FloorState, skipped: list[tuple[int, str]]) -> list[dict[str, Any]]:
+    return [{**_target(state, plug_id), "reason": reason} for plug_id, reason in skipped]
+
+
+def operation_view(state: FloorState, op: Operation) -> dict[str, Any]:
+    """An operation as /api/v2 sends it (`wire.BulkOperation`): by machine,
+    with what it switched, what failed and why, and what it left alone and why."""
+    running = op.state == "running"
+    current = (
+        _target(state, op.targets[op.index])
+        if running and op.current_machine is not None and op.index < len(op.targets)
+        else None
+    )
+    return {
+        "operation_id": op.id,
+        "kind": op.kind,
+        "state": op.state,
+        "started_at": op.started_at.isoformat(),
+        "started_by": op.started_by,
+        "targets": [_target(state, p) for p in op.targets],
+        "current": current,
+        "switched": [_target(state, p) for p in op.completed],
+        "failed": [{**_target(state, p), "error": error} for p, error in op.failed],
+        "skipped": _skips(state, op.skipped),
+    }
+
+
+def running_operation(state: FloorState) -> dict[str, Any] | None:
+    """The running operation's view, or None. A finished one stays in
+    `current_operation` until the slot is freed, and is not running."""
+    op = state.current_operation
+    return operation_view(state, op) if op is not None and op.state == "running" else None
+
+
+@access(Access.CONTROL)
+async def handle_preview(request: web.Request) -> web.Response:
+    """GET /api/v2/operations/preview?kind=all_on|all_off — what a museum-wide
+    operation would do if started now, by the rules a start applies."""
+    from juice.server import plan_operation
+
+    kind = request.query.get("kind")
+    if kind not in _KINDS:
+        return errors.error(
+            400, errors.BAD_REQUEST, "'kind' must be 'all_on' or 'all_off'", allowed=sorted(_KINDS)
+        )
+    state = request.app["floor_state"]
+    targets, _instant, skipped = plan_operation(state, kind)
+    return web.json_response(
+        {
+            "kind": kind,
+            "targets": [_target(state, p) for p in targets],
+            "skipped": _skips(state, skipped),
+        }
+    )
 
 
 @access(Access.AUTHED)
@@ -31,18 +102,13 @@ async def handle_current(request: web.Request) -> web.Response:
     idle, which is the only endpoint in the API that does and forces clients to
     special-case it.
     """
-    from juice.server import _operation_to_dict
-
-    state = request.app["floor_state"]
-    operation = state.current_operation
-    running = operation is not None and operation.state == "running"
-    return web.json_response({"operation": _operation_to_dict(operation) if running else None})
+    return web.json_response({"operation": running_operation(request.app["floor_state"])})
 
 
 @access(Access.CONTROL)
 async def handle_start(request: web.Request) -> web.Response:
     """POST /api/v2/operations — {"kind": "all_on"|"all_off", "scope": {...}}."""
-    from juice.server import _operation_to_dict, _start_operation
+    from juice.server import _start_operation
 
     try:
         body = await request.json()
@@ -85,7 +151,7 @@ async def handle_start(request: web.Request) -> web.Response:
             409,
             errors.OPERATION_IN_PROGRESS,
             f"{current.started_by} started {current.kind} — {current.index} of {len(current.targets)}",
-            operation=_operation_to_dict(current),
+            operation=operation_view(state, current),
         )
 
     response = await _start_operation(request, kind, device_id)
@@ -94,7 +160,7 @@ async def handle_start(request: web.Request) -> web.Response:
 
     operation = state.current_operation
     return web.json_response(
-        {"operation": _operation_to_dict(operation) if operation else None},
+        {"operation": operation_view(state, operation) if operation else None},
         status=202,
     )
 
@@ -102,8 +168,6 @@ async def handle_start(request: web.Request) -> web.Response:
 @access(Access.CONTROL)
 async def handle_cancel(request: web.Request) -> web.Response:
     """POST /api/v2/operations/{operation_id}/cancel."""
-    from juice.server import _operation_to_dict
-
     state = request.app["floor_state"]
     operation_id = request.match_info["operation_id"]
     current = state.current_operation
@@ -116,7 +180,7 @@ async def handle_cancel(request: web.Request) -> web.Response:
         )
 
     current.cancel_requested = True
-    return web.json_response({"operation": _operation_to_dict(current)})
+    return web.json_response({"operation": operation_view(state, current)})
 
 
 def _recode(response: web.Response) -> web.Response:

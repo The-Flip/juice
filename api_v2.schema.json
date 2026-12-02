@@ -1,5 +1,442 @@
 {
   "$defs": {
+    "AlreadyThere": {
+      "additionalProperties": false,
+      "description": "200: nothing to follow; the machine was already where it was asked to be.",
+      "properties": {
+        "already": {
+          "type": "boolean"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "already"
+      ],
+      "title": "AlreadyThere",
+      "type": "object"
+    },
+    "BulkOperation": {
+      "additionalProperties": false,
+      "description": "All on or all off: what it will switch, in order, and how it is going.",
+      "properties": {
+        "current": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OperationTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "failed": {
+          "items": {
+            "$ref": "#/$defs/OperationFailure"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "all_off",
+            "all_on"
+          ]
+        },
+        "operation_id": {
+          "type": "string"
+        },
+        "skipped": {
+          "items": {
+            "$ref": "#/$defs/OperationSkip"
+          },
+          "type": "array"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "started_by": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "cancelled",
+            "complete",
+            "running"
+          ]
+        },
+        "switched": {
+          "items": {
+            "$ref": "#/$defs/OperationTarget"
+          },
+          "type": "array"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/OperationTarget"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "operation_id",
+        "kind",
+        "state",
+        "started_at",
+        "started_by",
+        "targets",
+        "current",
+        "switched",
+        "failed",
+        "skipped"
+      ],
+      "title": "BulkOperation",
+      "type": "object"
+    },
+    "CommandAccepted": {
+      "additionalProperties": false,
+      "description": "202: the device call has started. Follow `command_id` on the stream.",
+      "properties": {
+        "command_id": {
+          "type": "string"
+        },
+        "expect": {
+          "$ref": "#/$defs/CommandExpect"
+        },
+        "kind": {
+          "enum": [
+            "reboot",
+            "turn_off",
+            "turn_on"
+          ]
+        },
+        "stream": {
+          "type": "string"
+        },
+        "terminal_phases": {
+          "items": {
+            "enum": [
+              "accepted",
+              "awaiting_relay",
+              "confirmed",
+              "dispatching",
+              "failed",
+              "refused",
+              "retrying",
+              "superseded",
+              "timed_out"
+            ]
+          },
+          "type": "array"
+        },
+        "timeout_ms": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "command_id",
+        "kind",
+        "expect",
+        "timeout_ms",
+        "stream",
+        "terminal_phases"
+      ],
+      "title": "CommandAccepted",
+      "type": "object"
+    },
+    "CommandEvent": {
+      "additionalProperties": false,
+      "description": "A command's lifecycle (\u00a76): one frame per phase it reaches.",
+      "properties": {
+        "actor": {
+          "type": "string"
+        },
+        "asset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "attempt": {
+          "type": "integer"
+        },
+        "command_id": {
+          "type": "string"
+        },
+        "confirmed_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expect": {
+          "$ref": "#/$defs/CommandExpect"
+        },
+        "issued_at": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "reboot",
+            "turn_off",
+            "turn_on"
+          ]
+        },
+        "operation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "phase": {
+          "enum": [
+            "accepted",
+            "awaiting_relay",
+            "confirmed",
+            "dispatching",
+            "failed",
+            "refused",
+            "retrying",
+            "superseded",
+            "timed_out"
+          ]
+        },
+        "plug_id": {
+          "type": "integer"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "source": {
+          "type": "string"
+        },
+        "timeout_ms": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "command"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "command_id",
+        "kind",
+        "phase",
+        "attempt",
+        "plug_id",
+        "asset_id",
+        "actor",
+        "source",
+        "operation_id",
+        "expect",
+        "issued_at",
+        "error",
+        "confirmed_by",
+        "timeout_ms"
+      ],
+      "title": "CommandEvent",
+      "type": "object"
+    },
+    "CommandExpect": {
+      "additionalProperties": false,
+      "properties": {
+        "relay": {
+          "enum": [
+            "off",
+            "on"
+          ]
+        }
+      },
+      "required": [
+        "relay"
+      ],
+      "title": "CommandExpect",
+      "type": "object"
+    },
+    "CommandHolder": {
+      "additionalProperties": false,
+      "description": "The command a `command_in_flight` refusal is waiting on.",
+      "properties": {
+        "actor": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "integer"
+        },
+        "command_id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "reboot",
+            "turn_off",
+            "turn_on"
+          ]
+        },
+        "phase": {
+          "enum": [
+            "accepted",
+            "awaiting_relay",
+            "confirmed",
+            "dispatching",
+            "failed",
+            "refused",
+            "retrying",
+            "superseded",
+            "timed_out"
+          ]
+        }
+      },
+      "required": [
+        "command_id",
+        "kind",
+        "phase",
+        "actor",
+        "attempt"
+      ],
+      "title": "CommandHolder",
+      "type": "object"
+    },
+    "CurrentOperation": {
+      "additionalProperties": false,
+      "description": "The running operation, or null: never a bare null.",
+      "properties": {
+        "operation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BulkOperation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "operation"
+      ],
+      "title": "CurrentOperation",
+      "type": "object"
+    },
+    "ErrorBody": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/ErrorDetail"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "title": "ErrorBody",
+      "type": "object"
+    },
+    "ErrorContext": {
+      "additionalProperties": false,
+      "description": "What makes an error actionable. Each code sends the keys it has.",
+      "properties": {
+        "allowed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "candidates": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "command": {
+          "$ref": "#/$defs/CommandHolder"
+        },
+        "hours": {
+          "type": "integer"
+        },
+        "lock_mode": {
+          "enum": [
+            "off",
+            "on"
+          ]
+        },
+        "max_days": {
+          "type": "integer"
+        },
+        "operation": {
+          "$ref": "#/$defs/BulkOperation"
+        },
+        "requested_days": {
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "title": "ErrorContext",
+      "type": "object"
+    },
+    "ErrorDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "detail": {
+          "$ref": "#/$defs/ErrorContext"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "ErrorDetail",
+      "type": "object"
+    },
+    "EventMachine": {
+      "additionalProperties": false,
+      "description": "The machine on the outlet when the event happened.",
+      "properties": {
+        "asset_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "asset_id"
+      ],
+      "title": "EventMachine",
+      "type": "object"
+    },
     "Machine": {
       "additionalProperties": false,
       "description": "One machine, its status derived once, server-side (\u00a73).",
@@ -216,6 +653,150 @@
       "title": "Me",
       "type": "object"
     },
+    "OperationFailure": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset_id",
+        "name",
+        "error"
+      ],
+      "title": "OperationFailure",
+      "type": "object"
+    },
+    "OperationFrame": {
+      "additionalProperties": false,
+      "description": "A bulk operation, whole: when it starts, after each step, and when it\nends. Signed-in subscribers only, since it names who started it.",
+      "properties": {
+        "operation": {
+          "$ref": "#/$defs/BulkOperation"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "operation"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "operation"
+      ],
+      "title": "OperationFrame",
+      "type": "object"
+    },
+    "OperationPlan": {
+      "additionalProperties": false,
+      "description": "What an operation would do if started now (`GET /operations/preview`).",
+      "properties": {
+        "kind": {
+          "enum": [
+            "all_off",
+            "all_on"
+          ]
+        },
+        "skipped": {
+          "items": {
+            "$ref": "#/$defs/OperationSkip"
+          },
+          "type": "array"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/OperationTarget"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "targets",
+        "skipped"
+      ],
+      "title": "OperationPlan",
+      "type": "object"
+    },
+    "OperationSkip": {
+      "additionalProperties": false,
+      "description": "A machine the operation left alone, and why: already in the state asked\nfor, locked the other way, in play (all off only), or never read, so not\nknown to be on (all off only).",
+      "properties": {
+        "asset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "already_off",
+            "already_on",
+            "locked_off",
+            "locked_on",
+            "no_reading",
+            "playing"
+          ]
+        }
+      },
+      "required": [
+        "asset_id",
+        "name",
+        "reason"
+      ],
+      "title": "OperationSkip",
+      "type": "object"
+    },
+    "OperationTarget": {
+      "additionalProperties": false,
+      "description": "Something an operation switches: a machine, or an outlet with nothing\non it (`asset_id` null, `name` the outlet's label).",
+      "properties": {
+        "asset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset_id",
+        "name"
+      ],
+      "title": "OperationTarget",
+      "type": "object"
+    },
     "PendingCommand": {
       "additionalProperties": false,
       "description": "A command in flight. `status` is observed; this is intent (\u00a71).",
@@ -265,6 +846,328 @@
       ],
       "title": "PendingCommand",
       "type": "object"
+    },
+    "PowerEvent": {
+      "additionalProperties": false,
+      "description": "One row of the audit log: who did what to an outlet, and how it went.",
+      "properties": {
+        "action": {
+          "enum": [
+            "reboot",
+            "report",
+            "turn_off",
+            "turn_on"
+          ]
+        },
+        "actor": {
+          "type": "string"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "event_id": {
+          "type": "integer"
+        },
+        "machine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventMachine"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plug_id": {
+          "type": "integer"
+        },
+        "result": {
+          "enum": [
+            "error",
+            "ok",
+            "refused",
+            "shadow"
+          ]
+        },
+        "source": {
+          "enum": [
+            "all_off",
+            "all_on",
+            "flipfix",
+            "individual",
+            "overload",
+            "reboot"
+          ]
+        },
+        "ts": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_id",
+        "ts",
+        "action",
+        "source",
+        "result",
+        "actor",
+        "error",
+        "operation_id",
+        "machine",
+        "plug_id"
+      ],
+      "title": "PowerEvent",
+      "type": "object"
+    },
+    "PowerEventList": {
+      "additionalProperties": false,
+      "properties": {
+        "events": {
+          "items": {
+            "$ref": "#/$defs/PowerEvent"
+          },
+          "type": "array"
+        },
+        "next_before": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "events",
+        "next_before"
+      ],
+      "title": "PowerEventList",
+      "type": "object"
+    },
+    "ReadingTick": {
+      "additionalProperties": false,
+      "properties": {
+        "machines": {
+          "items": {
+            "$ref": "#/$defs/TickMachine"
+          },
+          "type": "array"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "reading_tick"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "machines"
+      ],
+      "title": "ReadingTick",
+      "type": "object"
+    },
+    "ResyncRequired": {
+      "additionalProperties": false,
+      "description": "Events were dropped for this subscriber: re-read what you show.",
+      "properties": {
+        "seq": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "resync_required"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq"
+      ],
+      "title": "ResyncRequired",
+      "type": "object"
+    },
+    "StreamFrame": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StreamHello"
+        },
+        {
+          "$ref": "#/$defs/ReadingTick"
+        },
+        {
+          "$ref": "#/$defs/CommandEvent"
+        },
+        {
+          "$ref": "#/$defs/OperationFrame"
+        },
+        {
+          "$ref": "#/$defs/ResyncRequired"
+        }
+      ],
+      "discriminator": {
+        "mapping": {
+          "command": "#/$defs/CommandEvent",
+          "hello": "#/$defs/StreamHello",
+          "operation": "#/$defs/OperationFrame",
+          "reading_tick": "#/$defs/ReadingTick",
+          "resync_required": "#/$defs/ResyncRequired"
+        },
+        "propertyName": "type"
+      }
+    },
+    "StreamHello": {
+      "additionalProperties": false,
+      "description": "First on every connection. A new `epoch` means the server restarted.",
+      "properties": {
+        "current_operation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BulkOperation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "epoch": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "hello"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "epoch",
+        "current_operation"
+      ],
+      "title": "StreamHello",
+      "type": "object"
+    },
+    "TickMachine": {
+      "additionalProperties": false,
+      "description": "One machine's live fields in a reading tick. Join on `asset_id`.",
+      "properties": {
+        "activity": {
+          "anyOf": [
+            {
+              "enum": [
+                "abandoned",
+                "attract",
+                "playing"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "activity_unknown_because": {
+          "anyOf": [
+            {
+              "enum": [
+                "no_measurement",
+                "not_drawing",
+                "uncalibrated",
+                "unmetered",
+                "unreachable"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "asset_id": {
+          "type": "string"
+        },
+        "draw_watts": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plug_id": {
+          "type": "integer"
+        },
+        "relay": {
+          "anyOf": [
+            {
+              "enum": [
+                "off",
+                "on"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "abandoned",
+            "attract",
+            "no_draw",
+            "off",
+            "playing",
+            "powered",
+            "unreachable"
+          ]
+        },
+        "status_since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "asset_id",
+        "status",
+        "activity",
+        "activity_unknown_because",
+        "status_since",
+        "relay",
+        "draw_watts"
+      ],
+      "title": "TickMachine",
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -278,6 +1181,30 @@
     },
     "GET /api/v2/me": {
       "$ref": "#/$defs/Me"
+    },
+    "GET /api/v2/operations/current": {
+      "$ref": "#/$defs/CurrentOperation"
+    },
+    "GET /api/v2/operations/preview": {
+      "$ref": "#/$defs/OperationPlan"
+    },
+    "GET /api/v2/power-events": {
+      "$ref": "#/$defs/PowerEventList"
+    },
+    "GET /api/v2/stream": {
+      "$ref": "#/$defs/StreamFrame"
+    },
+    "POST /api/v2/machines/{asset_id}/power": {
+      "$ref": "#/$defs/CommandAccepted"
+    },
+    "POST /api/v2/machines/{asset_id}/reboot": {
+      "$ref": "#/$defs/CommandAccepted"
+    },
+    "POST /api/v2/operations": {
+      "$ref": "#/$defs/CurrentOperation"
+    },
+    "POST /api/v2/operations/{operation_id}/cancel": {
+      "$ref": "#/$defs/CurrentOperation"
     }
   },
   "title": "juice /api/v2"

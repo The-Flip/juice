@@ -35,6 +35,8 @@ Pure and clock-injectable: no aiohttp, no DB, no sleeping.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -127,6 +129,8 @@ class Command:
     error: str | None = None
     confirmed_by: str | None = None  # 'relay_cycle' | 'ack_and_relay' | 'relay'
     terminal_at: datetime | None = field(default=None, repr=False)
+    # Set once the command is terminal, for a bulk run waiting on its relay.
+    settled: asyncio.Event = field(default_factory=asyncio.Event, repr=False, compare=False)
 
     @property
     def terminal(self) -> bool:
@@ -246,6 +250,21 @@ class CommandRegistry:
         self._announce(cmd)
         return cmd, True
 
+    async def settle(self, cmd: Command) -> None:
+        """Wait until the command is terminal: its relay confirmed, or its
+        deadline gone by. What `sweep` would decide at the deadline is decided
+        here if the sweep hasn't got to it, so a caller never waits longer.
+
+        The one wait in this module, and in real time: with an injected clock
+        that doesn't move, it never ends."""
+        while not cmd.terminal:
+            remaining = (cmd.deadline - self._now()).total_seconds()
+            if remaining <= 0:
+                self.advance(cmd, "timed_out", error="relay never confirmed")
+                return
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(cmd.settled.wait(), remaining)
+
     def get(self, command_id: str) -> Command | None:
         return self._commands.get(command_id)
 
@@ -280,6 +299,8 @@ class CommandRegistry:
         cmd.phase = phase
         if cmd.terminal and cmd.terminal_at is None:
             cmd.terminal_at = self._now()
+        if cmd.terminal:
+            cmd.settled.set()
         self._announce(cmd)
 
     def record_retry(self, cmd: Command, *, attempt: int, error: str, delay: float) -> None:

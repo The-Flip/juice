@@ -1,0 +1,47 @@
+// End-to-end tests for the v2 app, against a real juice server: the seeded
+// fixture (tests/e2e/serve.py, dev auth) behind the Vite dev server, exactly
+// as `npm run dev` runs it. No fake data.
+import { defineConfig, devices } from '@playwright/test'
+
+export const JUICE_PORT = 8161
+export const APP_PORT = 5181
+
+const PHONE = { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } }
+
+export default defineConfig({
+  testDir: './e2e',
+  testMatch: '*.spec.ts',
+  testIgnore: 'screenshots.shots.ts',
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 2 : 0,
+  reporter: 'list',
+  use: {
+    baseURL: `http://127.0.0.1:${APP_PORT}`,
+    trace: 'on-first-retry',
+  },
+  projects: [
+    { name: 'phone', testIgnore: 'bulk.spec.ts', use: PHONE },
+    // All on and All off switch the whole floor: after everything else is done with it.
+    { name: 'bulk', testMatch: 'bulk.spec.ts', dependencies: ['phone'], use: PHONE },
+  ],
+  webServer: [
+    {
+      command: `uv run python -m tests.e2e.serve --port ${JUICE_PORT} --interactive --with-problems`,
+      cwd: '..',
+      url: `http://127.0.0.1:${JUICE_PORT}/api/v2/me`,
+      timeout: 120_000, // uv cold start + fixture seed
+      // Never reuse: a server left on this port from another checkout would be
+      // tested in place of this one's, silently. A busy port fails loudly instead.
+      reuseExistingServer: false,
+      stdout: 'pipe',
+    },
+    {
+      // --bypass-lock: Vite 8 otherwise refuses to start beside your own `npm run dev`.
+      command: `npx vite --port ${APP_PORT} --strictPort --host 127.0.0.1 --bypass-lock`,
+      env: { JUICE_TARGET: `http://127.0.0.1:${JUICE_PORT}` },
+      url: `http://127.0.0.1:${APP_PORT}/app/`,
+      reuseExistingServer: false,
+    },
+  ],
+})

@@ -179,6 +179,28 @@ class TestPowerEvents:
         assert [r["plug_id"] for r in rows] == [pid_a, pid_a]
         assert [r["action"] for r in rows] == ["turn_off", "turn_on"]
 
+    def test_recent_filters_by_machine_through_its_assignments(self, store: Store) -> None:
+        """A machine moved onto an outlet doesn't inherit the outlet's history,
+        and keeps its own from the outlet it came from."""
+        old_home = store.ensure_plug("d1", "c01", "P1")
+        new_home = store.ensure_plug("d1", "c02", "P2")
+        blackout = store.ensure_machine("M0013", "Blackout")
+        gorgar = store.ensure_machine("M0014", "Gorgar")
+        t = [datetime(2026, 5, 25, 12, i, 0, tzinfo=UTC) for i in range(6)]
+        store.update_assignment(old_home, blackout, t[0])
+        store.update_assignment(new_home, gorgar, t[0])
+        store.record_power_event(t[1], old_home, "turn_on", "individual", "a", "ok")
+        store.record_power_event(t[1], new_home, "turn_off", "individual", "gorgar's", "ok")
+        # Gorgar leaves; Blackout moves to its outlet.
+        store.update_assignment(new_home, None, t[2])
+        store.update_assignment(old_home, None, t[3])
+        store.update_assignment(new_home, blackout, t[3])
+        store.record_power_event(t[4], new_home, "turn_off", "individual", "b", "ok")
+
+        rows = store.recent_power_events(limit=10, asset_id="M0013")
+        assert [r["actor"] for r in rows] == ["b", "a"]
+        assert {r["machine_asset_id"] for r in rows} == {"M0013"}
+
     def test_records_error_with_message(self, store: Store) -> None:
         pid = store.ensure_plug("d1", "c01", "P1")
         ts = datetime(2026, 5, 25, 12, 0, 0, tzinfo=UTC)

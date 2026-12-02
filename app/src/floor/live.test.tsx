@@ -1,0 +1,271 @@
+import { act, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Machine, StreamFrame } from '@/api/schema'
+import { controlledStream, json, renderAt } from '@/test-render'
+
+const visitor = { audience: 'anonymous', capabilities: [] }
+
+const whirlwind: Machine = {
+  asset_id: 'M0021',
+  name: 'Whirlwind',
+  year: null,
+  status: 'attract',
+  activity: 'attract',
+  activity_unknown_because: null,
+  relay: 'on',
+  draw_watts: 100,
+  status_since: '2026-11-30T12:00:00+00:00',
+  lock_mode: null,
+  pending_command: null,
+}
+
+const hello: StreamFrame = { type: 'hello', seq: 1, epoch: 'e1', current_operation: null }
+
+const offTick: StreamFrame = {
+  type: 'reading_tick',
+  seq: 2,
+  machines: [{ ...whirlwind, status: 'off', activity: null, activity_unknown_because: 'not_drawing', relay: 'off', draw_watts: 0 }],
+}
+
+/** /me as a visitor, the list, and the given streams one connection at a time. */
+function serve(
+  streams: ReturnType<typeof controlledStream>[],
+  machines: () => Promise<Response> = async () => json({ machines: [whirlwind] }),
+) {
+  const machinesReads = vi.fn<() => Promise<Response>>(machines)
+  const connections = { count: 0 }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input) => {
+      const url = String(input)
+      if (url === '/api/v2/me') return json(visitor)
+      if (url === '/api/v2/machines') return machinesReads()
+      if (url === '/api/v2/machines/M0021') return json(whirlwind)
+      if (url === '/api/v2/stream') {
+        connections.count += 1
+        return streams.shift()?.response ?? new Promise<Response>(() => {})
+      }
+      throw new Error(`unexpected fetch: ${url}`)
+    }),
+  )
+  return { machinesReads, connections }
+}
+
+function whirlwindRow() {
+  return within(screen.getByRole('list', { name: 'Machines' }))
+    .getAllByRole('listitem')
+    .find((item) => item.textContent?.includes('Whirlwind'))
+}
+
+/** Says hello, and lets the re-read every new connection makes land. */
+async function connect(stream: ReturnType<typeof controlledStream>) {
+  act(() => stream.send(hello))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+}
+
+function notLive() {
+  return screen.queryByText('Not live — reconnecting…')
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('the live floor', () => {
+  it('changes a row when a tick says the machine changed', async () => {
+    const stream = controlledStream()
+    serve([stream])
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    expect(whirlwindRow()).toHaveTextContent('Attract')
+
+    await connect(stream)
+    act(() => stream.send(offTick))
+    await vi.waitFor(() => expect(whirlwindRow()).toHaveTextContent('Off'))
+  })
+
+  it('re-reads once connected, for what changed before the stream was following', async () => {
+    const stream = controlledStream()
+    const { machinesReads } = serve([stream])
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    expect(machinesReads).toHaveBeenCalledTimes(1)
+    act(() => stream.send(hello))
+    await vi.waitFor(() => expect(machinesReads).toHaveBeenCalledTimes(2))
+  })
+
+  it('doesn’t ask again about a machine juice has said doesn’t exist', async () => {
+    const stream = controlledStream()
+    const reads = vi.fn<() => Promise<Response>>(async () =>
+      json({ error: { code: 'unknown_machine', message: 'no machine with asset id NOPE' } }, 404),
+    )
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const url = String(input)
+        if (url === '/api/v2/me') return json(visitor)
+        if (url === '/api/v2/machines/NOPE') return reads()
+        if (url === '/api/v2/stream') return stream.response
+        throw new Error(`unexpected fetch: ${url}`)
+      }),
+    )
+    renderAt('/m/NOPE')
+    await screen.findByRole('heading', { level: 1, name: 'No machine NOPE' })
+    await connect(stream)
+    expect(reads).toHaveBeenCalledTimes(1)
+  })
+
+  it('says it is not live when the stream drops, then reconnects and re-reads the list', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const first = controlledStream()
+    const second = controlledStream()
+    const { machinesReads } = serve([first, second])
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    act(() => first.send(hello))
+    expect(notLive()).not.toBeInTheDocument()
+
+    act(() => first.cut())
+    await vi.waitFor(() => expect(notLive()).toBeInTheDocument())
+
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    const readsBefore = machinesReads.mock.calls.length
+    act(() => second.send(hello))
+    await vi.waitFor(() => expect(notLive()).not.toBeInTheDocument())
+    // At least 5 s after the re-read the first connection made.
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    await vi.waitFor(() => expect(machinesReads.mock.calls.length).toBeGreaterThan(readsBefore))
+  })
+
+  it('gives up on the connection the moment the device goes offline, and retries when it is back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const first = controlledStream()
+    const second = controlledStream()
+    const { connections } = serve([first, second])
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    act(() => first.send(hello))
+
+    act(() => {
+      window.dispatchEvent(new Event('offline'))
+    })
+    await vi.waitFor(() => expect(notLive()).toBeInTheDocument())
+    expect(connections.count).toBe(1)
+    // Back online: straight away, well inside the first backoff of a second.
+    act(() => {
+      window.dispatchEvent(new Event('online'))
+    })
+    await vi.waitFor(() => expect(connections.count).toBe(2), { timeout: 200 })
+    act(() => second.send(hello))
+    await vi.waitFor(() => expect(notLive()).not.toBeInTheDocument())
+  })
+
+  it('reconnects when the stream goes silent for longer than two missed heartbeats', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const first = controlledStream()
+    const second = controlledStream()
+    serve([first, second])
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    act(() => first.send(hello))
+
+    await act(() => vi.advanceTimersByTimeAsync(36_000))
+    expect(notLive()).toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    act(() => second.send(hello))
+    await vi.waitFor(() => expect(notLive()).not.toBeInTheDocument())
+  })
+
+  it('backs off on a server that says hello and then drops the connection at once', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false })
+    const streams = [controlledStream(), controlledStream(), controlledStream(), controlledStream()]
+    const { connections } = serve([...streams])
+    renderAt('/machines')
+    await vi.waitFor(() => expect(connections.count).toBe(1))
+    const helloThenDrop = async (stream: ReturnType<typeof controlledStream>) => {
+      act(() => {
+        stream.send(hello)
+        stream.cut()
+      })
+      await act(() => vi.advanceTimersByTimeAsync(0))
+    }
+    await helloThenDrop(streams[0]!)
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    expect(connections.count).toBe(2)
+    await helloThenDrop(streams[1]!)
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    expect(connections.count).toBe(2) // waits 2 s this time, not 1
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    expect(connections.count).toBe(3)
+  })
+
+  it('keeps what the stream said when re-reading the list fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const first = controlledStream()
+    const second = controlledStream()
+    let reads = 0
+    serve([first, second], async () => {
+      reads += 1
+      return reads === 1 ? json({ machines: [whirlwind] }) : json({ error: { code: 'internal', message: 'boom' } }, 500)
+    })
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    act(() => {
+      first.send(hello)
+      first.send(offTick)
+    })
+    await vi.waitFor(() => expect(whirlwindRow()).toHaveTextContent('Off'))
+    act(() => first.cut())
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    act(() => second.send(hello))
+    await vi.waitFor(() => expect(reads).toBe(2))
+    await act(() => vi.advanceTimersByTimeAsync(10))
+    expect(whirlwindRow()).toHaveTextContent('Off')
+  })
+
+  it('re-reads the list when the stream first connects only after failing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const second = controlledStream()
+    const failing = { response: Promise.reject(new TypeError('Failed to fetch')) }
+    failing.response.catch(() => {})
+    const { machinesReads } = serve([failing as unknown as ReturnType<typeof controlledStream>, second])
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    const readsBefore = machinesReads.mock.calls.length
+    act(() => second.send(hello))
+    await vi.waitFor(() => expect(machinesReads.mock.calls.length).toBeGreaterThan(readsBefore))
+  })
+
+  it('checks the connection at once when the page comes back into view after a long sleep', async () => {
+    const first = controlledStream()
+    serve([first])
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    act(() => first.send(hello))
+    // A phone asleep: no timers ran, but the clock moved on.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + 40_000)
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await vi.waitFor(() => expect(notLive()).toBeInTheDocument())
+  })
+
+  it('says how old a machine’s page is once the stream drops: as of its last tick', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(2026, 10, 30, 10, 2).getTime() })
+    const first = controlledStream()
+    serve([first])
+    renderAt('/m/M0021')
+    const status = await screen.findByRole('region', { name: 'Status' })
+    await connect(first)
+    vi.setSystemTime(new Date(2026, 10, 30, 14, 30))
+    act(() => first.send(offTick))
+    await vi.waitFor(() => expect(status).toHaveTextContent('Off'))
+    expect(status).not.toHaveTextContent(/As of/)
+
+    act(() => first.cut())
+    await vi.waitFor(() => expect(status).toHaveTextContent('As of 2:30 PM'))
+  })
+})

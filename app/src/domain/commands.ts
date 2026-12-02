@@ -1,0 +1,261 @@
+// Switching a machine (api_v2.md §6, IA §4 "Machine" item 2): which of On,
+// Off and Reboot a person may press, and what to say while a command runs and
+// once it has ended. The lifecycle comes from the stream, never from the POST.
+import type { Machine, PendingCommand } from '@/api/schema'
+import { ApiError } from '@/api/client'
+import type { Session } from './session'
+
+export type Kind = PendingCommand['kind']
+/**
+ * A command's phase as the server names it, or `lost`: this page heard
+ * nothing more of it past the server's own timeout, so it can't say how it
+ * ended. Never the server's `timed_out`, which says the outlet didn't move.
+ */
+export type Phase = PendingCommand['phase'] | 'lost'
+
+/** A command as this client last heard of it, from the stream or a read. */
+export interface TrackedCommand {
+  command_id: string
+  kind: Kind
+  phase: Phase
+  attempt: number
+  /** Who pressed it; null when not known. */
+  actor: string | null
+  error: string | null
+  /** When this client heard it (ms), to tell it from an older or newer read. */
+  heardAt: number
+}
+
+/**
+ * What this client last heard about a machine's command: the command, or
+ * that it was put out of sight (by a new press, or once "Turned off" has been
+ * on screen long enough) at `at`.
+ */
+export type Heard = { seen: 'command'; command: TrackedCommand } | { seen: 'dismissed'; at: number }
+
+export type MachineActions =
+  | { kind: 'hidden' }
+  | { kind: 'not_allowed' }
+  | { kind: 'locked'; mode: 'on' | 'off' }
+  | { kind: 'buttons'; enabled: Record<Kind, boolean> }
+
+/** Whether a command has ended, one way or another. */
+export function hasEnded(phase: Phase): boolean {
+  switch (phase) {
+    case 'accepted':
+    case 'dispatching':
+    case 'retrying':
+    case 'awaiting_relay':
+      return false
+    case 'confirmed':
+    case 'failed':
+    case 'timed_out':
+    case 'refused':
+    case 'superseded':
+    case 'lost':
+      return true
+    default: {
+      const unknown: never = phase
+      throw new Error(`unknown phase: ${String(unknown)}`)
+    }
+  }
+}
+
+/**
+ * What this person can do to the machine. Visitors see nothing (IA §6). A lock
+ * replaces the buttons: unlocking has no endpoint yet (IA §8, gap 1). The
+ * button that would change nothing is greyed out, and all three are while a
+ * command is under way.
+ */
+export function machineActions(machine: Machine, command: TrackedCommand | null, session: Session): MachineActions {
+  if (session.kind !== 'signed_in') return { kind: 'hidden' }
+  if (!session.canControlPower) return { kind: 'not_allowed' }
+  if (machine.lock_mode) return { kind: 'locked', mode: machine.lock_mode }
+  if (command && !hasEnded(command.phase)) {
+    return { kind: 'buttons', enabled: { turn_on: false, turn_off: false, reboot: false } }
+  }
+  return {
+    kind: 'buttons',
+    enabled: { turn_on: machine.relay !== 'on', turn_off: machine.relay !== 'off', reboot: machine.relay !== 'off' },
+  }
+}
+
+/** Turning off or rebooting a machine someone is playing asks first. */
+export function asksFirst(machine: Machine, kind: Kind): kind is Exclude<Kind, 'turn_on'> {
+  return machine.status === 'playing' && kind !== 'turn_on'
+}
+
+export type Tone = 'progress' | 'done' | 'problem'
+export interface Line {
+  text: string
+  tone: Tone
+}
+
+const WORDS: Record<
+  Kind,
+  { doing: string; done: string; theirs: string; theirsDone: string; verb: string; verbThis: string; noun: string }
+> = {
+  turn_off: {
+    doing: 'Turning off',
+    done: 'Turned off',
+    theirs: 'is turning this off',
+    theirsDone: 'turned this off',
+    verb: 'turn off',
+    verbThis: 'turn this off',
+    noun: 'turn-off',
+  },
+  turn_on: {
+    doing: 'Turning on',
+    done: 'Turned on',
+    theirs: 'is turning this on',
+    theirsDone: 'turned this on',
+    verb: 'turn on',
+    verbThis: 'turn this on',
+    noun: 'turn-on',
+  },
+  reboot: { doing: 'Rebooting', done: 'Rebooted', theirs: 'is rebooting this', theirsDone: 'rebooted this', verb: 'reboot', verbThis: 'reboot this', noun: 'reboot' },
+}
+
+
+/** Who someone is, at the start of a line: the name part of their email, capitalised. */
+export function who(actor: string): string {
+  const name = actor.split('@')[0] || actor
+  return name.charAt(0).toUpperCase() + name.slice(1)
+}
+
+/** What to say about a command, to the person whose commands carry the actor `me`. */
+export function commandLine(command: TrackedCommand, me: string | null): Line {
+  const words = WORDS[command.kind]
+  const mine = command.actor === null ? false : command.actor === me
+  // Someone else's, named; an unknown actor reads as yours once it has ended
+  // (it came from your own 202), and as "Someone" while under way.
+  const them = !mine && command.actor ? who(command.actor) : null
+  const doing = mine ? `${words.doing}…` : `${them ?? 'Someone'} ${words.theirs}…`
+  const reason = command.error ? `: ${command.error}` : '.'
+  switch (command.phase) {
+    case 'accepted':
+    case 'dispatching':
+      return { tone: 'progress', text: doing }
+    case 'retrying':
+      return { tone: 'progress', text: `${doing} retrying, attempt ${command.attempt}` }
+    case 'awaiting_relay':
+      return { tone: 'progress', text: `${doing} waiting for the outlet to confirm` }
+    case 'confirmed':
+      return { tone: 'done', text: them ? `${them} ${words.theirsDone}` : words.done }
+    case 'failed':
+    case 'refused':
+      return {
+        tone: 'problem',
+        text: them ? `${them} couldn’t ${words.verbThis}${reason}` : `Couldn’t ${words.verb}${reason}`,
+      }
+    case 'timed_out':
+      return {
+        tone: 'problem',
+        text: them
+          ? `The outlet never confirmed ${them}’s ${words.noun}. Check the status.`
+          : 'The outlet never confirmed. Check the status before trying again.',
+      }
+    case 'superseded':
+      return {
+        tone: 'problem',
+        text: them ? `${them}’s ${words.noun} was overtaken by a later command.` : 'Overtaken by a later command.',
+      }
+    case 'lost':
+      return { tone: 'problem', text: 'Lost track of this command. Check the status.' }
+    default: {
+      const unknown: never = command.phase
+      throw new Error(`unknown phase: ${String(unknown)}`)
+    }
+  }
+}
+
+/**
+ * The command to show: what the stream said, unless a read since says
+ * otherwise. A read that finds nothing in flight drops a command the stream
+ * left under way (its end was missed while disconnected), but keeps how one
+ * ended. A read that finds a different command in flight shows that one.
+ * Nothing shows after a dismissal, until a read after it.
+ */
+export function currentCommand(machine: Machine, readAt: number, heardOf: Heard | null): TrackedCommand | null {
+  if (heardOf?.seen === 'dismissed' && heardOf.at >= readAt) return null
+  const heard = heardOf?.seen === 'command' ? heardOf.command : null
+  if (heard && heard.heardAt > readAt) return heard
+  const pending = machine.pending_command
+  // `lost` is only this page not knowing; a read since knows better.
+  if (!pending) return heard && hasEnded(heard.phase) && heard.phase !== 'lost' ? heard : null
+  if (heard && heard.command_id === pending.command_id) return heard
+  return {
+    command_id: pending.command_id,
+    kind: pending.kind,
+    phase: pending.phase,
+    attempt: pending.attempt,
+    actor: pending.actor ?? null,
+    error: null,
+    heardAt: readAt,
+  }
+}
+
+/** Something to say from pressing a button: a refusal, or "Already off." */
+export interface Notice extends Line {
+  at: number
+}
+
+/**
+ * The line under the buttons: the newer of a notice and word of the command,
+ * or "Sending…" while a press waits for its answer with no word yet.
+ */
+export function shownLine(notice: Notice | null, command: TrackedCommand | null, me: string | null, sending = false): Line | null {
+  if (notice && (!command || notice.at >= command.heardAt)) return { text: notice.text, tone: notice.tone }
+  if (command) return commandLine(command, me)
+  return sending ? { text: 'Sending…', tone: 'progress' } : null
+}
+
+/** What to say when a press was answered with nothing to follow. */
+export function alreadyText(kind: Kind): string {
+  switch (kind) {
+    case 'turn_off':
+      return 'Already off.'
+    case 'turn_on':
+      return 'Already on.'
+    case 'reboot':
+      return 'Nothing to do.'
+    default: {
+      const unknown: never = kind
+      throw new Error(`unknown kind: ${String(unknown)}`)
+    }
+  }
+}
+
+/** What to say when a press was refused, or never answered. */
+export function refusalText(error: unknown, kind: Kind): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return 'Your session ended. Sign in again to switch machines.'
+    if (error.status === 403) return 'Your account can’t switch machines.'
+    if (error.code === 'command_in_flight') {
+      const holder = error.detail?.command
+      return holder ? `${who(holder.actor)} ${WORDS[holder.kind].theirs}.` : 'Someone else is switching this machine.'
+    }
+    return `Couldn’t ${WORDS[kind].verb}: ${error.message}`
+  }
+  // postJson gives up on an answer that takes longer than the server's own budget.
+  if (error instanceof DOMException && error.name === 'TimeoutError') {
+    return 'No answer from juice, so it may not have been sent. Check the status.'
+  }
+  // fetch rejects with a TypeError, and only that, when no answer came.
+  if (error instanceof TypeError) return 'Couldn’t reach juice, so it may not have been sent. Check the status.'
+  return 'Something went wrong. Check the status before trying again.'
+}
+
+/** What a lock means for the buttons it replaces. */
+export function lockText(mode: 'on' | 'off'): string {
+  return mode === 'on'
+    ? 'Locked on: it can’t be turned off or rebooted here.'
+    : 'Locked off: it can’t be turned on or rebooted here.'
+}
+
+/** The question asked before turning off or rebooting a machine being played, and its button. */
+export function askFirstText(kind: Exclude<Kind, 'turn_on'>): { question: string; confirm: string } {
+  return kind === 'reboot'
+    ? { question: 'Reboot it anyway?', confirm: 'Reboot' }
+    : { question: 'Turn it off anyway?', confirm: 'Turn off' }
+}

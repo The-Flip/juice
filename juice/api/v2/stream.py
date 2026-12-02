@@ -18,20 +18,24 @@ What v2 relies on, all landed earlier:
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from aiohttp import web
 
 from juice.api.access import Access, access
 from juice.api.v2.views import blank_when_unreachable, redact
 
+if TYPE_CHECKING:
+    from juice.floor_state import FloorState
+
 # Event types a v2 client understands. Everything else on the bus is v1's
 # vocabulary for the same underlying facts and would be noise here:
 # `power_change`/`reboot` are superseded by `command`, and
 # `operation_step_retry` by the retry phases a command already reports.
-V2_EVENT_TYPES = frozenset(
-    {"hello", "reading_tick", "command", "operation", "resync_required", "bye"}
-)
+#
+# Exactly the frames `wire.StreamFrame` types: a frame with no wire type is
+# one the web app has no generated type for. Add the type before the frame.
+V2_EVENT_TYPES = frozenset({"hello", "reading_tick", "command", "operation", "resync_required"})
 
 # Renames applied on the way out. The v1 name stays on the bus untouched.
 _RENAMES = {"readings": "reading_tick"}
@@ -39,10 +43,10 @@ _RENAMES = {"readings": "reading_tick"}
 # Delivered to anonymous subscribers. A reading tick carries only plug ids and
 # status — no strip names, no actors — and a resync notice is equally true for a
 # public viewer. Command and operation traffic names people, so it stays out.
-PUBLIC_V2_EVENTS = frozenset({"hello", "reading_tick", "resync_required", "bye"})
+PUBLIC_V2_EVENTS = frozenset({"hello", "reading_tick", "resync_required"})
 
 
-def project(event: dict, *, public: bool) -> dict | None:
+def project(event: dict, *, public: bool, state: FloorState | None = None) -> dict | None:
     """Reshape a bus event for a v2 subscriber, or drop it.
 
     Returning None drops the event *before* it consumes a sequence number, which
@@ -55,6 +59,13 @@ def project(event: dict, *, public: bool) -> dict | None:
         return None
 
     out: dict[str, Any] = {**event, "type": kind}
+
+    if kind == "hello":
+        # The running operation by machine, as the `operation` frame sends it,
+        # not v1's by outlet. Who started it names a person: signed in only.
+        from juice.api.v2.operations import running_operation
+
+        out["current_operation"] = None if public or state is None else running_operation(state)
 
     if kind == "reading_tick":
         # v1's keys for the same facts; a v2 client reads status/activity.
@@ -132,7 +143,7 @@ async def handle_stream(request: web.Request) -> web.StreamResponse:
             state,
             write,
             public=public,
-            project=lambda event: project(event, public=public),
+            project=lambda event: project(event, public=public, state=state),
             ping=ping,
         )
     except TimeoutError, ConnectionResetError:
