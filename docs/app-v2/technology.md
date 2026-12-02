@@ -197,9 +197,9 @@ The code lives in the **`app/`** directory at the repo root.
 
 ## 4. Consequences and costs
 
-- **A Node build step in production.** The `Dockerfile` is Python-only today.
-  It becomes a two-stage build: Node builds `app/dist`, the Python image
-  copies it in. Node stays out of the running image.
+- **A Node build step in production.** The `Dockerfile` is a two-stage build:
+  Node builds `app/dist`, the Python image copies it in, and juice serves it at
+  `/app/` (`juice/app_files.py`). Node stays out of the running image.
 - **Typed payloads in every handler.** Converting `/api/v2`'s handlers from
   bare dicts is real work, and the first piece of it, before the app needs the
   types. After that, a payload change means regenerating and committing the

@@ -61,6 +61,10 @@ PUBLIC_READABLE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^/api/machines/[^/]+/readings$"),
     re.compile(r"^/api/machines/[^/]+/peak$"),
     re.compile(r"^/api/me$"),
+    # The v2 app's own files: what it may show comes from /api/v2, which
+    # declares its own access per route.
+    re.compile(r"^/app$"),
+    re.compile(r"^/app/"),
 )
 
 

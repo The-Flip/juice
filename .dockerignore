@@ -8,3 +8,9 @@ tests/
 .envrc
 .env
 *.duckdb
+app/node_modules/
+app/dist/
+app/screenshots/
+app/test-results/
+app/playwright-report/
+prototype/

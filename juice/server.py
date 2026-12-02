@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 
 from aiohttp import web
 
+from juice.app_files import APP_DIST, add_app_routes
 from juice.chart import MAX_HOURS, ChartBusyError, ChartWorker, bucket_seconds, iso_z
 from juice.commands import Command
 from juice.control import Controllable, call_with_retry
@@ -3143,6 +3144,7 @@ def create_app(
     tap_devices: Callable[[list[dict]], None] | None = None,
     tap_live: Callable[[list[list]], Awaitable[None]] | None = None,
     tap_control: TapControl | None = None,
+    app_dist: Path | None = APP_DIST,
 ) -> web.Application:
     app = web.Application()
     app["floor_state"] = floor_state
@@ -3238,6 +3240,9 @@ def create_app(
     app.on_cleanup.append(_close_chart_worker)
 
     app.router.add_get("/", handle_dashboard)
+    # The v2 web app, when it has been built (`juice/app_files.py`).
+    if app_dist is not None:
+        add_app_routes(app, app_dist)
     app.router.add_get("/favicon.svg", handle_favicon)
     app.router.add_get("/favicon.ico", handle_favicon)
     app.router.add_get("/machine/{plug_id}", handle_machine_detail)

@@ -1,8 +1,9 @@
 # CLAUDE.md — the v2 web app
 
 The new juice web app: a mobile-first client for `/api/v2`, replacing the v1
-pages in `juice/server.py` and `juice/web/`. It is **not scaffolded yet**;
-commands below are the intended ones.
+pages in `juice/server.py` and `juice/web/`. juice serves its build at
+`/app/` (`juice/app_files.py`): `npm run build` locally, or the Docker image's
+Node stage in production.
 
 Read before building a screen:
 
