@@ -11,6 +11,9 @@ import {
   twoOutletsText,
   machineCount,
   machinesByName,
+  machinesSorted,
+  machineSortFrom,
+  sortLabel,
   sortName,
   statusSinceText,
   wiringText,
@@ -183,5 +186,67 @@ describe('machinePath', () => {
   it('addresses a machine by its asset tag', () => {
     expect(machinePath('M0021')).toBe('/m/M0021')
     expect(machinePath('M 1/2')).toBe('/m/M%201%2F2')
+  })
+})
+
+describe('machinesSorted', () => {
+  const at = (name: string, status: Machine['status'], year: number | null = null): Machine => ({ ...machine(name), status, year })
+  const names = (list: readonly Machine[]) => list.map((m) => m.name)
+  const asIs = (m: Machine) => m.status
+
+  it('A–Z is by name, as the list always was', () => {
+    expect(names(machinesSorted([at('Comet', 'off'), at('The Addams Family', 'off')], 'name', asIs))).toEqual([
+      'The Addams Family',
+      'Comet',
+    ])
+  })
+
+  it('by status puts trouble first and Off last, A–Z within each', () => {
+    const floor = [
+      at('Whirlwind', 'off'),
+      at('Gorgar', 'powered'),
+      at('Comet', 'attract'),
+      at('Funhouse', 'playing'),
+      at('Blackout', 'no_draw'),
+      at('Monopoly', 'abandoned'),
+      at('Cyclone', 'unreachable'),
+      at('Asteroids', 'unreachable'),
+      at('Black Knight', 'off'),
+    ]
+    expect(names(machinesSorted(floor, 'status', asIs))).toEqual([
+      'Asteroids',
+      'Cyclone',
+      'Monopoly',
+      'Blackout',
+      'Funhouse',
+      'Comet',
+      'Gorgar',
+      'Black Knight',
+      'Whirlwind',
+    ])
+  })
+
+  it('by status reads each machine’s status as it is now, not as the list was read', () => {
+    const live: Record<string, Machine['status']> = { Comet: 'unreachable' }
+    const floor = [at('Asteroids', 'abandoned'), at('Comet', 'off')]
+    expect(names(machinesSorted(floor, 'status', (m) => live[m.name] ?? m.status))).toEqual(['Comet', 'Asteroids'])
+  })
+
+  it('by year is oldest first, A–Z within a year, and a machine with no year last', () => {
+    const floor = [at('Pokemon', 'off'), at('Blackout', 'off', 1980), at('Asteroids', 'off', 1979), at('Black Knight', 'off', 1980)]
+    expect(names(machinesSorted(floor, 'year', asIs))).toEqual(['Asteroids', 'Black Knight', 'Blackout', 'Pokemon'])
+  })
+})
+
+describe('machineSortFrom', () => {
+  it('reads the sort from the address, A–Z for anything else', () => {
+    expect(machineSortFrom('status')).toBe('status')
+    expect(machineSortFrom('year')).toBe('year')
+    expect(machineSortFrom(null)).toBe('name')
+    expect(machineSortFrom('colour')).toBe('name')
+  })
+
+  it('has a label for each', () => {
+    expect([sortLabel('name'), sortLabel('status'), sortLabel('year')]).toEqual(['A–Z', 'Status', 'Year'])
   })
 })

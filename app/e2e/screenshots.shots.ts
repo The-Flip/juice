@@ -39,7 +39,7 @@ for (const screen of SCREENS) {
     await page.getByRole('banner').getByRole('button', { name: /^Settings/ }).waitFor()
     await shot('signed-in')
     await page.getByRole('banner').getByRole('button', { name: /^Settings/ }).click()
-    await page.getByRole('menu').waitFor()
+    await page.getByRole('menu', { name: /^Settings/ }).waitFor()
     await shot('signed-in-menu')
     await page.keyboard.press('Escape')
 

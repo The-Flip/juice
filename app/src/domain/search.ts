@@ -1,7 +1,7 @@
 // Finding a machine on Machines (IA §1, §4): by name or asset tag, as the
 // front desk types it, quickly and roughly.
 import type { Machine } from '@/api/schema'
-import { machineCount } from './machines'
+import { machineCount, type MachineSort } from './machines'
 
 /** Lower case, no accents, no punctuation: "Ms. Pac-Man" → "ms pacman". */
 function plain(text: string): string {
@@ -47,9 +47,12 @@ export function searchSummary(query: string, shown: number, total: number): stri
   return `${shown} of ${total} ${total === 1 ? 'machine' : 'machines'}`
 }
 
-/** The Machines list showing `query`: where a machine's page goes back up to. */
-export function machinesListPath(query: string): string {
-  return isSearching(query) ? `/machines?${new URLSearchParams({ q: query })}` : '/machines'
+/** The Machines list showing `query`, sorted by `sort`: where a machine's page goes back up to. */
+export function machinesListPath(query: string, sort: MachineSort = 'name'): string {
+  const params = new URLSearchParams()
+  if (isSearching(query)) params.set('q', query)
+  if (sort !== 'name') params.set('sort', sort)
+  return params.size ? `/machines?${params}` : '/machines'
 }
 
 /**

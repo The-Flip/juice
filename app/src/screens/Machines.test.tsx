@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Machine } from '@/api/schema'
+import { useFloor } from '@/floor/store'
 import { json, renderAt, stubServer } from '@/test-render'
 
 const visitor = { audience: 'anonymous', capabilities: [] }
@@ -32,6 +33,13 @@ function serve(machines: () => Promise<Response>) {
   })
   stubServer(fetchStub)
   return fetchStub
+}
+
+/** The machines in the list, in order, by which of `names` each row's link is named for. */
+function rowNames(list: HTMLElement, names: readonly string[]): (string | undefined)[] {
+  return within(list)
+    .getAllByRole('link')
+    .map((link) => names.find((name) => link.textContent?.startsWith(name)))
 }
 
 afterEach(() => {
@@ -67,6 +75,69 @@ describe('Machines', () => {
     expect(within(rows[2]!).getByText('Monopoly')).toBeInTheDocument()
     expect(rows[2]).toHaveTextContent('Playing')
     expect(screen.getByText('3 machines')).toBeInTheDocument()
+  })
+
+  it('sorts by status from the menu, and re-sorts as statuses change on the stream', async () => {
+    serve(async () =>
+      json({
+        machines: [
+          machine({ asset_id: 'M0004', name: 'Monopoly', status: 'off', activity: null }),
+          machine({ asset_id: 'M0003', name: 'Comet', status: 'attract' }),
+          machine({ asset_id: 'M0008', name: 'The Addams Family', status: 'unreachable', activity: null }),
+          machine({ asset_id: 'M0001', name: 'Blackout', status: 'off', activity: null }),
+        ],
+      }),
+    )
+    renderAt('/machines')
+    const list = await screen.findByRole('list', { name: 'Machines' })
+    const names = () => rowNames(list, ['The Addams Family', 'Comet', 'Monopoly', 'Blackout'])
+    expect(names()).toEqual(['The Addams Family', 'Blackout', 'Comet', 'Monopoly'])
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sort: A–Z' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Status' }))
+    expect(screen.getByRole('button', { name: 'Sort: Status' })).toBeInTheDocument()
+    expect(names()).toEqual(['The Addams Family', 'Comet', 'Blackout', 'Monopoly'])
+
+    // Monopoly is being played now.
+    act(() =>
+      useFloor.getState().takeTick({
+        type: 'reading_tick',
+        seq: 1,
+        machines: [
+          {
+            asset_id: 'M0004',
+            status: 'playing',
+            activity: 'playing',
+            activity_unknown_because: null,
+            relay: 'on',
+            draw_watts: 180,
+            status_since: null,
+          },
+        ],
+      }),
+    )
+    expect(names()).toEqual(['The Addams Family', 'Monopoly', 'Comet', 'Blackout'])
+  })
+
+  it('sorts by year, oldest first, from the address', async () => {
+    serve(async () =>
+      json({
+        machines: [
+          machine({ asset_id: 'M0028', name: 'Pokemon (Premium)' }),
+          machine({ asset_id: 'M0001', name: 'Blackout', year: 1980 }),
+          machine({ asset_id: 'M0027', name: 'Asteroids (Arcade)', year: 1979 }),
+        ],
+      }),
+    )
+    renderAt('/machines?sort=year')
+    const list = await screen.findByRole('list', { name: 'Machines' })
+    expect(rowNames(list, ['Asteroids (Arcade)', 'Blackout', 'Pokemon (Premium)'])).toEqual([
+      'Asteroids (Arcade)',
+      'Blackout',
+      'Pokemon (Premium)',
+    ])
+    expect(screen.getByRole('button', { name: 'Sort: Year' })).toBeInTheDocument()
+    expect(within(list).getAllByRole('link')[0]).toHaveAttribute('href', '/m/M0027')
   })
 
   it('links each machine to its page by asset tag', async () => {

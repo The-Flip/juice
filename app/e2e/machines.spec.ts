@@ -129,3 +129,65 @@ test.describe('on a tablet', () => {
     await expect(machineList(page).getByRole('listitem')).toHaveCount(1)
   })
 })
+
+// Status order for sorting (Unreachable first, Off last), by chip label.
+const STATUS_RANK = ['Unreachable', 'Abandoned', 'No draw', 'Playing', 'Attract', 'Powered', 'Off']
+
+async function chooseSort(page: Page, sort: string) {
+  await page.getByRole('button', { name: /^Sort:/ }).click()
+  await page.getByRole('menuitemradio', { name: sort }).click()
+  await expect(page.getByRole('button', { name: `Sort: ${sort}` })).toBeVisible()
+}
+
+test('sorts by status or by year, and keeps the sort through a machine and back', async ({ page }) => {
+  await page.goto('/app/machines')
+  await expect(page.getByRole('button', { name: 'Sort: A–Z' })).toBeVisible()
+  await expectNoAxeViolations(page)
+
+  await chooseSort(page, 'Status')
+  await expect(page).toHaveURL(/\/app\/machines\?sort=status$/)
+  const rows = machineList(page).getByRole('listitem')
+  await expect(rows.nth(0)).toContainText('Unreachable')
+  const chips = await rows.evaluateAll((items) => items.map((item) => item.textContent ?? ''))
+  const ranks = chips.map((text) => STATUS_RANK.findIndex((label) => text.endsWith(label)))
+  expect(ranks).not.toContain(-1)
+  expect(ranks).toEqual([...ranks].sort((a, b) => a - b))
+
+  // Oldest first; a machine with no year last.
+  await chooseSort(page, 'Year')
+  await expect(page).toHaveURL(/\/app\/machines\?sort=year$/)
+  await expect(rows.nth(0)).toContainText('Asteroids (Arcade)')
+  await expect(rows.nth(1)).toHaveText(/^Black Knight/)
+  await expect(rows.nth(2)).toHaveText(/^Blackout/)
+  await expect(rows.last()).toContainText('Pokemon (Premium)')
+
+  // With a search, the sort orders what matches.
+  await page.getByRole('searchbox', { name: 'Search machines' }).fill('arcade')
+  await expect(page).toHaveURL(/q=arcade/)
+  await expect(page).toHaveURL(/sort=year/)
+  await expect(rows).toHaveText([
+    /^Asteroids \(Arcade\)/,
+    /^Centipede \(Arcade\)/,
+    /^Defender \(Arcade\)/,
+    /^Galaga \(Arcade\)/,
+    /^Tempest \(Arcade\)/,
+    /^Ms\. Pac-Man \(Arcade\)/,
+  ])
+
+  // A machine and back, by the page's own link and by the browser.
+  await rows.nth(0).getByRole('link').click()
+  await page.getByRole('main').getByRole('link', { name: 'Machines' }).click()
+  await expect(page.getByRole('button', { name: 'Sort: Year' })).toBeVisible()
+  await expect(rows.nth(0)).toHaveText(/^Asteroids \(Arcade\)/)
+  await rows.nth(1).getByRole('link').click()
+  await page.goBack()
+  await expect(page.getByRole('button', { name: 'Sort: Year' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Sort: Year' })).toBeVisible()
+
+  // A–Z leaves the address as it was.
+  await page.getByRole('searchbox', { name: 'Search machines' }).fill('')
+  await chooseSort(page, 'A–Z')
+  await expect(page).toHaveURL(/\/app\/machines$/)
+  await expect(rows.nth(0)).toContainText('The Addams Family')
+})

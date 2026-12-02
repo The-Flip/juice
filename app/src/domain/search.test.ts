@@ -106,6 +106,12 @@ describe('machinesListPath', () => {
     expect(machinesListPath('fam add')).toBe('/machines?q=fam+add')
     expect(machinesListPath(' ')).toBe('/machines')
   })
+
+  it('carries a sort other than A–Z', () => {
+    expect(machinesListPath('arcade', 'year')).toBe('/machines?q=arcade&sort=year')
+    expect(machinesListPath('', 'status')).toBe('/machines?sort=status')
+    expect(machinesListPath('', 'name')).toBe('/machines')
+  })
 })
 
 describe('backToMachines', () => {

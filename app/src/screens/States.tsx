@@ -5,7 +5,7 @@ import { Header } from '@/components/Header'
 import { LoadError } from '@/components/LoadError'
 import { ActionsPanel } from '@/components/MachineActions'
 import { MachineRow } from '@/components/MachineRow'
-import { SearchField, SearchResults } from '@/components/MachineSearch'
+import { SearchField, SearchResults, SortMenu } from '@/components/MachineSearch'
 import { MachineStatus } from '@/components/MachineStatus'
 import { OpenAndClosePanel, PlanDetails } from '@/components/OpenAndClose'
 import { RecentList, Recently } from '@/components/RecentEvents'
@@ -87,14 +87,30 @@ export function States() {
                 example({ asset_id: 'M0006', name: 'Revenge From Mars' }),
               ]}
               total={5}
+              sort="name"
+              onSort={ignore}
               onClear={ignore}
             />
+          </div>
+        </Example>
+        <Example label="sorted by status, the menu open">
+          {/* Room below for the menu, which opens over the list. */}
+          <div className="flex min-h-56 items-start justify-between gap-3 px-4 py-3">
+            <span className="text-muted-foreground">31 machines</span>
+            <SortMenu sort="status" onSort={ignore} open />
           </div>
         </Example>
         <Example label="nothing matches a long search">
           <div className="py-3">
             <SearchField query="medieval madness royal edition" onChange={ignore} onClear={ignore} onSubmit={ignore} />
-            <SearchResults query="medieval madness royal edition" matching={[]} total={31} onClear={ignore} />
+            <SearchResults
+              query="medieval madness royal edition"
+              matching={[]}
+              total={31}
+              sort="name"
+              onSort={ignore}
+              onClear={ignore}
+            />
           </div>
         </Example>
         <Example label="empty field">

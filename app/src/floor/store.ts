@@ -2,6 +2,8 @@
 // whether the stream is live, and each machine's live fields. Components read
 // it through the hooks below, each selecting only what it shows.
 import { create } from 'zustand'
+import { useShallow } from 'zustand/react/shallow'
+import type { Status } from '@/domain/status'
 import type { BulkOperation, CommandAccepted, CommandEvent, ReadingTick, TickMachine } from '@/api/schema'
 import { hasEnded, type Heard, type TrackedCommand } from '@/domain/commands'
 import { hearMine, keptOperation, laterWord, type HeardOperation } from '@/domain/operations'
@@ -186,6 +188,22 @@ export function useHeardCommand(assetId: string): Heard | null {
 export function useHeardOperation(): HeardOperation | null {
   return useFloor((state) => state.operation)
 }
+
+/**
+ * Every machine's status as the stream last said, by asset tag: for sorting
+ * a list by status. Changes only when a status does, not on every tick; and
+ * not at all unless `wanted`, so a list in another order isn't redrawn whole
+ * for a change one row shows by itself.
+ */
+export function useLiveStatuses(wanted: boolean): Readonly<Record<string, Status>> {
+  return useFloor(
+    useShallow((state) =>
+      wanted ? Object.fromEntries(Object.entries(state.live).map(([id, live]) => [id, live.status])) : NO_STATUSES,
+    ),
+  )
+}
+
+const NO_STATUSES: Readonly<Record<string, Status>> = {}
 
 /** The run this device started, until dismissed here. */
 export function useMyOperation(): HeardOperation | null {

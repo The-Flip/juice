@@ -159,6 +159,14 @@ two arrangements:
 - **By location:** grouped by strip, in the order the strips sit on the floor,
   for "the one by the window" or "the third one on that row".
 
+Beside the count, a **Sort** menu orders the list (and a search's matches):
+**A–Z** (the default); **Status**, trouble first: Unreachable, Abandoned, No
+draw, Playing, Attract, Powered, Off, A–Z within each, re-sorting live as
+statuses change; or **Year**, oldest first, a machine with no year last. The
+sort is in the address (`?sort=status`, `?sort=year`; A–Z leaves it out), so
+Back from a machine returns to it. By location, when built, is a grouping, not
+a fourth sort.
+
 A filter row narrows by status (playing, off, locked, problems). Every row
 leads to the machine.
 

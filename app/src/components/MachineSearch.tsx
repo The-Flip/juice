@@ -1,8 +1,16 @@
-import { Search, X } from 'lucide-react'
+import { ChevronDown, Search, X } from 'lucide-react'
 import type { FormEvent, Ref } from 'react'
 import type { Machine } from '@/api/schema'
 import { MachineRow } from '@/components/MachineRow'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { MACHINE_SORTS, machineSortFrom, sortLabel, type MachineSort } from '@/domain/machines'
 import { machinesListPath, nothingMatches, searchSummary } from '@/domain/search'
 import { cn } from '@/lib/utils'
 
@@ -60,16 +68,22 @@ export function SearchField({
 /**
  * What a search found: a line saying how many, then the machines; or that
  * nothing matched, with Clear. `total` is how many machines there are.
+ * `matching` comes in the order `sort` asks for; the menu beside the count
+ * changes it.
  */
 export function SearchResults({
   query,
   matching,
   total,
+  sort,
+  onSort,
   onClear,
 }: {
   query: string
   matching: readonly Machine[]
   total: number
+  sort: MachineSort
+  onSort: (sort: MachineSort) => void
   onClear: () => void
 }) {
   const none = nothingMatches(query, matching)
@@ -80,19 +94,44 @@ export function SearchResults({
         <output className={cn('block min-w-0 flex-1 break-words', none ? 'font-medium' : 'text-muted-foreground')}>
           {searchSummary(query, matching.length, total)}
         </output>
-        {none && (
+        {none ? (
           <Button variant="outline" className="min-h-11" onClick={onClear}>
             Clear
           </Button>
+        ) : (
+          <SortMenu sort={sort} onSort={onSort} />
         )}
       </div>
       {!none && (
         <ul aria-label="Machines" className="divide-y border-y sm:rounded-md sm:border-x">
           {matching.map((machine) => (
-            <MachineRow key={machine.asset_id} machine={machine} backTo={machinesListPath(query)} />
+            <MachineRow key={machine.asset_id} machine={machine} backTo={machinesListPath(query, sort)} />
           ))}
         </ul>
       )}
     </>
+  )
+}
+
+/** How the list is sorted, and a menu to change it. `open` is for /_states, to draw it open. */
+export function SortMenu({ sort, onSort, open }: { sort: MachineSort; onSort: (sort: MachineSort) => void; open?: boolean }) {
+  return (
+    <DropdownMenu open={open} modal={open === undefined}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" className="min-h-11 shrink-0">
+          Sort: {sortLabel(sort)}
+          <ChevronDown aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-40">
+        <DropdownMenuRadioGroup value={sort} onValueChange={(value) => onSort(machineSortFrom(value))}>
+          {MACHINE_SORTS.map((option) => (
+            <DropdownMenuRadioItem key={option} value={option}>
+              {sortLabel(option)}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

@@ -108,6 +108,44 @@ MACHINE_NAMES = [
     "Junk Yard",
     "No Good Gofers",
 ]
+# The year each was made. juice doesn't store it: production has it from the
+# FlipFix roster, which the fixture has no connection to, so `serve.py` lays
+# these onto the floor instead. One is left unknown, as FlipFix can.
+MACHINE_YEARS: dict[str, int | None] = {
+    "Blackout": 1980,
+    "Cyclone": 1988,
+    "Comet": 1985,
+    "Monopoly": 2001,
+    "Star Trek": 1991,
+    "Revenge From Mars": 1999,
+    "The Getaway: High Speed II": 1992,
+    "The Addams Family": 1992,
+    "Medieval Madness": 1997,
+    "Twilight Zone": 1993,
+    "Attack From Mars": 1995,
+    "Cactus Canyon": 1998,
+    "Theatre of Magic": 1995,
+    "Tales of the Arabian Nights": 1996,
+    "Indiana Jones": 1993,
+    "Godzilla": 2021,
+    "Stranger Things": 2019,
+    "Jurassic Park": 1993,
+    "Black Knight": 1980,
+    "Funhouse": 1990,
+    "Whirlwind": 1990,
+    "Tempest (Arcade)": 1981,
+    "Centipede (Arcade)": 1981,
+    "Ms. Pac-Man (Arcade)": 1982,
+    "Galaga (Arcade)": 1981,
+    "Defender (Arcade)": 1981,
+    "Asteroids (Arcade)": 1979,
+    "Pokemon (Premium)": None,
+    "Scared Stiff": 1996,
+    "Junk Yard": 1996,
+    "No Good Gofers": 1997,
+}
+assert set(MACHINE_YEARS) == set(MACHINE_NAMES)
+
 # 3 of them sit on the single no-emeter plugs (on/off only, like prod EP10s).
 NO_EMETER_NAMES = set(MACHINE_NAMES[-3:])
 

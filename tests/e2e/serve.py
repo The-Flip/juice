@@ -29,7 +29,7 @@ from juice.readings import PlugReading
 from juice.server import BUFFER_SIZE, seed_buffers, start_server, track_status
 from juice.state import OFF_WATTS, Calibration
 from juice.store import Store
-from tests.e2e.seed import seed_fixture_db
+from tests.e2e.seed import MACHINE_YEARS, seed_fixture_db
 
 log = logging.getLogger(__name__)
 
@@ -253,6 +253,13 @@ def _install_fake_devices(state: FloorState) -> None:
         )
 
 
+def _lay_on_years(state: FloorState) -> None:
+    """Each machine's year, as production has it from the FlipFix roster.
+    The fixture has no FlipFix, and the store doesn't keep years."""
+    for plug_id, (name, asset_id, _year) in list(state.assignments.items()):
+        state.assignments[plug_id] = (name, asset_id, MACHINE_YEARS.get(name))
+
+
 async def _readings_ticker(state: FloorState) -> None:
     """Stand in for the live projection's ~1 Hz SSE publish so live tiles/sparklines update
     and the power-control pending state reconciles. Reuses the real snapshot+publish
@@ -294,6 +301,7 @@ async def _run(
     with Store(db_path) as store:
         state = FloorState()
         hydrate_assignments(state, store)  # plugs/assignments/strips/circuits/locks from DB
+        _lay_on_years(state)  # what FlipFix's roster would say
         _load_calibrations(state, store)  # per-plug calibrations for the live state band
         seed_buffers(state, store)  # sparkline ring buffers from recent readings
         _snapshot_plug_readings(state, store)  # current power/on-off for the tiles
