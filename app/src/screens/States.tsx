@@ -1,17 +1,19 @@
 import type { ReactNode } from 'react'
 import { ApiError } from '@/api/client'
-import type { Machine, PowerEvent } from '@/api/schema'
+import type { BulkOperation, Machine, OperationPlan, PowerEvent } from '@/api/schema'
 import { Header } from '@/components/Header'
 import { LoadError } from '@/components/LoadError'
 import { ActionsPanel } from '@/components/MachineActions'
 import { MachineRow } from '@/components/MachineRow'
 import { SearchField, SearchResults } from '@/components/MachineSearch'
 import { MachineStatus } from '@/components/MachineStatus'
+import { OpenAndClosePanel, PlanDetails } from '@/components/OpenAndClose'
 import { RecentList, Recently } from '@/components/RecentEvents'
 import { NotLiveBanner } from '@/components/NotLiveBanner'
 import { StatusChip } from '@/components/StatusChip'
 import { SessionEndedBanner } from '@/components/SessionEndedBanner'
 import { recentEntries, recentLoadProblem } from '@/domain/events'
+import { planText, startRefusalText, type HeardOperation, type OpenAndClose, type StopButton } from '@/domain/operations'
 import { commandLine, hasEnded, refusalText, type Kind, type Phase, type TrackedCommand } from '@/domain/commands'
 import { STATUSES, type Status } from '@/domain/status'
 import { useNow } from '@/lib/useNow'
@@ -203,6 +205,28 @@ export function States() {
           <ActionsPanel machine={example({})} actions={{ kind: 'not_allowed' }} line={null} sending={false} onPress={ignore} />
         </ActionsExample>
       </Section>
+      <Section title="Open and close">
+        {openAndCloseExamples(now).map(([label, panel, line]) => (
+          <Example key={label} label={label}>
+            <OpenAndClosePanel
+              panel={panel}
+              me="dana@example.org"
+              line={line}
+              busy={line?.tone === 'progress'}
+              onStart={ignore}
+              onStop={ignore}
+              onDismiss={ignore}
+            />
+          </Example>
+        ))}
+        {PLAN_EXAMPLES.map(([label, plan]) => (
+          <Example key={label} label={label}>
+            <div className="space-y-2 p-4 text-muted-foreground">
+              <PlanDetails text={planText(plan)} />
+            </div>
+          </Example>
+        ))}
+      </Section>
       <Section title="Recently">
         <Example label="every kind of entry, across two lists of at most five">
           <Recently>
@@ -329,6 +353,88 @@ function statusExamples(now: number): Record<Status, Machine> {
     playing: example({ status: 'playing', activity: 'playing', draw_watts: 140, status_since: since }),
     abandoned: example({ status: 'abandoned', activity: 'abandoned', draw_watts: 138, status_since: since }),
   }
+}
+
+const PLAN_EXAMPLES: [string, OperationPlan][] = [
+  [
+    'confirming all off: outlets, machines, games in play',
+    {
+      kind: 'all_off',
+      targets: [{ asset_id: null, name: 'Spare 3' }, ...['Gorgar', 'Comet', 'Firepower'].map((name) => ({ asset_id: 'M0000', name }))],
+      skipped: [
+        { asset_id: 'M0001', name: 'Monopoly', reason: 'playing' },
+        { asset_id: 'M0002', name: 'Star Trek: The Next Generation', reason: 'playing' },
+        { asset_id: 'M0003', name: 'Blackout', reason: 'locked_on' },
+        { asset_id: 'M0004', name: 'Junk Yard', reason: 'already_off' },
+      ],
+    },
+  ],
+  ['confirming all on: nothing to do', { kind: 'all_on', targets: [], skipped: [{ asset_id: 'M0004', name: 'Comet', reason: 'already_on' }] }],
+]
+
+function operationExample(now: number, over: Partial<BulkOperation>): BulkOperation {
+  const machines = ['Gorgar', 'Comet', 'Firepower', 'Whirlwind'].map((name, i) => ({ asset_id: `M000${i}`, name }))
+  return {
+    operation_id: 'op1',
+    kind: 'all_off',
+    state: 'running',
+    started_at: new Date(now - 2 * 60_000).toISOString(),
+    started_by: 'lee@example.org',
+    targets: [{ asset_id: null, name: 'Spare 3' }, ...machines],
+    current: null,
+    switched: [],
+    failed: [],
+    skipped: [
+      { asset_id: 'M0005', name: 'Monopoly', reason: 'playing' },
+      { asset_id: 'M0006', name: 'Junk Yard', reason: 'already_off' },
+      { asset_id: 'M0007', name: 'Blackout', reason: 'already_off' },
+    ],
+    ...over,
+  }
+}
+
+function openAndCloseExamples(now: number): [string, OpenAndClose, { text: string; tone: 'progress' | 'problem' } | null][] {
+  const op = (over: Partial<BulkOperation>) => operationExample(now, over)
+  const first = op({}).targets.slice(0, 3)
+  const all = op({}).targets
+  const refusal = startRefusalText(new ApiError(409, 'operation_in_progress', 'busy', { operation: op({ kind: 'all_on' }) }))
+  const buttons = { kind: 'buttons' } as const
+  const shown = (now: Extract<OpenAndClose, { kind: 'shown' }>['now'], summary: HeardOperation | null = null): OpenAndClose => ({
+    kind: 'shown',
+    summary,
+    now,
+  })
+  const running = (stop: StopButton, over: Partial<BulkOperation> = {}) =>
+    ({ kind: 'running', operation: op({ switched: first, ...over }), stop }) as const
+  const ended = (over: Partial<BulkOperation>): HeardOperation => ({ heard: 'live', operation: op(over) })
+  return [
+    ['nothing running', shown(buttons), null],
+    ['starting', shown(buttons), { text: 'Starting…', tone: 'progress' }],
+    ['refused: someone else’s run', shown(buttons), { text: refusal, tone: 'problem' }],
+    ['running', shown(running('offered', { current: all[3] ?? null })), null],
+    ['stopping: juice stops between machines', shown(running('asked')), null],
+    ['running, seen without power control', shown(running('not_allowed')), null],
+    ['finished', shown(buttons, ended({ state: 'complete', switched: all })), null],
+    [
+      'finished, with failures',
+      shown(
+        buttons,
+        ended({
+          state: 'complete',
+          switched: all.slice(0, 3),
+          failed: all.slice(3).map((t) => ({ ...t, error: 'relay never confirmed' })),
+        }),
+      ),
+      null,
+    ],
+    ['stopped', shown(buttons, ended({ state: 'cancelled', switched: first })), null],
+    ['lost track', shown(buttons, { heard: 'lost', operation: op({ switched: first }) }), null],
+    [
+      'finished here, someone else’s run going',
+      shown(running('offered', { operation_id: 'op2', kind: 'all_on', started_by: 'lee@example.org' }), ended({ state: 'complete', switched: all })),
+      null,
+    ],
+  ]
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {

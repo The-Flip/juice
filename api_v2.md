@@ -355,8 +355,16 @@ below, the stream's `hello` and `operation` frames), is one shape, by machine:
 `targets` is everything it will switch, in order: outlets with nothing on them
 (`asset_id` null) all at once first, then machines one at a time, oldest
 first. Progress is `switched` plus `failed` against `targets`. `switched` means
-the device took the command; whether the relay moved is that machine's
-command to confirm (below). `state` is `running`, `complete` or `cancelled`.
+a reading showed the relay where it was asked, not just that the strip took
+the command: each step's command (below) confirms it, and one that doesn't by
+its deadline lands in `failed` with `"relay never confirmed"` (or `"switched by
+another command meanwhile"`, when someone switched it from its page or an
+overload shutdown did, mid-run). Those waits run
+beside the later steps, and the operation ends only once every one has
+settled, so a finished operation's `switched` and `failed` are the whole
+story; a stopped one stays `running` until then too, so nothing else can start
+while its relays are still moving. `state` is `running`, `complete` or
+`cancelled`.
 
 **Skipped, not failed.** A machine is left alone, and listed in `skipped` with
 its `reason`, when it is `already_on` (on an all-on) or `already_off` (on an all-off), `locked_on` (on an

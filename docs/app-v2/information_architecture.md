@@ -124,12 +124,17 @@ and the screen the public lands on. Top to bottom, on a phone:
      accident. The confirmation is the safeguard; its button is an ordinary
      one, not a press-and-hold.
    - **A running operation replaces the buttons** with its progress: "Turning
-     on · 12 of 31 · started by Dana 40 s ago", with Cancel. Machines light up
+     on · 12 of 31 · started by Dana 40 s ago", with **Stop** (not "Cancel":
+     it stops the run between machines, and turns nothing back). Machines light up
      on the floor grid in sequence, which shows the gradual turn-on (and looks
      good doing it). Tapping it opens the Operation screen.
    - **When it finishes,** a summary stays on the hub until dismissed, with
      one easy tap: what came on, what failed, what was skipped and why. "3
      machines didn't come up" must not disappear when the progress bar does.
+     "Came on" counts only machines a reading showed switched, not those whose
+     strip merely took the command. The summary shows only on the device that
+     started the run (other devices see the progress, then the buttons again),
+     and stays there through other runs and a reload until dismissed.
 
 4. **The floor now.** Headline counts (on, playing, problems) and a grid of
    every machine as a tile, coloured by status, grouped by strip so it matches
@@ -156,6 +161,10 @@ two arrangements:
 
 A filter row narrows by status (playing, off, locked, problems). Every row
 leads to the machine.
+
+At the bottom, for staff who can switch machines, **Open and close**: Turn all
+on and Turn all off, their progress and their summary, as described for the
+hub (§3 item 3). It is built here first; the hub gets the same section.
 
 ### Machine (`/m/:asset_id`) — one machine, now
 
@@ -316,11 +325,8 @@ or a server change to make before building the screen that depends on it.
 5. **Acknowledging an auto-off.** Keeping "Turned off by juice" on the hub
    until someone acknowledges it needs somewhere to store the
    acknowledgement, shared between operators.
-6. **Why a bulk operation skipped a machine.** The API cannot say a machine was
-   skipped because it was in play (finding 11 on `proto/ui-v2`), which the
-   all-off summary needs.
-7. **Environment.** `/api/v2` has no air endpoint.
-8. **Floor order of strips.** "By location" needs the strips in the order they
+6. **Environment.** `/api/v2` has no air endpoint.
+7. **Floor order of strips.** "By location" needs the strips in the order they
    sit on the floor. Nothing records that today.
 
 ---

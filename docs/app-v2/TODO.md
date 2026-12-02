@@ -6,4 +6,6 @@
 4. Add machine actions on detail page.
 5. Add search to machine spoke.
 6. Add "all on" and "all off" buttons to the bottom of the machines page.
-7. Add the "the floor now" section to the home.
+7. Add a sort pulldown to the right of the machine count. Default is A-Z, other
+options are State (that is power state, sorted as Unreachable, Abandoned,
+No Draw, Playing, On, Off), and Year (year machine was built).

@@ -68,7 +68,12 @@ export function startFloorStream(resync: () => Promise<unknown>, commandEnded: (
   function take(frame: StreamFrame) {
     const step = follow(link, frame)
     link = step.link
-    if (frame.type === 'hello') floor.setConnection('live')
+    if (frame.type === 'hello') {
+      floor.setConnection('live')
+      if (frame.current_operation) floor.takeOperation(frame.current_operation)
+      else floor.noOperationRunning()
+    }
+    if (frame.type === 'operation') floor.takeOperation(frame.operation)
     if (frame.type === 'reading_tick') floor.takeTick(frame)
     if (frame.type === 'command') {
       floor.takeCommand(frame)

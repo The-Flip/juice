@@ -8,6 +8,7 @@ already in progress" tells an operator nothing they can act on.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 
 import pytest
@@ -17,6 +18,7 @@ from juice.floor_state import FloorState, Operation
 from juice.readings import PlugReading
 from juice.server import create_app
 from juice.store import Store
+from tests.relays import relays_follow
 
 DEV = "DEVICE_A"
 
@@ -403,58 +405,162 @@ class TestOperationByMachine:
         assert refused["error"]["detail"]["operation"] == current
 
 
+class _Plug:
+    """Takes every command, or refuses every one with `fail`."""
+
+    alias = "x"
+
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+
+    async def turn_on(self) -> None:
+        if self.fail:
+            raise RuntimeError("strip did not answer")
+
+    turn_off = turn_on
+
+
+def _all_on(fail: set[int] = frozenset()) -> tuple[FloorState, Operation]:  # type: ignore[assignment]
+    from juice.server import plan_operation
+
+    state = _floor()
+    state.plug_objects = {pid: _Plug(fail=pid in fail) for pid in state.plugs}
+    targets, _instant_count, skipped = plan_operation(state, "all_on")
+    op = Operation(
+        id="op-1",
+        kind="all_on",
+        started_at=datetime.now(UTC),
+        started_by="dana@theflip.museum",
+        targets=targets,
+        skipped=skipped,
+    )
+    state.current_operation = op
+    return state, op
+
+
+def _instant(state: FloorState) -> int:
+    from juice.server import plan_operation
+
+    return plan_operation(state, "all_on")[1]
+
+
 class TestOperationFrames:
     """Everyone signed in sees a run start, move and end, whoever started it."""
 
     @pytest.mark.asyncio
     async def test_a_run_publishes_itself_at_every_step(self, store: Store) -> None:
-        import asyncio
+        from juice.server import run_operation
 
-        from juice.server import plan_operation, run_operation
-
-        class Plug:
-            alias = "x"
-
-            def __init__(self, fail: bool = False) -> None:
-                self.fail = fail
-
-            async def turn_on(self) -> None:
-                if self.fail:
-                    raise RuntimeError("strip did not answer")
-
-            turn_off = turn_on
-
-        state = _floor()
-        state.plug_objects = {pid: Plug(fail=pid == 2) for pid in state.plugs}
-        targets, instant_count, skipped = plan_operation(state, "all_on")
-        op = Operation(
-            id="op-1",
-            kind="all_on",
-            started_at=datetime.now(UTC),
-            started_by="dana@theflip.museum",
-            targets=targets,
-            skipped=skipped,
-        )
-        state.current_operation = op
+        state, op = _all_on(fail={2})
         queue: asyncio.Queue = asyncio.Queue()
         state.event_subscribers.add(queue)
 
-        await run_operation(state, store, op, on=True, sleep=0, instant_count=instant_count)
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=True, sleep=0, instant_count=_instant(state))
 
         frames = []
         while not queue.empty():
             event = queue.get_nowait()
             if event["type"] == "operation":
                 frames.append(event["operation"])
-        assert [f["state"] for f in frames] == ["running"] * 4 + ["complete"]
-        assert [len(f["switched"]) + len(f["failed"]) for f in frames] == [0, 1, 2, 3, 3]
+        assert [f["state"] for f in frames][-1] == "complete"
+        assert all(f["state"] == "running" for f in frames[:-1])
+        progress = [len(f["switched"]) + len(f["failed"]) for f in frames]
+        assert progress == sorted(progress) and progress[0] == 0 and progress[-1] == 3
         last = frames[-1]
-        assert _names(last["switched"]) == ["Spare outlet", "Gorgar"]
+        assert sorted(_names(last["switched"])) == ["Gorgar", "Spare outlet"]
         assert last["failed"] == [
             {"asset_id": "M0002", "name": "Comet", "error": "strip did not answer"}
         ]
         assert ("M0003", "locked_off") in [(s["asset_id"], s["reason"]) for s in last["skipped"]]
         assert last["current"] is None
+
+    @pytest.mark.asyncio
+    async def test_switched_means_the_relay_was_seen_to_move(
+        self, store: Store, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The strip taking the command isn't enough: a machine whose relay
+        never reads as asked is failed, and the run waits to say so."""
+        import juice.commands
+        from juice.server import run_operation
+
+        monkeypatch.setattr(juice.commands, "POWER_TIMEOUT_MS", 300)
+        state, op = _all_on()
+        gorgar = next(p for p, (name, _a, _y) in state.assignments.items() if name == "Gorgar")
+
+        async with relays_follow(state, stuck=frozenset({gorgar})):
+            await run_operation(state, store, op, on=True, sleep=0, instant_count=_instant(state))
+
+        assert op.state == "complete"
+        assert gorgar not in op.completed
+        assert (gorgar, "relay never confirmed") in op.failed
+        assert len(op.completed) == 2  # the spare outlet and Comet
+
+    @pytest.mark.asyncio
+    async def test_a_stopped_run_holds_its_slot_until_every_relay_has_settled(
+        self, store: Store, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Stop ends the switching, not the run: until the last relay has
+        agreed or timed out, nothing else may start, and no frame says it ended."""
+        import juice.commands
+        from juice.server import run_operation
+
+        monkeypatch.setattr(juice.commands, "POWER_TIMEOUT_MS", 300)
+        state, op = _all_on()
+        machines = [p for p in op.targets if state.assignments.get(p)]
+        stuck, *rest = machines
+        assert rest, "the fixture floor needs a machine after the stuck one"
+
+        class Stopping(_Plug):
+            async def turn_on(self) -> None:
+                op.cancel_requested = True
+
+        state.plug_objects[stuck] = Stopping()
+        queue: asyncio.Queue = asyncio.Queue()
+        state.event_subscribers.add(queue)
+
+        async with relays_follow(state, stuck=frozenset({stuck})):
+            run = asyncio.create_task(
+                run_operation(state, store, op, on=True, sleep=0, instant_count=_instant(state))
+            )
+            await asyncio.sleep(0.1)
+            assert not run.done()
+            assert op.state == "running"
+            assert state.current_operation is op
+            await run
+
+        assert op.state == "cancelled"
+        assert state.current_operation is None
+        assert (stuck, "relay never confirmed") in op.failed
+        assert not set(rest) & set(op.completed)  # never switched
+        ended = []
+        while not queue.empty():
+            event = queue.get_nowait()
+            if event["type"] == "operation" and event["operation"]["state"] != "running":
+                ended.append(event["operation"])
+        assert len(ended) == 1
+        assert [f["error"] for f in ended[0]["failed"]] == ["relay never confirmed"]
+
+    @pytest.mark.asyncio
+    async def test_a_run_ending_leaves_another_runs_slot_alone(self, store: Store) -> None:
+        from juice.server import run_operation
+
+        state, op = _all_on()
+        other = Operation(
+            id="op-2",
+            kind="all_off",
+            started_at=datetime.now(UTC),
+            started_by="lee@theflip.museum",
+            targets=[],
+        )
+        async with relays_follow(state):
+            run = asyncio.create_task(
+                run_operation(state, store, op, on=True, sleep=0, instant_count=_instant(state))
+            )
+            await asyncio.sleep(0)
+            state.current_operation = other
+            await run
+        assert state.current_operation is other
 
     def test_the_stream_passes_them_to_the_signed_in_only(self) -> None:
         from juice.api.v2.stream import project

@@ -4,6 +4,7 @@ import type { Machine } from '@/api/schema'
 import { useMachines } from '@/api/machines'
 import { LoadError } from '@/components/LoadError'
 import { SearchField, SearchResults } from '@/components/MachineSearch'
+import { OpenAndClose } from '@/components/OpenAndClose'
 import { machinePath } from '@/domain/machines'
 import { machinesListPath, machinesMatching, theOnlyMatch } from '@/domain/search'
 
@@ -88,6 +89,7 @@ export function Machines() {
       <h1 className="mb-3 px-4 text-2xl font-semibold">Machines</h1>
       <SearchField query={query} fieldRef={field} onChange={search} onClear={clear} onSubmit={enter} />
       <Listing machines={machines} matching={matching} query={query} onClear={clear} />
+      <OpenAndClose />
     </main>
   )
 }

@@ -64,6 +64,7 @@ from juice.server import (
 )
 from juice.state import Calibration
 from juice.store import Store
+from tests.relays import relays_follow
 
 
 @pytest.fixture
@@ -2923,7 +2924,8 @@ class TestRunOperation:
             targets=[a, b],
         )
         state.current_operation = op
-        await run_operation(state, store, op, on=True, sleep=0.0)
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=True, sleep=0.0)
 
         # Both plugs were turned on
         fake_a.turn_on.assert_awaited_once()
@@ -2976,7 +2978,8 @@ class TestRunOperation:
             targets=[outlet],
         )
         state.current_operation = op
-        await run_operation(state, store, op, on=True, sleep=0.0)
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=True, sleep=0.0)
 
         events = []
         while not q.empty():
@@ -3010,7 +3013,8 @@ class TestRunOperation:
         state.plug_objects[a] = fake_a
         state.plug_objects[b] = fake_b
 
-        await run_operation(state, store, op, on=True, sleep=0.0)
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=True, sleep=0.0)
 
         fake_a.turn_on.assert_awaited_once()
         fake_b.turn_on.assert_not_awaited()
@@ -3040,7 +3044,8 @@ class TestRunOperation:
         state.plug_objects[a] = fake_a
         state.plug_objects[b] = fake_b
 
-        await run_operation(state, store, op, on=False, sleep=0.0)
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=False, sleep=0.0)
 
         assert op.state == "complete"
         assert op.completed == [b]
@@ -3068,7 +3073,8 @@ class TestRunOperation:
             targets=[a],
         )
         state.current_operation = op
-        await run_operation(state, store, op, on=True, sleep=0.0)
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=True, sleep=0.0)
 
         assert op.state == "complete"
         assert op.completed == []
@@ -3100,7 +3106,8 @@ class TestRunOperation:
             targets=[a],
         )
         state.current_operation = op
-        await run_operation(state, store, op, on=True, sleep=0.0)
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=True, sleep=0.0)
 
         # Final outcome is success.
         assert op.state == "complete"
@@ -3156,7 +3163,8 @@ class TestRunOperation:
             targets=[a, b],
         )
         state.current_operation = op
-        await run_operation(state, store, op, on=True, sleep=0.0)
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=True, sleep=0.0)
 
         # `a` gives up after exactly BULK_OP_MAX_ATTEMPTS, b succeeds, op finishes.
         assert state.plug_objects[a].calls == BULK_OP_MAX_ATTEMPTS
@@ -3208,7 +3216,8 @@ class TestRunOperation:
 
         fake_a.turn_on.side_effect = _record_and_maybe_cancel
 
-        await run_operation(state, store, op, on=True, sleep=0.0)
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=True, sleep=0.0)
 
         assert op.state == "cancelled"
         assert op.completed == []
@@ -3254,7 +3263,8 @@ class TestRunOperation:
             targets=[o1, o2],
         )
         state.current_operation = op
-        await run_operation(state, store, op, on=True, sleep=2.0, instant_count=2)
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=True, sleep=2.0, instant_count=2)
 
         assert sleeps == []  # no stagger between load-free outlets
         fake1.turn_on.assert_awaited_once()
@@ -3299,7 +3309,8 @@ class TestRunOperation:
             targets=[outlet, m1, m2],
         )
         state.current_operation = op
-        await run_operation(state, store, op, on=True, sleep=2.0, instant_count=1)
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=True, sleep=2.0, instant_count=1)
 
         # total=3: stagger fires once (between the two machines), never for the outlet.
         assert sleeps == [2.0]
@@ -3332,7 +3343,8 @@ class TestRunOperation:
             targets=[outlet],
         )
         state.current_operation = op
-        await run_operation(state, store, op, on=False, sleep=1.0, instant_count=1)
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=False, sleep=1.0, instant_count=1)
 
         assert sleeps == []
         assert op.completed == [outlet]
@@ -3353,7 +3365,8 @@ class TestRunOperation:
             targets=[outlet],
         )
         state.current_operation = op
-        await run_operation(state, store, op, on=True, sleep=0.0, instant_count=1)
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=True, sleep=0.0, instant_count=1)
 
         assert op.state == "complete"
         assert [pid for pid, _ in op.failed] == [outlet]
@@ -3384,7 +3397,8 @@ class TestRunOperation:
             targets=[outlet],
         )
         state.current_operation = op
-        await run_operation(state, store, op, on=True, sleep=0.0, instant_count=1)
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=True, sleep=0.0, instant_count=1)
 
         # No exception propagated; op is closed and the slot is freed.
         assert op.state == "complete"
@@ -3408,7 +3422,8 @@ class TestRunOperation:
         )
         op.cancel_requested = True
         state.current_operation = op
-        await run_operation(state, store, op, on=True, sleep=0.0, instant_count=1)
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=True, sleep=0.0, instant_count=1)
 
         assert op.state == "cancelled"
         fake.turn_on.assert_not_awaited()  # nothing ran
@@ -3442,7 +3457,8 @@ class TestRunOperation:
             targets=[a, b],
         )
         state.current_operation = op
-        await run_operation(state, store, op, on=True, sleep=0.0, instant_count=0)
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=True, sleep=0.0, instant_count=0)
 
         # The first step's failure didn't strand the second — both were attempted.
         fake_a.turn_on.assert_awaited_once()
@@ -3475,20 +3491,21 @@ class TestBulkEndpoints:
         a = _seed_machine(store, state, ("hs", "c01", "A"), "M1", "A", 1980, watts=200)
         state.plug_objects[a] = _FakePlug(alias="A")
 
-        req = _make_request(None, state, store, body={}, user={"email": "w"})
-        resp = await handle_all_off(req)
-        assert resp.status == 200
-        body = await _json(resp)
-        assert "operation_id" in body
-        assert body["targets"] == 1
+        async with relays_follow(state):
+            req = _make_request(None, state, store, body={}, user={"email": "w"})
+            resp = await handle_all_off(req)
+            assert resp.status == 200
+            body = await _json(resp)
+            assert "operation_id" in body
+            assert body["targets"] == 1
 
-        # The task is running in the background; let it complete.
-        await asyncio.sleep(0)
-        for _ in range(20):
-            if state.current_operation is None:
-                break
-            await asyncio.sleep(0.01)
-        assert state.current_operation is None
+            # The task is running in the background; let it complete.
+            await asyncio.sleep(0)
+            for _ in range(20):
+                if state.current_operation is None:
+                    break
+                await asyncio.sleep(0.01)
+            assert state.current_operation is None
 
     @pytest.mark.asyncio
     async def test_global_all_on_includes_silent_outlet_first(

@@ -2,8 +2,9 @@
 // whether the stream is live, and each machine's live fields. Components read
 // it through the hooks below, each selecting only what it shows.
 import { create } from 'zustand'
-import type { CommandAccepted, CommandEvent, ReadingTick, TickMachine } from '@/api/schema'
+import type { BulkOperation, CommandAccepted, CommandEvent, ReadingTick, TickMachine } from '@/api/schema'
 import { hasEnded, type Heard, type TrackedCommand } from '@/domain/commands'
+import { hearMine, keptOperation, laterWord, type HeardOperation } from '@/domain/operations'
 import { applyTick, type LiveMachines } from '@/domain/stream'
 
 // How long "Turned off" stays: the status says it from then on.
@@ -47,8 +48,25 @@ interface FloorStore {
   takeAccepted: (assetId: string, accepted: CommandAccepted, actor: string | null) => void
   /** Puts a machine's command out of sight: a new press is about to say something. */
   dismissCommand: (assetId: string) => void
+  /** The bulk run, as last heard, whoever started it. */
+  operation: HeardOperation | null
+  /**
+   * The run this device started, until it is dismissed here: how it ended is
+   * shown only on this device. Kept in localStorage, so a reload keeps it.
+   */
+  mine: HeardOperation | null
+  /** Word of a run: a stream frame, or an answer to a start, stop or refusal. */
+  takeOperation: (operation: BulkOperation) => void
+  /** The answer to a start from this device: the run is this device's to follow. */
+  startedHere: (operation: BulkOperation) => void
+  /** A new connection said nothing is running: a run still under way here ended unheard. */
+  noOperationRunning: () => void
+  /** Puts away how this device's run ended. */
+  dismissOperation: () => void
   reset: () => void
 }
+
+const MINE_KEY = 'juice.operation.mine'
 
 export const useFloor = create<FloorStore>()((set, get) => {
   function hear(assetId: string, command: TrackedCommand, timeoutMs: number) {
@@ -77,6 +95,8 @@ export const useFloor = create<FloorStore>()((set, get) => {
     live: {},
     lastTickAt: null,
     commands: {},
+    operation: null,
+    mine: loadMine(),
     setConnection: (connection) => set({ connection }),
     takeTick: (tick) => set((state) => ({ live: applyTick(state.live, tick), lastTickAt: Date.now() })),
     clearLive: () => set({ live: {} }),
@@ -96,9 +116,28 @@ export const useFloor = create<FloorStore>()((set, get) => {
       clearTimeout(timers.get(assetId))
       set((state) => ({ commands: { ...state.commands, [assetId]: { seen: 'dismissed', at: Date.now() } } }))
     },
+    takeOperation: (word) => {
+      const operation = laterWord(get().operation, word)
+      if (operation) set({ operation: { heard: 'live', operation } })
+      const mine = hearMine(get().mine, word)
+      if (mine !== get().mine) set({ mine })
+    },
+    startedHere: (word) => {
+      get().takeOperation(word)
+      // The stream may have told of it first: start from whichever is further on.
+      const held = get().operation
+      set({ mine: held?.operation.operation_id === word.operation_id ? held : { heard: 'live', operation: word } })
+    },
+    noOperationRunning: () => {
+      const lost = (held: HeardOperation | null) =>
+        held?.heard === 'live' && held.operation.state === 'running' ? { heard: 'lost' as const, operation: held.operation } : held
+      set({ operation: lost(get().operation), mine: lost(get().mine) })
+    },
+    dismissOperation: () => set({ mine: null }),
+    // As a fresh page would start: what this device started is still its own.
     reset: () => {
       clearTimers()
-      set({ connection: 'connecting', live: {}, lastTickAt: null, commands: {} })
+      set({ connection: 'connecting', live: {}, lastTickAt: null, commands: {}, operation: null, mine: loadMine() })
     },
   }
 })
@@ -120,7 +159,35 @@ export function useLastTickWhileDown(): number | null {
   return useFloor((state) => (state.connection === 'down' ? state.lastTickAt : null))
 }
 
+/** The run this device started, as it was last kept; null if none, or unreadable. */
+function loadMine(): HeardOperation | null {
+  try {
+    const kept = localStorage.getItem(MINE_KEY)
+    return kept ? keptOperation(JSON.parse(kept)) : null
+  } catch (error) {
+    // Unreadable is as good as nothing kept: the run is on the stream anyway.
+    console.warn('could not read the kept operation', error)
+    return null
+  }
+}
+
+useFloor.subscribe((state, previous) => {
+  if (state.mine === previous.mine) return
+  if (state.mine) localStorage.setItem(MINE_KEY, JSON.stringify(state.mine))
+  else localStorage.removeItem(MINE_KEY)
+})
+
 /** What this client last heard of a machine's command, or null if nothing. */
 export function useHeardCommand(assetId: string): Heard | null {
   return useFloor((state) => state.commands[assetId] ?? null)
+}
+
+/** The bulk run as last heard, whoever started it. */
+export function useHeardOperation(): HeardOperation | null {
+  return useFloor((state) => state.operation)
+}
+
+/** The run this device started, until dismissed here. */
+export function useMyOperation(): HeardOperation | null {
+  return useFloor((state) => state.mine)
 }

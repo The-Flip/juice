@@ -1321,13 +1321,15 @@ async def _execute_step(
     on: bool,
     action: str,
     total: int,
-) -> None:
+) -> Command | None:
     """Switch one plug: turn on/off with retry, record the audit row, publish the
     step + power_change events, and (on success of an all-on) force a re-poll.
 
     Self-contained per plug so it can run either in the staggered loop or
-    concurrently in the instant batch. Mutates op.completed/op.failed but not the
-    banner's op.index/op.current_machine (the caller owns that bookkeeping).
+    concurrently in the instant batch. A failure goes in op.failed here; a plug
+    that took the command is returned, still waiting for its relay to agree
+    (`_settle_step` decides switched or failed). The caller owns the banner's
+    op.index/op.current_machine.
     """
     machine_name = _op_machine_name(state, plug_id)
     plug = state.plug_objects.get(plug_id)
@@ -1349,6 +1351,7 @@ async def _execute_step(
 
     result: str
     error: str | None = None
+    dispatched: Command | None = None
     if plug is None:
         error = "plug not available"
         result = "error"
@@ -1408,9 +1411,9 @@ async def _execute_step(
             state.commands.record_failure(command, error)
         else:
             result = "ok"
-            op.completed.append(plug_id)
             # tap accepted; a relay reading still decides `confirmed`.
             state.commands.record_dispatched(command)
+            dispatched = command
 
     store.record_power_event(
         ts,
@@ -1447,6 +1450,22 @@ async def _execute_step(
                 "source": op.kind,
             },
         )
+    return dispatched
+
+
+async def _settle_step(state: FloorState, op: Operation, plug_id: int, command: Command) -> None:
+    """A plug that took the command counts as switched once a reading shows its
+    relay where it was asked, and as failed if none does by the command's
+    deadline: the strip saying "ok" isn't the machine being on."""
+    await state.commands.settle(command)
+    if command.phase == "confirmed":
+        op.completed.append(plug_id)
+    elif command.phase == "superseded":
+        # Switched from its page, or by an overload shutdown, mid-run.
+        op.failed.append((plug_id, "switched by another command meanwhile"))
+    else:
+        op.failed.append((plug_id, command.error or command.phase))
+    _publish_operation(state, op)
 
 
 async def run_operation(
@@ -1468,7 +1487,9 @@ async def run_operation(
     failures).
 
     Per-plug device failures are absorbed by `_execute_step` (recorded as failed
-    targets). The whole body runs under try/finally so an *unexpected* error
+    targets). A plug that took the command is switched only once its relay is
+    seen to agree (`_settle_step`): that wait runs beside the later steps, and
+    the run ends when every one has settled. The whole body runs under try/finally so an *unexpected* error
     (e.g. a DB write failing) can never strand `state.current_operation` set,
     which would 409-lock every future bulk op until restart.
     """
@@ -1479,6 +1500,27 @@ async def run_operation(
 
     instant = op.targets[:instant_count]
     staggered = op.targets[instant_count:]
+    settling: list[asyncio.Task[None]] = []
+    # Stop ends the switching, not the run: it stays `running` (holding the
+    # one slot, and saying so on every frame) until every relay has settled.
+    stopped = False
+
+    def settle(plug_id: int, command: Command | None) -> None:
+        if command is not None:
+            settling.append(asyncio.create_task(_settle_step(state, op, plug_id, command)))
+
+    def settle_after_error(plug_id: int, exc: BaseException) -> None:
+        """A step raised. If its strip had taken the command, its relay still
+        decides; otherwise it failed."""
+        command = state.commands.in_flight_for_plug(plug_id)
+        if (
+            command is not None
+            and command.operation_id == op.id
+            and command.phase == "awaiting_relay"
+        ):
+            settle(plug_id, command)
+        elif plug_id not in op.completed and all(p != plug_id for p, _ in op.failed):
+            op.failed.append((plug_id, str(exc)))
 
     try:
         # Cancelled before we ran a single step: don't let the (possibly empty)
@@ -1502,12 +1544,15 @@ async def run_operation(
             for plug_id, res in zip(instant, results, strict=True):
                 if isinstance(res, BaseException):
                     log.error("Instant step for plug %d raised: %s", plug_id, res)
+                    settle_after_error(plug_id, res)
+                else:
+                    settle(plug_id, res)
             op.index = len(instant)
 
         # Real loads: stagger to spread inrush current.
         for offset, plug_id in enumerate(staggered):
             if op.cancel_requested:
-                op.state = "cancelled"
+                stopped = True
                 break
             idx = instant_count + offset
             op.index = idx
@@ -1515,14 +1560,23 @@ async def run_operation(
             # Isolate each step like the instant batch: an unexpected DB/SSE error
             # records this plug as failed but must not strand the rest unattempted.
             try:
-                await _execute_step(state, store, op, plug_id, idx, on, action, total)
+                settle(
+                    plug_id, await _execute_step(state, store, op, plug_id, idx, on, action, total)
+                )
             except Exception as e:
                 log.error("Staggered step for plug %d raised: %s", plug_id, e, exc_info=True)
-                if plug_id not in op.completed and all(p != plug_id for p, _ in op.failed):
-                    op.failed.append((plug_id, str(e)))
+                settle_after_error(plug_id, e)
             if idx < total - 1 and sleep > 0:
                 await asyncio.sleep(sleep)
     finally:
+        # The relays still to agree: each settles by its command's deadline.
+        if settling:
+            results = await asyncio.gather(*settling, return_exceptions=True)
+            for res in results:
+                if isinstance(res, BaseException):
+                    log.error("Settling a step raised: %s", res)
+        if stopped:
+            op.state = "cancelled"
         # Always close the op out, even on an unexpected error — otherwise a stuck
         # state.current_operation 409-locks every future bulk op until restart.
         if op.state != "cancelled":
@@ -1543,7 +1597,9 @@ async def run_operation(
                 },
             )
         finally:
-            state.current_operation = None
+            # Only its own: a run that outlived its slot mustn't clear the next one's.
+            if state.current_operation is op:
+                state.current_operation = None
 
 
 def plan_operation(

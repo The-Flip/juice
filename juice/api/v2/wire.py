@@ -135,8 +135,8 @@ class BulkOperation(Wire):
     targets: list[OperationTarget]
     # The one being switched now, while it runs; null between steps and after.
     current: OperationTarget | None
-    # The device took the command. Whether the relay moved is the command's to
-    # confirm, on the stream.
+    # A reading showed the relay where it was asked. A relay that never did is
+    # in `failed`, "relay never confirmed".
     switched: list[OperationTarget]
     failed: list[OperationFailure]
     skipped: list[OperationSkip]

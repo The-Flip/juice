@@ -6,6 +6,8 @@ import { defineConfig, devices } from '@playwright/test'
 export const JUICE_PORT = 8161
 export const APP_PORT = 5181
 
+const PHONE = { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } }
+
 export default defineConfig({
   testDir: './e2e',
   testMatch: '*.spec.ts',
@@ -18,7 +20,11 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${APP_PORT}`,
     trace: 'on-first-retry',
   },
-  projects: [{ name: 'phone', use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } }],
+  projects: [
+    { name: 'phone', testIgnore: 'bulk.spec.ts', use: PHONE },
+    // All on and All off switch the whole floor: after everything else is done with it.
+    { name: 'bulk', testMatch: 'bulk.spec.ts', dependencies: ['phone'], use: PHONE },
+  ],
   webServer: [
     {
       command: `uv run python -m tests.e2e.serve --port ${JUICE_PORT} --interactive --with-problems`,
