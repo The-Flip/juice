@@ -1,0 +1,162 @@
+# The floor map
+
+The hub's "floor now" (IA §3 item 4) is a map of the museum room: every game
+in the place it stands, coloured by status. It replaced the earlier plan of
+tiles grouped by strip, because staff find a game by where it is, and strips
+don't follow the rows (Stock Car's outlet is on the double-row strip, but the
+game stands in the left-hand row).
+
+This records what was decided while prototyping in December 2026, so the
+plans for the steps in `TODO.md` start from it. The prototype is a throwaway
+page at https://claude.ai/artifact/6goiyAfzE1AcgmY94c1xnX (private to its
+owner). It predates the last round of decisions below, so where they disagree,
+this document wins.
+
+## Decisions
+
+### The room
+
+- The room is a grid **6 columns wide and 18 rows deep**, the top row of the
+  layout table drawn at the top of the screen. The real room is a rectangle
+  about twice as deep as it is wide.
+- **Big enough to tap beats true to scale.** The map doesn't hold an exact
+  aspect ratio. On a phone it uses the full width of the screen, and no layout
+  rule may make it narrower to keep the room's proportions.
+- **The map is never squeezed to make room for something else.** Needs
+  attention sits above it and pushes it down; the page scrolls. People scan
+  and scroll; a map shrunk to fit beside a list of problems loses its tap
+  targets. The map on its own should fit within one screen's height on a phone
+  and a tablet.
+- An 18-row room cannot reach the app's 44 px minimum touch target on an
+  iPhone SE (667 px tall; 18 × 44 = 792). The prototype drew rows with no game
+  in them at about half height, which gives game rows about 36–40 px there.
+  Expect to accept something under 44 px for row height on the smallest
+  phones, and make the full width count instead.
+
+### Tiles
+
+- **A tile shows the game's name and nothing else.** Status is its colour.
+- **Names are FlipFix's names**, the same as everywhere else in the app.
+  FlipFix keeps a **short name** for many games ("Godzilla" for "Godzilla
+  (Premium)", "Push-On" for "Push-On: The Prophets of the Extra-Life"), and a
+  tile uses it when there is one. A name that still doesn't fit is shortened
+  **in the middle** with an ellipsis, so its beginning and end both show
+  ("Indiana Jones: The…Adventure"). That rule is a plain function in
+  `src/domain/` with tests. Don't invent a third name: a game that needs a
+  shorter one gets it in FlipFix.
+- **Games juice doesn't control are on the map too.** These are games in
+  FlipFix with no juice outlet. Their tile is a plain neutral colour: not
+  hatched, which was distracting, and not the grey of `unreachable`. "Not
+  monitored" is **not a status**. The seven statuses stay as they are in
+  `status_vocabulary.md`; these games simply have none.
+
+### Tapping a game
+
+- A tap opens a **half-screen sheet** over the map, not the machine page.
+- The sheet shows the status and, when signed in, the **strip and outlet**.
+  The user's word for the outlet was "plug"; the app says outlet
+  (`app/CLAUDE.md`, one word per concept).
+- **The game's name in the sheet links to its machine page** (`/m/:asset_id`).
+- The sheet's buttons are the machine page's **On, Off and Reboot**, with the
+  same command lifecycle, locks and refusals. Reuse that component; don't
+  build a second one.
+- For a game juice doesn't control, the sheet says so and has no buttons.
+  Whether its name links anywhere is open (see below).
+
+### Editing the map
+
+- **Map editing is rare and doesn't belong in the web app's main screens.**
+  The operations are: put a game in a spot, move a game, and remove a game.
+  **Editing comes later**; how is undecided (a command-line tool was the
+  working idea). Until then the layout is the seed below.
+- **Spot names are internal for now.** Storage can address a spot by column
+  and row, but no screen shows a spot id.
+
+### Where the layout lives
+
+- **In juice**, for now: not FlipFix, and not a file in the app. Positions are
+  keyed by FlipFix asset id.
+- Juice already fetches the whole FlipFix roster every minute
+  (`state.flipfix_machines`, name and year, in `juice/collector_tap.py`), so
+  the names of games juice doesn't control are already in memory. Today
+  `/api/v2` only reports games with an outlet.
+- Where a game stands is not sensitive. A logged-out visitor sees the same
+  map; only the sheet's strip, outlet and buttons are hidden.
+
+## On the server (step 1, done)
+
+1. **Positions** are in two tables, `floor_room` (the size) and `floor_places`
+   (asset id → column and row, one game per spot), so `/api/backup` snapshots
+   them with everything else. `juice/floor_layout.py` holds the types and the
+   seed; `Store.floor_layout()` / `set_floor_layout()` read and replace it,
+   refusing two games on one spot, one game twice and a spot outside the room.
+2. **The seed** is the layout below, loaded once into a database that has
+   never had one (`applied_migrations`: `seed_floor_layout_2026_12`), so a
+   layout set since is never overwritten on a restart. Editing (place, move,
+   remove) comes later; it should also refuse an asset id FlipFix doesn't know.
+3. **`GET /api/v2/floor-map`** (`api_v2.md` §4) is a read of its own, not part
+   of `/floor`: the app's floor store is fed by the stream and never reads
+   `/floor`, and the layout changes too rarely to resend on every resync. Each
+   place carries FlipFix's `name` and `short_name` (`juice/flipfix.py` now
+   reads `short_name` too).
+4. **It does not say which games juice controls.** The app joins a place to
+   its floor store by asset id: a game there is a machine with a status, one
+   that isn't is "not monitored". Assignments change whenever an outlet is
+   relabelled, and the stream carries that live; a flag in a once-read map
+   would go stale.
+5. Unchanged: status, the stream and the commands. A tile on the map is the
+   same machine object the app already holds in its floor store.
+6. **The e2e fixture** (`tests/e2e/seed.py`) puts its own games in the
+   production room's 40 spots, in reading order, with nine games it has no
+   outlet for (`UNMONITORED_GAMES`, which `serve.py` adds to its stand-in
+   FlipFix roster). Its asset ids are its own, so the production seed would
+   place the wrong games.
+
+## The layout as of December 2026
+
+Column A on the left, row 1 at the top; this is the seed in
+`juice/floor_layout.py`, and a test holds the two together. Names are short
+labels; asset ids are FlipFix's, checked against its roster on 2026-12-02. The
+games marked † have no juice outlet.
+
+| Row | A | B | C | D | E | F |
+|---|---|---|---|---|---|---|
+| 1 | Duck Locker M0037 | | | Pokémon M0026 | Addams Family M0017 | Centipede M0034 |
+| 2 | Sports Zone M0025 † | | | | | |
+| 3 | | | | | | |
+| 4 | Push-On M0040 | | | Fireball M0048 † | | Bagatelle M0045 † |
+| 5 | | | | Fireball Home M0051 † | | Ballyhoo M0001 † |
+| 6 | Blackout M0013 | | | Aztec (EM) M0023 | | Trade Winds M0003 |
+| 7 | | | | | | Derby Day M0005 |
+| 8 | | | | | | Teacher's Pet M0007 |
+| 9 | High Score M0033 † | Star Trip M0009 | | Space Cadet M0039 † | | Hokus Pokus M0008 |
+| 10 | | | | | | The Getaway M0016 |
+| 11 | | | | | | |
+| 12 | Hyperball M0014 | | Lightning M0019 | Dr. Dude M0050 | | |
+| 13 | Stock Car M0043 | | Twilight Zone M0029 | Comet M0021 | | |
+| 14 | Revenge From Mars M0020 | | Cyclone M0022 | Roto Pool M0006 † | | |
+| 15 | Add-A-Ball M0041 | | Star Trek M0010 | Indiana Jones M0028 | | |
+| 16 | Medieval Madness M0027 | | Kicker M0042 | Monopoly M0044 | | |
+| 17 | Eight Ball Deluxe M0015 | | Tempest M0035 | Ms. Pac-Man M0036 | | |
+| 18 | Godzilla M0018 | | | Pachinko M0046 † | | |
+
+Off the floor, though they had a juice outlet in the 2026-09-30 backup: The
+Incredible Hulk (M0011, Workshop in FlipFix) and Aztec (SS) (M0032, Storage).
+High Score and Pachinko are marked † from that backup; if either has an outlet
+now, it is a juice game on the map with no change to the layout.
+
+## Open questions
+
+- **Games with an outlet but no place on the map.** They need to be findable
+  and switchable. Are they listed under the map, only on the Machines page, or
+  is a missing position something the hub flags?
+- **A game juice doesn't control: what does its sheet link to?** It has no
+  machine page today. FlipFix's page is the obvious candidate.
+- **Do the counts include those games?** "Not monitored" is a count of its
+  own in the prototype; the API's `counts` know nothing about them.
+- **By location on the Machines page** (IA §4) needed the strips' floor order,
+  which nothing records (IA §8 gap 7). Map positions may answer it better:
+  sort by row, then column.
+- **Long FlipFix names.** Many end in "(Premium)" or "(Arcade Game)", which the
+  middle ellipsis keeps. Revisit once real names are on real tiles.
+- **Locked games.** How a locked tile looks on the map isn't decided.

@@ -97,6 +97,33 @@ class MachineList(Wire):
     machines: list[Machine]
 
 
+# --- GET /api/v2/floor-map -------------------------------------------------
+
+
+class Place(Wire):
+    """Where one game stands: a FlipFix game, whether or not juice has an
+    outlet for it. Whether juice controls it is not said here: that changes
+    whenever an outlet is relabelled, and the floor (the stream) says it live."""
+
+    asset_id: str
+    # From 1, column from the left and row from the top.
+    column: int
+    row: int
+    # FlipFix's name; juice's own for a game on an outlet before FlipFix has
+    # answered; null for a game neither knows.
+    name: str | None
+    # FlipFix's shorter name, when it has one.
+    short_name: str | None
+
+
+class FloorMap(Wire):
+    """The room as a grid, and every game's place in it, in reading order."""
+
+    columns: int
+    rows: int
+    places: list[Place]
+
+
 # --- Bulk operations: /operations/*, the hello and the operation frame (§6) ---
 
 
@@ -341,6 +368,7 @@ RESPONSES: dict[str, Any] = {
     "GET /api/v2/me": Me,
     "GET /api/v2/machines": MachineList,
     "GET /api/v2/machines/{asset_id}": Machine,
+    "GET /api/v2/floor-map": FloorMap,
     "GET /api/v2/stream": StreamFrame,
     # 202; a 200 is `AlreadyThere` (below), told apart by the status.
     "POST /api/v2/machines/{asset_id}/power": CommandAccepted,

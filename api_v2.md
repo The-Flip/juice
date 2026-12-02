@@ -212,6 +212,38 @@ A machine that has moved outlets appears **once**, on its live outlet. Two
 *online* outlets claiming one tag is a 409 `ambiguous_assignment` listing both —
 fix the Kasa label rather than guessing.
 
+### `GET /api/v2/floor-map` — where every game stands
+
+The room as a grid, and every game's place in it: the hub's floor map
+(`docs/app-v2/floor_map.md`). It includes FlipFix games juice has no outlet
+for, which no other route mentions. It changes only when the layout is edited,
+so read it once rather than on every resync.
+
+```json
+{
+  "columns": 6, "rows": 18,
+  "places": [
+    {"asset_id": "M0037", "column": 1, "row": 1,
+     "name": "Duck Locker (Claw Machine)", "short_name": "Duck Locker"},
+    {"asset_id": "M0025", "column": 1, "row": 2,
+     "name": "The Sports Zone", "short_name": null}
+  ]
+}
+```
+
+`column` and `row` count from 1, from the left and from the top; `places` is
+in that reading order, one game per spot. `name` and `short_name` are
+FlipFix's. Before juice has first reached FlipFix, a game on an outlet has
+juice's own name and the rest have `null`; so can a game FlipFix no longer
+knows. A game on an outlet but not placed is simply absent.
+
+**Whether juice controls a game is not in this payload.** Join a place to the
+floor by `asset_id`: a game the floor has is a machine with a status; one it
+doesn't is a game juice does not monitor. That changes whenever an outlet is
+relabelled, and the stream says so live, where this read would go stale.
+
+The same for every caller: where a game stands is not sensitive.
+
 ---
 
 ## 5. The live stream

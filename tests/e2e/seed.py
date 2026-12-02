@@ -23,6 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
+from juice.floor_layout import DECEMBER_2026, FloorLayout, FloorPlace, in_reading_order
 from juice.state import Calibration
 from juice.store import Store
 
@@ -149,6 +150,21 @@ assert set(MACHINE_YEARS) == set(MACHINE_NAMES)
 # 3 of them sit on the single no-emeter plugs (on/off only, like prod EP10s).
 NO_EMETER_NAMES = set(MACHINE_NAMES[-3:])
 
+# FlipFix games with no juice outlet, placed on the floor map in neutral
+# (docs/app-v2/floor_map.md). asset_id -> (FlipFix name, FlipFix short name).
+# The fixture has no FlipFix; serve.py lays these on as its roster.
+UNMONITORED_GAMES: dict[str, tuple[str, str | None]] = {
+    "M0101": ("The Sports Zone", None),
+    "M0102": ("Fireball (EM)", "Fireball"),
+    "M0103": ("Fireball (Home Edition)", "Fireball (Home)"),
+    "M0104": ("Classic Pin Bagatelle", None),
+    "M0105": ("Ballyhoo", None),
+    "M0106": ("Space Cadet 3D", None),
+    "M0107": ("Roto Pool", None),
+    "M0108": ("High Score", None),
+    "M0109": ("Sankyo Type II Pachinko", "Type II Pachinko"),
+}
+
 AIR_SENSORS = [
     ("E2E:AIR:FLOOR", "Arcade Floor"),
     ("E2E:AIR:BACK", "Back Room"),
@@ -186,12 +202,43 @@ def seed_fixture_db(path: str) -> None:
         _seed_live_hour(store, rng, strips, now)
         _seed_air(store, rng, now)
         _seed_power_events(store, rng, strips, now)
+        _seed_floor_layout(store)
         # Rollups back every chart — must run after the readings are inserted.
         store.refresh_hourly_usage()
         store.refresh_hourly_strip_peak()
         store.refresh_hourly_circuit_peak()
         store.refresh_hourly_play_seconds()
         store.refresh_power_baselines()
+
+
+def _seed_floor_layout(store: Store) -> None:
+    """The production room's shape, with the fixture's games in it.
+
+    The fixture's asset ids are its own (M0001… in roster order), so the
+    production seed would put the wrong games in each spot. Instead every
+    fixture machine takes one of production's spots, in reading order, and the
+    unmonitored games take the rest.
+    """
+    machines = [
+        row[0]
+        for row in store._conn.execute("SELECT asset_id FROM machines ORDER BY asset_id").fetchall()
+    ]
+    games = machines + list(UNMONITORED_GAMES)
+    spots = DECEMBER_2026.places
+    if len(games) > len(spots):
+        raise ValueError(f"{len(games)} fixture games for {len(spots)} spots")
+    store.set_floor_layout(
+        FloorLayout(
+            columns=DECEMBER_2026.columns,
+            rows=DECEMBER_2026.rows,
+            places=in_reading_order(
+                [
+                    FloorPlace(a, spot.column, spot.row)
+                    for a, spot in zip(games, spots, strict=False)
+                ]
+            ),
+        )
+    )
 
 
 def _seed_topology(store: Store, rng: random.Random, now: datetime) -> tuple[list, list]:

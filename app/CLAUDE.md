@@ -11,6 +11,7 @@ Read before building a screen:
 - `docs/app-v2/information_architecture.md`: the screens, their URLs and the
   navigation rules.
 - `docs/app-v2/technology.md`: why this stack, and the setup decisions below.
+- `docs/app-v2/floor_map.md`: the hub's floor map, its decisions and the room's layout.
 - `api_v2.md`: the wire contract. The app may use **nothing** that is not in
   it. If a screen needs something the API lacks, say so; don't work around it.
 - `status_vocabulary.md`: what a machine's status can be.

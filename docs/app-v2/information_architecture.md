@@ -126,7 +126,7 @@ and the screen the public lands on. Top to bottom, on a phone:
    - **A running operation replaces the buttons** with its progress: "Turning
      on · 12 of 31 · started by Dana 40 s ago", with **Stop** (not "Cancel":
      it stops the run between machines, and turns nothing back). Machines light up
-     on the floor grid in sequence, which shows the gradual turn-on (and looks
+     on the floor map in sequence, which shows the gradual turn-on (and looks
      good doing it). Tapping it opens the Operation screen.
    - **When it finishes,** a summary stays on the hub until dismissed, with
      one easy tap: what came on, what failed, what was skipped and why. "3
@@ -136,10 +136,14 @@ and the screen the public lands on. Top to bottom, on a phone:
      started the run (other devices see the progress, then the buttons again),
      and stays there through other runs and a reload until dismissed.
 
-4. **The floor now.** Headline counts (on, playing, problems) and a grid of
-   every machine as a tile, coloured by status, grouped by strip so it matches
-   the room. Tapping a tile opens the machine. On the tablet this is the bulk
-   of the screen and must be readable from three feet away.
+4. **The floor now.** A map of the room: every game in the place it stands,
+   coloured by status, including the FlipFix games juice doesn't control (in a
+   neutral colour). Tapping a tile opens a half-screen sheet with the game's
+   status, strip and outlet, and its On, Off and Reboot; the name in the sheet
+   leads to the machine page. Headline counts (on, playing, problems) and a
+   colour key sit below the map. On the tablet this is the bulk of the screen
+   and must be readable from three feet away. The decisions behind it, and the
+   room's layout, are in `floor_map.md`.
 
 5. **Spokes.** A list of the six spokes, each with a one-line live summary
    ("Activity · Dana rebooted Godzilla 3 min ago", "Environment · 71°F, CO₂
@@ -284,7 +288,7 @@ action. Beyond that we don't need roles yet."). What changes:
 |---|---|---|
 | Hub: Needs attention | Shown, without actions | With Reboot buttons |
 | Hub: Open and close | Hidden | Shown |
-| Floor grid | One run of tiles (the API gives the public no strip grouping) | Grouped by strip |
+| Floor map | The same map; the sheet has no strip, outlet or buttons | The map, and the full sheet |
 | Machine actions, lock | Hidden | Shown |
 | Actor names (who did what) | Hidden | Shown |
 | Cost | Hidden | Shown |
@@ -299,7 +303,7 @@ A hidden spoke is left off the hub's list rather than shown locked.
 
 - **Phone** is the design target: one column, thumb-sized targets, everything
   above reachable with one hand.
-- **Front-desk tablet** shows the same hub, with the floor grid larger and
+- **Front-desk tablet** shows the same hub, with the floor map larger and
   Needs attention beside it rather than above. It is left on all day, so it
   must recover on its own from a dropped connection and a lost session. A
   dedicated kiosk layout is an open question (`user_needs.md` §7).
@@ -334,8 +338,11 @@ or a server change to make before building the screen that depends on it.
    until someone acknowledges it needs somewhere to store the
    acknowledgement, shared between operators.
 6. **Environment.** `/api/v2` has no air endpoint.
-7. **Floor order of strips.** "By location" needs the strips in the order they
-   sit on the floor. Nothing records that today.
+7. **Where games stand.** The floor map needs each game's place in the room,
+   and the FlipFix games juice doesn't control, and nothing records or serves
+   either today. Decided: juice keeps the layout; editing comes later
+   (`floor_map.md`). "By location" may sort by map position instead of strip
+   order.
 
 ---
 
@@ -348,7 +355,8 @@ or a server change to make before building the screen that depends on it.
   operation summary stays until dismissed (decided); whether auto-offs work
   the same way is open.
 - **Do operators think in floor areas** (front room, back row) rather than
-  strips? If so, "by location" and the floor grid should group by area.
+  strips? If so, "by location" should group by area. (The hub answers this
+  with a map; see `floor_map.md`.)
   (`user_needs.md` §7.)
 - **Does Environment earn a spoke,** or is it a line on the hub? Depends on
   whether anyone checks it before the room feels stuffy (`user_needs.md` J14).

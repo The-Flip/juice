@@ -29,7 +29,7 @@ from juice.readings import PlugReading
 from juice.server import BUFFER_SIZE, seed_buffers, start_server, track_status
 from juice.state import OFF_WATTS, Calibration
 from juice.store import Store
-from tests.e2e.seed import MACHINE_YEARS, seed_fixture_db
+from tests.e2e.seed import MACHINE_YEARS, UNMONITORED_GAMES, seed_fixture_db
 
 log = logging.getLogger(__name__)
 
@@ -260,6 +260,18 @@ def _lay_on_years(state: FloorState) -> None:
         state.assignments[plug_id] = (name, asset_id, MACHINE_YEARS.get(name))
 
 
+def _lay_on_flipfix_roster(state: FloorState) -> None:
+    """The FlipFix roster production refreshes every minute: the fixture's
+    machines, and the games on the floor map that juice has no outlet for."""
+    roster = {
+        asset_id: {"name": name, "year": year, "short_name": None}
+        for name, asset_id, year in state.assignments.values()
+    }
+    for asset_id, (name, short_name) in UNMONITORED_GAMES.items():
+        roster[asset_id] = {"name": name, "year": None, "short_name": short_name}
+    state.flipfix_machines = roster  # type: ignore[assignment]
+
+
 async def _readings_ticker(state: FloorState) -> None:
     """Stand in for the live projection's ~1 Hz SSE publish so live tiles/sparklines update
     and the power-control pending state reconciles. Reuses the real snapshot+publish
@@ -302,6 +314,7 @@ async def _run(
         state = FloorState()
         hydrate_assignments(state, store)  # plugs/assignments/strips/circuits/locks from DB
         _lay_on_years(state)  # what FlipFix's roster would say
+        _lay_on_flipfix_roster(state)  # names for the floor map, incl. games juice can't control
         _load_calibrations(state, store)  # per-plug calibrations for the live state band
         seed_buffers(state, store)  # sparkline ring buffers from recent readings
         _snapshot_plug_readings(state, store)  # current power/on-off for the tiles

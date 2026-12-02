@@ -211,6 +211,32 @@ export interface EventMachine {
   name: string
 }
 /**
+ * The room as a grid, and every game's place in it, in reading order.
+ *
+ * This interface was referenced by `JuiceApiV2`'s JSON-Schema
+ * via the `definition` "FloorMap".
+ */
+export interface FloorMap {
+  columns: number
+  places: Place[]
+  rows: number
+}
+/**
+ * Where one game stands: a FlipFix game, whether or not juice has an
+ * outlet for it. Whether juice controls it is not said here: that changes
+ * whenever an outlet is relabelled, and the floor (the stream) says it live.
+ *
+ * This interface was referenced by `JuiceApiV2`'s JSON-Schema
+ * via the `definition` "Place".
+ */
+export interface Place {
+  asset_id: string
+  column: number
+  name: string | null
+  row: number
+  short_name: string | null
+}
+/**
  * One machine, its status derived once, server-side (§3).
  *
  * This interface was referenced by `JuiceApiV2`'s JSON-Schema
