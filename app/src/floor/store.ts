@@ -4,7 +4,8 @@
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import type { Status } from '@/domain/status'
-import type { BulkOperation, CommandAccepted, CommandEvent, ReadingTick, TickMachine } from '@/api/schema'
+import type { BulkOperation, CommandAccepted, CommandEvent, Machine, ReadingTick, TickMachine, Unreachable } from '@/api/schema'
+import { gamesNeedingAttention } from '@/domain/attention'
 import { hasEnded, type Heard, type TrackedCommand } from '@/domain/commands'
 import { hearMine, keptOperation, laterWord, type HeardOperation } from '@/domain/operations'
 import { applyTick, type LiveMachines } from '@/domain/stream'
@@ -65,6 +66,17 @@ interface FloorStore {
   noOperationRunning: () => void
   /** Puts away how this device's run ended. */
   dismissOperation: () => void
+  /**
+   * What juice can't reach (strips, or the collector), as the stream last
+   * said: in its hello, then whole each time it changes. Empty for a visitor.
+   */
+  unreachable: readonly Unreachable[]
+  /** How many times the stream has said it: a read begun before the last of them is older than what is held. */
+  unreachableHeard: number
+  /** The list from the stream (a hello, or a change). */
+  takeUnreachable: (unreachable: readonly Unreachable[]) => void
+  /** The list from a re-read begun when `unreachableHeard` was `heardBefore`: ignored if the stream has spoken since. */
+  takeUnreachableRead: (unreachable: readonly Unreachable[], heardBefore: number) => void
   reset: () => void
 }
 
@@ -99,6 +111,12 @@ export const useFloor = create<FloorStore>()((set, get) => {
     commands: {},
     operation: null,
     mine: loadMine(),
+    unreachable: [],
+    unreachableHeard: 0,
+    takeUnreachable: (unreachable) => set((state) => ({ unreachable, unreachableHeard: state.unreachableHeard + 1 })),
+    takeUnreachableRead: (unreachable, heardBefore) => {
+      if (get().unreachableHeard === heardBefore) set({ unreachable })
+    },
     setConnection: (connection) => set({ connection }),
     takeTick: (tick) => set((state) => ({ live: applyTick(state.live, tick), lastTickAt: Date.now() })),
     clearLive: () => set({ live: {} }),
@@ -139,7 +157,7 @@ export const useFloor = create<FloorStore>()((set, get) => {
     // As a fresh page would start: what this device started is still its own.
     reset: () => {
       clearTimers()
-      set({ connection: 'connecting', live: {}, lastTickAt: null, commands: {}, operation: null, mine: loadMine() })
+      set({ connection: 'connecting', live: {}, lastTickAt: null, commands: {}, operation: null, mine: loadMine(), unreachable: [], unreachableHeard: 0 })
     },
   }
 })
@@ -208,4 +226,17 @@ const NO_STATUSES: Readonly<Record<string, Status>> = {}
 /** The run this device started, until dismissed here. */
 export function useMyOperation(): HeardOperation | null {
   return useFloor((state) => state.mine)
+}
+
+/** What juice can't reach, as the stream last said. */
+export function useUnreachable(): readonly Unreachable[] {
+  return useFloor((state) => state.unreachable)
+}
+
+/**
+ * The games that need someone, in order (`gamesNeedingAttention`): the list
+ * changes only when a game joins it, leaves it or moves in it, not on every tick.
+ */
+export function useGamesNeedingAttention(machines: readonly Machine[], readAt: number): string[] {
+  return useFloor(useShallow((state) => gamesNeedingAttention(machines, state.live, state.commands, readAt)))
 }

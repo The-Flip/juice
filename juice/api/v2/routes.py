@@ -16,6 +16,7 @@ from juice.api.v2 import (
     collections,
     floor,
     floor_map,
+    infrastructure,
     ingest,
     machines,
     me,
@@ -38,6 +39,7 @@ class Route:
 ROUTES: tuple[Route, ...] = (
     Route("GET", "/api/v2/floor", floor.handle_floor),
     Route("GET", "/api/v2/floor-map", floor_map.handle_floor_map),
+    Route("GET", "/api/v2/infrastructure", infrastructure.handle_infrastructure),
     Route("GET", "/api/v2/machines", machines.handle_machines),
     Route("GET", "/api/v2/machines/{asset_id}", machines.handle_machine),
     Route("GET", "/api/v2/stream", stream.handle_stream),

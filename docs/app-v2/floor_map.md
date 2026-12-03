@@ -59,7 +59,8 @@ this document wins.
   switches the sheet to it**, and a tap anywhere else, Escape or its close
   button closes it. There is no shade over the map. A link outside it (the
   bottom bar) goes where it leads. The sheet stands on the bottom bar rather
-  than covering it, and the map's last rows scroll clear of it.
+  than covering it, and the map's last rows scroll clear of it, and no
+  further: the room left under the map is the sheet's own height.
 - **The open game is in the address** (`/?game=M0018`), so the phone's back
   gesture closes the sheet, coming back from the machine page finds it open,
   and a reload keeps it. Switching games replaces the address rather than
@@ -79,6 +80,31 @@ this document wins.
 - For a game juice doesn't control, the sheet says so and has no buttons.
   For now its name links nowhere: the app doesn't know FlipFix's addresses,
   and a link to FlipFix's page belongs with the app's other FlipFix links.
+
+### Needs attention (step 5)
+
+- Above the map, only when there is something: first what juice can't reach
+  (a strip, or the collector once, "Can’t reach any strips"), since a dead
+  strip darkens several games; then abandoned games, then games drawing
+  nothing, each longest first. It pushes the map down; the page scrolls.
+- Compact, as in the prototype: one grey row each with the name, a word or
+  two ("Abandoned", "6 games") and the status's colour. One column on a
+  phone, two or three across on a wider screen. No durations and no
+  explanatory note: the people who act on it know what it means, and the
+  sheet has the rest. A game being switched is left out, as `/floor`'s
+  `problems` leaves it out.
+- The map stands in a box, a grey floor inside dark walls, so it reads apart
+  from the list above it.
+- It shows as soon as the machines are read, map or no map: a map that can't
+  be read doesn't hide what needs someone (its games then link to their pages).
+- Its games are picked in the app from the live statuses, so the list moves
+  with the tiles. What juice can't reach comes from the stream: `hello` has
+  it, an `infrastructure` frame each change, and after a missed frame the app
+  reads `GET /api/v2/infrastructure` again, keeping it only if the stream has
+  said nothing since the read began. Signed in only, as on `/floor`.
+- A game's row opens its sheet, as its tile does; one with no place on the map
+  goes to its machine page. Reboot is in the sheet: row, then Reboot, is the
+  same two taps as the IA's button and its confirmation.
 
 ### Editing the map
 

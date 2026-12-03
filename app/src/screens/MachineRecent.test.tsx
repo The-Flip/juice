@@ -93,7 +93,7 @@ function page(events: PowerEvent[]): PowerEventList {
 async function openPage(stream: ReturnType<typeof controlledStream>) {
   renderAt('/m/M0021')
   await screen.findByRole('heading', { level: 1, name: 'Whirlwind' })
-  act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null }))
+  act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null, infrastructure: [] }))
 }
 
 function recently() {

@@ -67,10 +67,10 @@ export function States() {
       </Section>
       <Section title="Floor map">
         <Example label="every status; not monitored; a long name, shortened in the middle; a game nobody has named; an empty row at half height">
-          <FloorMap layout={MAP_EXAMPLE} tiles={floorTiles(MAP_EXAMPLE, MAP_MACHINES)} open={null} onOpen={ignore} />
+          <FloorMap layout={MAP_EXAMPLE} tiles={floorTiles(MAP_EXAMPLE, MAP_MACHINES)} open={null} clearance={null} onOpen={ignore} />
         </Example>
         <Example label="one game open: outlined">
-          <FloorMap layout={MAP_EXAMPLE} tiles={floorTiles(MAP_EXAMPLE, MAP_MACHINES)} open="M0028" onOpen={ignore} />
+          <FloorMap layout={MAP_EXAMPLE} tiles={floorTiles(MAP_EXAMPLE, MAP_MACHINES)} open="M0028" clearance={null} onOpen={ignore} />
         </Example>
       </Section>
       <Section title="Game sheet">

@@ -62,12 +62,16 @@ test('on a phone the map uses the full width', async ({ page }) => {
   expect(map?.width).toBe(width)
 })
 
+// The map on its own fits between the header and the bar. With Needs
+// attention above it (the fixture always has problems) the page scrolls to it.
 async function expectItFitsAboveTheBar(page: Page) {
   await page.goto('/app/')
   await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
   const map = await floorMap(page).boundingBox()
+  const header = await page.getByRole('banner').boundingBox()
   const bar = await page.getByRole('navigation', { name: 'Main' }).boundingBox()
-  expect(map && bar && map.y + map.height).toBeLessThanOrEqual(bar?.y ?? 0)
+  if (!map || !header || !bar) throw new Error('the map, header or bar is not on screen')
+  expect(map.height).toBeLessThanOrEqual(bar.y - (header.y + header.height))
 }
 
 test('on a phone the map on its own fits above the navigation bar', async ({ page }) => {
@@ -102,6 +106,51 @@ function openSheet(page: Page, name: string) {
 function sheet(page: Page, name: string) {
   return page.getByRole('dialog', { name })
 }
+
+function needsAttention(page: Page) {
+  return page.getByRole('region', { name: 'Needs attention' })
+}
+
+test.describe('needs attention', () => {
+  test('a visitor sees the abandoned and no-draw games above the map, and no strips', async ({ page }) => {
+    await page.goto('/app/')
+    const list = needsAttention(page)
+    await expect(list.getByRole('listitem').filter({ hasText: 'Comet' })).toContainText('Abandoned')
+    await expect(list.getByRole('listitem').filter({ hasText: 'Blackout' })).toContainText('No draw')
+    await expect(list).not.toContainText('Can’t reach')
+    // Above the map, not beside it.
+    const top = await list.boundingBox()
+    const map = await floorMap(page).boundingBox()
+    expect(top && map && top.y + top.height).toBeLessThanOrEqual(map?.y ?? 0)
+    await expectNoAxeViolations(page)
+  })
+
+  test('signed in, an unreachable strip is listed with how many games it darkens', async ({ page }) => {
+    await page.goto('/app/')
+    await signIn(page)
+    const strip = needsAttention(page).getByRole('listitem').filter({ hasText: /^Can’t reach / })
+    await expect(strip).toContainText(/\d+ games?$/)
+    await expectNoAxeViolations(page)
+  })
+
+  test.describe('on the front-desk tablet', () => {
+    test.use({ viewport: { width: 1024, height: 768 } })
+    test('the list runs across the screen, not down it', async ({ page }) => {
+      await page.goto('/app/')
+      const rows = needsAttention(page).getByRole('listitem')
+      await expect(rows.nth(1)).toBeVisible()
+      const first = await rows.nth(0).boundingBox()
+      const second = await rows.nth(1).boundingBox()
+      expect(second?.y).toBe(first?.y)
+    })
+  })
+
+  test("tapping a game in the list opens its sheet", async ({ page }) => {
+    await page.goto('/app/')
+    await needsAttention(page).getByRole('button', { name: /^Comet/ }).click()
+    await expect(sheet(page, 'Comet')).toContainText('Abandoned')
+  })
+})
 
 test.describe('tapping a game', () => {
   test('a visitor sees its status, not its strip or outlet, and goes on to its page', async ({ page }) => {
@@ -169,6 +218,8 @@ test.describe('tapping a game', () => {
       const bar = await page.getByRole('navigation', { name: 'Main' }).boundingBox()
       if (!open || !game || !bar) throw new Error('the sheet, the tile or the bar is not on screen')
       expect(game.y + game.height).toBeLessThanOrEqual(open.y)
+      // Scrolled no further than that: no empty floor between the last row and the sheet.
+      expect(open.y - (game.y + game.height)).toBeLessThanOrEqual(16)
       expect(open.y + open.height).toBeLessThanOrEqual(bar.y)
     }).toPass()
   })

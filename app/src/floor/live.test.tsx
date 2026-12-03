@@ -1,6 +1,7 @@
 import { act, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Machine, StreamFrame } from '@/api/schema'
+import type { Machine, StreamFrame, Unreachable } from '@/api/schema'
+import { useFloor } from '@/floor/store'
 import { controlledStream, json, renderAt } from '@/test-render'
 
 const visitor = { audience: 'anonymous', capabilities: [] }
@@ -19,7 +20,7 @@ const whirlwind: Machine = {
   pending_command: null,
 }
 
-const hello: StreamFrame = { type: 'hello', seq: 1, epoch: 'e1', current_operation: null }
+const hello: StreamFrame = { type: 'hello', seq: 1, epoch: 'e1', current_operation: null, infrastructure: [] }
 
 const offTick: StreamFrame = {
   type: 'reading_tick',
@@ -33,6 +34,7 @@ function serve(
   machines: () => Promise<Response> = async () => json({ machines: [whirlwind] }),
 ) {
   const machinesReads = vi.fn<() => Promise<Response>>(machines)
+  const infrastructureReads = vi.fn<() => Promise<Response>>(async () => json({ infrastructure: unreachableNow }))
   const connections = { count: 0 }
   vi.stubGlobal(
     'fetch',
@@ -41,6 +43,7 @@ function serve(
       if (url === '/api/v2/me') return json(visitor)
       if (url === '/api/v2/machines') return machinesReads()
       if (url === '/api/v2/machines/M0021') return json(whirlwind)
+      if (url === '/api/v2/infrastructure') return infrastructureReads()
       if (url === '/api/v2/stream') {
         connections.count += 1
         return streams.shift()?.response ?? new Promise<Response>(() => {})
@@ -48,8 +51,11 @@ function serve(
       throw new Error(`unexpected fetch: ${url}`)
     }),
   )
-  return { machinesReads, connections }
+  return { machinesReads, connections, infrastructureReads }
 }
+
+/** What `GET /api/v2/infrastructure` answers. */
+let unreachableNow: Unreachable[] = []
 
 function whirlwindRow() {
   return within(screen.getByRole('list', { name: 'Machines' }))
@@ -58,8 +64,8 @@ function whirlwindRow() {
 }
 
 /** Says hello, and lets the re-read every new connection makes land. */
-async function connect(stream: ReturnType<typeof controlledStream>) {
-  act(() => stream.send(hello))
+async function connect(stream: ReturnType<typeof controlledStream>, greeting: StreamFrame = hello) {
+  act(() => stream.send(greeting))
   await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
 }
 
@@ -83,6 +89,59 @@ describe('the live floor', () => {
     await connect(stream)
     act(() => stream.send(offTick))
     await vi.waitFor(() => expect(whirlwindRow()).toHaveTextContent('Off'))
+  })
+
+  it('keeps what juice can’t reach: from hello, then from each change', async () => {
+    const stream = controlledStream()
+    serve([stream])
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    const strip: Unreachable = { device_id: 'D1', name: 'Row 2', kind: 'unreachable_device', since: null, affects: ['M0021'] }
+    // The hello's re-read (every hello re-reads) says the same as the hello.
+    unreachableNow = [strip]
+    await connect(stream, { ...hello, infrastructure: [strip] })
+    expect(useFloor.getState().unreachable).toEqual([strip])
+    unreachableNow = []
+    act(() => stream.send({ type: 'infrastructure', seq: 2, infrastructure: [] }))
+    await vi.waitFor(() => expect(useFloor.getState().unreachable).toEqual([]))
+  })
+
+  it('keeps a change the stream sent while the re-read was on its way, over the older read', async () => {
+    const stream = controlledStream()
+    const { infrastructureReads } = serve([stream])
+    const strip: Unreachable = { device_id: 'D1', name: 'Row 2', kind: 'unreachable_device', since: null, affects: ['M0021'] }
+    let answer!: () => void
+    // The hello's re-read is answered late, with the strip still down.
+    infrastructureReads.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = () => resolve(json({ infrastructure: [strip] })))),
+    )
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    act(() => stream.send({ ...hello, infrastructure: [strip] }))
+    await vi.waitFor(() => expect(infrastructureReads).toHaveBeenCalled())
+    // Meanwhile the strip came back.
+    act(() => stream.send({ type: 'infrastructure', seq: 2, infrastructure: [] }))
+    await vi.waitFor(() => expect(useFloor.getState().unreachable).toEqual([]))
+    await act(async () => answer())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(useFloor.getState().unreachable).toEqual([])
+  })
+
+  it('reads what juice can’t reach again after missing frames, since one may have said it changed', async () => {
+    const stream = controlledStream()
+    serve([stream])
+    renderAt('/machines')
+    await screen.findByRole('list', { name: 'Machines' })
+    await connect(stream)
+    const strip: Unreachable = { device_id: 'D1', name: 'Row 2', kind: 'unreachable_device', since: null, affects: ['M0021'] }
+    unreachableNow = [strip]
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    // seq 2 to 4 never arrived.
+    act(() => stream.send({ ...offTick, seq: 5 }))
+    // Re-reads are at least five seconds apart, and the hello's was the last.
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    await vi.waitFor(() => expect(useFloor.getState().unreachable).toEqual([strip]))
+    unreachableNow = []
   })
 
   it('re-reads once connected, for what changed before the stream was following', async () => {

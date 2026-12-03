@@ -1,8 +1,8 @@
 import { focusManager, onlineManager } from '@tanstack/react-query'
-import { act, screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { CommandAccepted, FloorMap, Machine } from '@/api/schema'
+import type { CommandAccepted, FloorMap, Machine, Unreachable } from '@/api/schema'
 import { useFloor } from '@/floor/store'
 import { json, renderAt, stubServer } from '@/test-render'
 
@@ -419,5 +419,102 @@ describe("power from a game's sheet", () => {
     } finally {
       onlineManager.setOnline(true)
     }
+  })
+})
+
+describe('needs attention', () => {
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+
+  function attention() {
+    return screen.findByRole('region', { name: 'Needs attention' })
+  }
+
+  /** Blackout drawing nothing, Comet (not on the map) abandoned, Godzilla playing. */
+  const TROUBLED: Machine[] = [
+    machine({ asset_id: 'M0013', name: 'Blackout', status: 'no_draw', activity: null, status_since: minutesAgo(20) }),
+    machine({ asset_id: 'M0021', name: 'Comet', status: 'abandoned', activity: 'abandoned', status_since: minutesAgo(12) }),
+    machine({ asset_id: 'M0018', name: 'Godzilla (Premium)', status: 'playing', activity: 'playing' }),
+  ]
+
+  it('lists the abandoned games, then those drawing nothing, above the map', async () => {
+    serve({ machines: async () => json({ machines: TROUBLED }) })
+    renderAt('/')
+    const list = await attention()
+    expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+      // The name and the status, and nothing more: the sheet has the rest.
+      'CometAbandoned',
+      'BlackoutNo draw',
+    ])
+    // Above the map: before it in the page.
+    expect(list.compareDocumentPosition(await floorMap()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('is not there at all when all is well', async () => {
+    serve({ machines: async () => json({ machines: [MACHINES[1]] }) })
+    renderAt('/')
+    await floorMap()
+    expect(screen.queryByRole('region', { name: 'Needs attention' })).not.toBeInTheDocument()
+  })
+
+  it('lets a game go the moment a reading says it is fine', async () => {
+    serve({ machines: async () => json({ machines: TROUBLED }) })
+    renderAt('/')
+    const list = await attention()
+    act(() =>
+      useFloor.getState().takeTick({
+        type: 'reading_tick',
+        seq: 2,
+        machines: [
+          { asset_id: 'M0021', status: 'playing', activity: 'playing', activity_unknown_because: null, status_since: null, relay: 'on', draw_watts: 200 },
+        ],
+      }),
+    )
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+    expect(list).not.toHaveTextContent('Comet')
+  })
+
+  it("opens a game's sheet from its row, as its tile would", async () => {
+    serve({ machines: async () => json({ machines: TROUBLED }) })
+    const { router } = renderAt('/')
+    await userEvent.click(within(await attention()).getByRole('button', { name: /^Blackout/ }))
+    expect(screen.getByRole('dialog', { name: 'Blackout' })).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?game=M0013')
+  })
+
+  it("switches an open sheet to a game tapped in the list, as a tile does", async () => {
+    serve({ machines: async () => json({ machines: TROUBLED }) })
+    const { router } = renderAt('/')
+    await userEvent.click(within(await floorMap()).getByRole('button', { name: /^Godzilla/ }))
+    expect(screen.getByRole('dialog', { name: 'Godzilla (Premium)' })).toBeInTheDocument()
+    await userEvent.click(within(await attention()).getByRole('button', { name: /^Blackout/ }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Blackout' })).toBeInTheDocument())
+    expect(router.state.location.search).toBe('?game=M0013')
+  })
+
+  it('links a game that has no place on the map to its page', async () => {
+    serve({ machines: async () => json({ machines: TROUBLED }) })
+    renderAt('/')
+    expect(within(await attention()).getByRole('link', { name: /^Comet/ })).toHaveAttribute('href', '/m/M0021')
+  })
+
+  it('stays when the map can’t be read: the games link to their pages', async () => {
+    serve({
+      machines: async () => json({ machines: TROUBLED }),
+      map: async () => json({ error: { code: 'internal', message: 'boom' } }, 500),
+    })
+    renderAt('/')
+    const list = await attention()
+    expect(within(list).getByRole('link', { name: /^Blackout/ })).toHaveAttribute('href', '/m/M0013')
+  })
+
+  it('lists a strip juice cannot reach first, with how many games it darkens', async () => {
+    const strip: Unreachable = { device_id: 'D1', name: 'Row 2', kind: 'unreachable_device', since: minutesAgo(10), affects: ['M0018', 'M0099'] }
+    serve({ me: operator, machines: async () => json({ machines: TROUBLED }) })
+    renderAt('/')
+    await floorMap()
+    act(() => useFloor.getState().takeUnreachable([strip]))
+    const rows = within(await attention()).getAllByRole('listitem')
+    // A dead strip darkens several games at once: the bigger problem, so on top.
+    expect(rows.map((row) => row.textContent)).toEqual(['Can’t reach Row 22 games', 'CometAbandoned', 'BlackoutNo draw'])
   })
 })

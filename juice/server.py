@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hmac
 import json
 import logging
@@ -19,6 +20,8 @@ from zoneinfo import ZoneInfo
 
 from aiohttp import web
 
+from juice.api.v2.infrastructure import WATCH_INTERVAL_S as INFRASTRUCTURE_WATCH_INTERVAL_S
+from juice.api.v2.infrastructure import watch_infrastructure
 from juice.app_files import APP_DIST, add_app_routes
 from juice.chart import MAX_HOURS, ChartBusyError, ChartWorker, bucket_seconds, iso_z
 from juice.commands import Command
@@ -3145,10 +3148,22 @@ def create_app(
     tap_live: Callable[[list[list]], Awaitable[None]] | None = None,
     tap_control: TapControl | None = None,
     app_dist: Path | None = APP_DIST,
+    infrastructure_interval: float = INFRASTRUCTURE_WATCH_INTERVAL_S,
 ) -> web.Application:
     app = web.Application()
     app["floor_state"] = floor_state
     app["store"] = store
+
+    # Unreachable strips on the stream: an `infrastructure` frame each time
+    # they change, looked for every second while the app serves.
+    async def _infrastructure_watch(app: web.Application):
+        task = asyncio.create_task(watch_infrastructure(app, infrastructure_interval))
+        yield
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+    app.cleanup_ctx.append(_infrastructure_watch)
     # The tap receiver's seams -- what a `devices` roster and a `live` snapshot
     # *mean*, and the command channel back -- are installed here because the
     # app is frozen once it starts serving, and this is the last point before.

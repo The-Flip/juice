@@ -20,3 +20,16 @@ gets its own plan before it is built (`app/CLAUDE.md` §1).
    shrinking it; the page scrolls.
 6. **Counts and key below the map.** On, playing, problems, and a colour key
    that includes "not monitored by juice".
+
+## Later
+
+- **"Turned off by juice" in Needs attention** (IA §3 item 2): overload
+  shutdowns, kept until someone acknowledges them. Needs the server first:
+  `/api/v2` has no list of shutdowns to acknowledge.
+- **"N machines locked off" in Needs attention** (IA §3 item 2): one collapsed
+  line, so the next person knows the locks are deliberate.
+- **How long a game has been abandoned.** `status_since` for a drawing status
+  is when it started drawing (`api_v2.md` §3), so an abandoned row says
+  "Drawing power for 3 h" for a game walked away from two minutes ago, and the
+  list sorts by that. The IA asks for how long it has been abandoned: the
+  server would have to say when the activity last changed.

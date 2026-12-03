@@ -53,7 +53,7 @@ function operation(over: Partial<BulkOperation> = {}): BulkOperation {
 let seq = 1
 const hello = (current: BulkOperation | null = null): StreamFrame => {
   seq = 1
-  return { type: 'hello', seq, epoch: 'e1', current_operation: current }
+  return { type: 'hello', seq, epoch: 'e1', current_operation: current, infrastructure: [] }
 }
 const frame = (op: BulkOperation): StreamFrame => {
   seq += 1

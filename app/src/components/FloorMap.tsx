@@ -14,12 +14,13 @@ import { statusColour, statusLabel, statusTextColour } from '@/domain/status'
 import { withLive } from '@/domain/stream'
 import { useLiveMachine } from '@/floor/store'
 
-// Space the header (57 px), the navigation bar (57 px) and the hub's own
-// padding (16 px) take, so the map on its own fits one screen. A row with a
+// Space the header (57 px), the navigation bar (57 px), the hub's own
+// padding (16 px) and the room's walls and the floor's edge inside them
+// (14 px at most) take, so the map on its own fits one screen. A row with a
 // game gets an equal share of what's left after the gaps between rows, within
 // limits: no smaller than a finger can still pick out on the smallest phone,
 // no larger than reads well on the tablet. A row without one gets half.
-const CHROME = '130px'
+const CHROME = '144px'
 const ROW_MIN = '30px'
 const ROW_MAX = '6rem'
 // The tile's padding and border on each side, and the gap between tiles, in
@@ -35,17 +36,21 @@ const MOST_LINES = 2
  * The room as a grid, every game in the place it stands: juice's games in
  * their status's colour, live, and the others outlined in neutral. A tile
  * shows the game's name and nothing else; a screen reader hears its status.
- * Tapping one opens it (`onOpen`); the open one is outlined.
+ * Tapping one opens it (`onOpen`); the open one is outlined, and scrolled
+ * into view above the `clearance` px the sheet covers at the bottom of the
+ * screen, once that is known.
  */
 export function FloorMap({
   layout,
   tiles,
   open,
+  clearance,
   onOpen,
 }: {
   layout: Layout
   tiles: readonly Tile[]
   open: string | null
+  clearance: number | null
   onOpen: (assetId: string) => void
 }) {
   const list = useRef<HTMLUListElement>(null)
@@ -60,10 +65,16 @@ export function FloorMap({
   } as CSSProperties
 
   return (
-    <ul ref={list} aria-label="Floor map" className="grid text-xs leading-[1.1] font-medium md:text-base lg:text-lg" style={style}>
+    // The room: grey floor inside dark walls, so it stands apart from the list above it.
+    <ul
+      ref={list}
+      aria-label="Floor map"
+      className="grid rounded-sm border-2 border-foreground bg-floor p-0.5 text-xs leading-[1.1] font-medium md:border-3 md:p-1 md:text-base lg:text-lg"
+      style={style}
+    >
       {tiles.map((tile) => (
         <li key={tile.place.asset_id} className="flex" style={{ gridColumn: tile.place.column, gridRow: tile.place.row }}>
-          <MapTile tile={tile} room={room} open={tile.place.asset_id === open} onOpen={onOpen} />
+          <MapTile tile={tile} room={room} open={tile.place.asset_id === open} clearance={clearance} onOpen={onOpen} />
         </li>
       ))}
     </ul>
@@ -72,18 +83,18 @@ export function FloorMap({
 
 const TILE =
   'flex size-full items-center justify-center overflow-hidden rounded-sm border px-0.5 text-center outline-offset-1 focus-visible:outline-2 focus-visible:outline-ring'
-// The open game, picked out while its sheet is up. Scrolled into view clear
-// of the sheet (half the screen, standing on the bottom bar) when it opens.
-const OPEN = 'outline-3 outline-foreground scroll-mb-[calc(50dvh+var(--nav-bar)+0.5rem)]'
+// The open game, picked out while its sheet is up.
+const OPEN = 'outline-3 outline-foreground'
 
 interface TileProps {
   tile: Tile
   room: TileRoom | null
   open: boolean
+  clearance: number | null
   onOpen: (assetId: string) => void
 }
 
-function MapTile({ tile, room, open, onOpen }: TileProps) {
+function MapTile({ tile, room, open, clearance, onOpen }: TileProps) {
   const name = tileName(tile.place)
   const shown = useMemo(
     () => (room ? shortenInMiddle(name, (text) => wrapsWithin(text, room.lines, room.fitsOnALine)) : name),
@@ -91,12 +102,17 @@ function MapTile({ tile, room, open, onOpen }: TileProps) {
   )
   const lines = room?.lines ?? 1
   const ref = useRef<HTMLButtonElement>(null)
+  // Scrolled clear of the sheet (standing on the bottom bar) once, when it
+  // opens and has been measured: not again when it changes height later, or
+  // the page would jump back here from wherever the user has scrolled to.
+  const measured = clearance !== null
   useEffect(() => {
     // Not in a test's DOM, which has no layout to scroll.
-    if (open) ref.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [open])
+    if (open && measured) ref.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [open, measured])
   const button = {
     ref,
+    style: open && clearance !== null ? { scrollMarginBottom: `calc(${clearance}px + var(--nav-bar) + 0.5rem)` } : undefined,
     type: 'button' as const,
     'aria-haspopup': 'dialog' as const,
     'aria-expanded': open,
@@ -141,7 +157,11 @@ function MachineTile({
 }) {
   const { status } = withLive(read, useLiveMachine(read.asset_id))
   return (
-    <button {...button} style={{ backgroundColor: statusColour(status), color: statusTextColour(status) }} className={className}>
+    <button
+      {...button}
+      style={{ ...button.style, backgroundColor: statusColour(status), color: statusTextColour(status) }}
+      className={className}
+    >
       <TileText {...text} after={`, ${statusLabel(status)}`} />
     </button>
   )
@@ -204,7 +224,9 @@ function useTileRoom(list: RefObject<HTMLUListElement | null>, columns: number):
     const measure = () => {
       if (gone) return
       const css = getComputedStyle(element)
-      const width = (element.clientWidth - GAP * (columns - 1)) / columns - 2 * (TILE_PADDING + TILE_BORDER)
+      // clientWidth is inside the walls but takes in the floor's edge.
+      const inside = element.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+      const width = (inside - GAP * (columns - 1)) / columns - 2 * (TILE_PADDING + TILE_BORDER)
       // clientHeight is inside the border already.
       const height = element.querySelector('button')?.clientHeight ?? 0
       // `normal` has no number in it: then one line, rather than none.

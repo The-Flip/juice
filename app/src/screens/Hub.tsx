@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useFloorMap } from '@/api/floorMap'
-import type { FloorMap as Layout, Machine } from '@/api/schema'
+import type { FloorMap as Layout } from '@/api/schema'
 import { useMachines } from '@/api/machines'
 import { FloorMap } from '@/components/FloorMap'
 import { GameSheet } from '@/components/GameSheet'
 import { LoadError } from '@/components/LoadError'
-import { floorTiles, openTile, openedHere, OPENED_HERE } from '@/domain/floorMap'
+import { NeedsAttention } from '@/components/NeedsAttention'
+import { floorTiles, openTile, openedHere, OPENED_HERE, type Tile } from '@/domain/floorMap'
 
 /** The hub (`/`), IA §3. Needs attention, open and close, and the counts arrive in later steps. */
 export function Hub() {
@@ -29,33 +30,34 @@ function TheFloorNow() {
   const sheet = useOpenGame()
   const failed = map.isError ? map : machines.isError ? machines : null
   const error = failed && <LoadError error={failed.error} retrying={failed.isFetching} />
-  if (!map.data || !machines.data) return error ?? <p className="px-4 text-muted-foreground">Loading the floor…</p>
-  // A read that failed after one that worked (a reconnect's re-read): the map
-  // stays, as it last was, with the error above it. The tablet is left alone all day.
+  if (!machines.data) return error ?? <p className="px-4 text-muted-foreground">Loading the floor…</p>
+  const tiles = map.data ? floorTiles(map.data, machines.data) : []
+  // A read that failed after one that worked (a reconnect's re-read): what was
+  // read stays, as it last was, with the error above it. The tablet is left
+  // alone all day.
   return (
     <>
       {error}
-      {map.data.places.length === 0 ? (
+      {/* Above the map, pushing it down rather than shrinking it: the page
+          scrolls. Not waiting on the map: what needs someone matters more. */}
+      <NeedsAttention
+        machines={machines.data}
+        readAt={machines.dataUpdatedAt}
+        onTheMap={(assetId) => openTile(tiles, assetId) !== null}
+        onOpen={sheet.open}
+      />
+      {!map.data ? (
+        !error && <p className="px-4 text-muted-foreground">Loading the floor…</p>
+      ) : map.data.places.length === 0 ? (
         <p className="px-4 text-muted-foreground">No floor layout yet.</p>
       ) : (
-        <TheMap layout={map.data} machines={machines.data} readAt={machines.dataUpdatedAt} sheet={sheet} />
+        <TheMap layout={map.data} tiles={tiles} readAt={machines.dataUpdatedAt} sheet={sheet} />
       )}
     </>
   )
 }
 
-function TheMap({
-  layout,
-  machines,
-  readAt,
-  sheet,
-}: {
-  layout: Layout
-  machines: readonly Machine[]
-  readAt: number
-  sheet: OpenGame
-}) {
-  const tiles = floorTiles(layout, machines)
+function TheMap({ layout, tiles, readAt, sheet }: { layout: Layout; tiles: readonly Tile[]; readAt: number; sheet: OpenGame }) {
   const open = openTile(tiles, sheet.game)
   // An address naming a game that isn't on the map (gone from it, or never
   // there) opens nothing, and loses the game, so back or a reload can't
@@ -65,11 +67,15 @@ function TheMap({
   useEffect(() => {
     if (nameless) forget()
   }, [nameless, forget])
+  // How much of the screen the sheet covers, above the bottom bar: null with none up.
+  const [covered, setCovered] = useState<number | null>(null)
+  const clearance = open ? covered : null
   return (
-    // While a sheet is up, room under the map so its last rows can scroll clear of it.
-    <div className={open ? 'pb-[50dvh]' : undefined}>
-      <FloorMap layout={layout} tiles={tiles} open={open?.place.asset_id ?? null} onOpen={sheet.open} />
-      <GameSheet tile={open} readAt={readAt} onClose={sheet.close} />
+    // While a sheet is up, room under the map for its last row to scroll clear
+    // of it, and no more: the sheet's own height, not a guess at it.
+    <div style={clearance !== null ? { paddingBottom: clearance } : undefined}>
+      <FloorMap layout={layout} tiles={tiles} open={open?.place.asset_id ?? null} clearance={clearance} onOpen={sheet.open} />
+      <GameSheet tile={open} readAt={readAt} onClose={sheet.close} onHeight={setCovered} />
     </div>
   )
 }

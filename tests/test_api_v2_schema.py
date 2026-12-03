@@ -87,6 +87,7 @@ _PATHS = {
     "GET /api/v2/machines": "/api/v2/machines",
     "GET /api/v2/machines/{asset_id}": "/api/v2/machines/M0001",
     "GET /api/v2/floor-map": "/api/v2/floor-map",
+    "GET /api/v2/infrastructure": "/api/v2/infrastructure",
 }
 
 

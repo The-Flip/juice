@@ -8,9 +8,12 @@ test('a visitor sees the hub, Home in the bottom bar and Sign in, with no banner
   const home = navBar(page).getByRole('link', { name: 'Home' })
   await expect(home).toBeVisible()
   await expect(home).toHaveAttribute('aria-current', 'page')
-  // Along the bottom of the screen, within thumb reach.
-  const box = await navBar(page).boundingBox()
-  expect(box && box.y + box.height).toBe(page.viewportSize()?.height)
+  // Along the bottom of the screen, within thumb reach: once the page has
+  // settled, since the hub's list and map arrive after the bar.
+  await expect(async () => {
+    const box = await navBar(page).boundingBox()
+    expect(box && box.y + box.height).toBe(page.viewportSize()?.height)
+  }).toPass()
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
   await expect(page.getByText('Your session ended')).toHaveCount(0)

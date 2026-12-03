@@ -187,7 +187,28 @@ class OperationPlan(Wire):
 #
 # Each frame names its kind in `type` and carries the connection's dense `seq`.
 # Anonymous subscribers get hello, reading_tick and resync_required; command
-# frames name people and go to signed-in subscribers only.
+# frames name people, and infrastructure frames name strips, so both go to
+# signed-in subscribers only.
+
+
+class Unreachable(Wire):
+    """Something on the floor juice can't reach (§4, `infrastructure`): a strip,
+    or the collector itself, with the machines it darkens."""
+
+    # Null for the collector.
+    device_id: str | None
+    name: str
+    kind: Literal["unreachable_device", "collector_offline", "collector_silent"]
+    # When juice marked it; null for a collector that hasn't connected since boot.
+    since: str | None
+    affects: list[str]
+
+
+class InfrastructureList(Wire):
+    """`GET /api/v2/infrastructure`: what juice can't reach, as it stands.
+    Empty for anonymous callers."""
+
+    infrastructure: list[Unreachable]
 
 
 class StreamHello(Wire, tag_field="type", tag="hello"):
@@ -198,6 +219,17 @@ class StreamHello(Wire, tag_field="type", tag="hello"):
     # The bulk operation running when the subscriber joined; always null for
     # anonymous subscribers.
     current_operation: BulkOperation | None
+    # What juice can't reach as the subscriber joined; always empty for
+    # anonymous subscribers. An `infrastructure` frame follows each change.
+    infrastructure: list[Unreachable]
+
+
+class InfrastructureFrame(Wire, tag_field="type", tag="infrastructure"):
+    """The whole list of what juice can't reach, each time it changes.
+    Signed-in subscribers only: strip names are operational detail."""
+
+    seq: int
+    infrastructure: list[Unreachable]
 
 
 class TickMachine(Wire):
@@ -257,7 +289,9 @@ class ResyncRequired(Wire, tag_field="type", tag="resync_required"):
     seq: int
 
 
-StreamFrame = StreamHello | ReadingTick | CommandEvent | OperationFrame | ResyncRequired
+StreamFrame = (
+    StreamHello | ReadingTick | CommandEvent | OperationFrame | ResyncRequired | InfrastructureFrame
+)
 
 
 # --- POST /machines/{asset_id}/power and /reboot (§6) -------------------------
@@ -369,6 +403,7 @@ RESPONSES: dict[str, Any] = {
     "GET /api/v2/machines": MachineList,
     "GET /api/v2/machines/{asset_id}": Machine,
     "GET /api/v2/floor-map": FloorMap,
+    "GET /api/v2/infrastructure": InfrastructureList,
     "GET /api/v2/stream": StreamFrame,
     # 202; a 200 is `AlreadyThere` (below), told apart by the status.
     "POST /api/v2/machines/{asset_id}/power": CommandAccepted,

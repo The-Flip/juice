@@ -72,7 +72,9 @@ export function startFloorStream(resync: () => Promise<unknown>, commandEnded: (
       floor.setConnection('live')
       if (frame.current_operation) floor.takeOperation(frame.current_operation)
       else floor.noOperationRunning()
+      floor.takeUnreachable(frame.infrastructure)
     }
+    if (frame.type === 'infrastructure') floor.takeUnreachable(frame.infrastructure)
     if (frame.type === 'operation') floor.takeOperation(frame.operation)
     if (frame.type === 'reading_tick') floor.takeTick(frame)
     if (frame.type === 'command') {

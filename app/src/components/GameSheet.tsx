@@ -1,4 +1,5 @@
 import { Lock } from 'lucide-react'
+import { useCallback } from 'react'
 import { Link } from 'react-router'
 import type { Machine } from '@/api/schema'
 import { MachineActions } from '@/components/MachineActions'
@@ -14,13 +15,36 @@ import { useNow } from '@/lib/useNow'
  * A game tapped on the floor map, in a half-screen sheet over it
  * (docs/app-v2/floor_map.md, "Tapping a game"). None open when `tile` is null.
  * It leaves the map usable: tapping another game switches the sheet to it
- * (the map's tap does that), and a tap anywhere else closes it.
+ * (the map's tap does that), and a tap anywhere else closes it. `onHeight`
+ * is told how tall it stands, in px, as that changes, and null once it is gone.
  */
-export function GameSheet({ tile, readAt, onClose }: { tile: Tile | null; readAt: number; onClose: () => void }) {
+export function GameSheet({
+  tile,
+  readAt,
+  onClose,
+  onHeight,
+}: {
+  tile: Tile | null
+  readAt: number
+  onClose: () => void
+  onHeight: (px: number | null) => void
+}) {
+  const measured = useCallback(
+    (element: HTMLElement | null) => {
+      if (!element || typeof ResizeObserver === 'undefined') return
+      const observer = new ResizeObserver(() => onHeight(element.offsetHeight))
+      observer.observe(element)
+      return () => {
+        observer.disconnect()
+        onHeight(null)
+      }
+    },
+    [onHeight],
+  )
   return (
     <Sheet open={tile !== null} onOpenChange={(open) => open || onClose()} modal={false}>
       {tile && (
-        <SheetContent onInteractOutside={(event) => keepsItOpen(event.target) && event.preventDefault()}>
+        <SheetContent ref={measured} onInteractOutside={(event) => keepsItOpen(event.target) && event.preventDefault()}>
           {/* Keyed: a message or a question about one game never carries over to the next. */}
           <GameSheetBody key={tile.place.asset_id} tile={tile} readAt={readAt} />
         </SheetContent>

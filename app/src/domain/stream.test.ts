@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Machine, ReadingTick, StreamFrame, TickMachine } from '@/api/schema'
 import { applyTick, follow, NEW_LINK, reconnectDelay, resyncDelay, withLive } from './stream'
 
-const hello = (seq: number, epoch = 'e1'): StreamFrame => ({ type: 'hello', seq, epoch, current_operation: null })
+const hello = (seq: number, epoch = 'e1'): StreamFrame => ({ type: 'hello', seq, epoch, current_operation: null, infrastructure: [] })
 const resync = (seq: number): StreamFrame => ({ type: 'resync_required', seq })
 
 function tickMachine(fields: Partial<TickMachine> = {}): TickMachine {
