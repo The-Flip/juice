@@ -53,6 +53,27 @@ export function statusColour(status: Status): string {
   }
 }
 
+/**
+ * The colour of text on a status's colour, as on a floor map tile: light on
+ * Off, the one dark status colour, and dark on the rest. White on the normal
+ * blue would fall short of the contrast the dim floor needs.
+ */
+export function statusTextColour(status: Status): string {
+  switch (status) {
+    case 'off':
+      return 'var(--primary-foreground)'
+    case 'unreachable':
+    case 'no_draw':
+    case 'powered':
+    case 'attract':
+    case 'playing':
+    case 'abandoned':
+      return 'var(--foreground)'
+    default:
+      return unknownStatus(status)
+  }
+}
+
 function unknownStatus(status: never): never {
   throw new Error(`unknown status: ${String(status)}`)
 }

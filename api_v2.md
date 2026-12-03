@@ -238,9 +238,12 @@ juice's own name and the rest have `null`; so can a game FlipFix no longer
 knows. A game on an outlet but not placed is simply absent.
 
 **Whether juice controls a game is not in this payload.** Join a place to the
-floor by `asset_id`: a game the floor has is a machine with a status; one it
-doesn't is a game juice does not monitor. That changes whenever an outlet is
-relabelled, and the stream says so live, where this read would go stale.
+machines (`GET /api/v2/machines`) by `asset_id`: a game there is a machine with
+a status, which the stream's ticks keep current; one that isn't is a game juice
+does not monitor. That changes whenever an outlet is relabelled. The stream
+says nothing of it, so a client learns of it by reading the machines again,
+as it does on every reconnect; it changes too rarely (a game moving) to need
+more, and a flag in this payload, read once, would never learn of it at all.
 
 The same for every caller: where a game stands is not sensitive.
 

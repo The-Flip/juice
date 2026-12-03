@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { ApiError } from '@/api/client'
-import type { BulkOperation, Machine, OperationPlan, PowerEvent } from '@/api/schema'
+import type { BulkOperation, FloorMap as Layout, Machine, OperationPlan, PowerEvent } from '@/api/schema'
+import { FloorMap } from '@/components/FloorMap'
 import { Header } from '@/components/Header'
 import { LoadError } from '@/components/LoadError'
 import { ActionsPanel } from '@/components/MachineActions'
@@ -15,7 +16,7 @@ import { SessionEndedBanner } from '@/components/SessionEndedBanner'
 import { recentEntries, recentLoadProblem } from '@/domain/events'
 import { planText, startRefusalText, type HeardOperation, type OpenAndClose, type StopButton } from '@/domain/operations'
 import { commandLine, hasEnded, refusalText, type Kind, type Phase, type TrackedCommand } from '@/domain/commands'
-import { STATUSES, type Status } from '@/domain/status'
+import { STATUSES, statusLabel, type Status } from '@/domain/status'
 import { useNow } from '@/lib/useNow'
 
 /**
@@ -59,6 +60,11 @@ export function States() {
               </li>
             ))}
           </ul>
+        </Example>
+      </Section>
+      <Section title="Floor map">
+        <Example label="every status; not monitored; a long name, shortened in the middle; a game nobody has named; an empty row at half height">
+          <FloorMap layout={MAP_EXAMPLE} machines={MAP_MACHINES} />
         </Example>
       </Section>
       <Section title="Machine row">
@@ -274,6 +280,30 @@ export function States() {
     </main>
   )
 }
+
+// Four across: the seven statuses, then the games that aren't juice's, with
+// row 3 left empty.
+const MAP_EXAMPLE: Layout = {
+  columns: 4,
+  rows: 4,
+  places: [
+    ...STATUSES.map((status, i) => ({
+      asset_id: `S${i}`,
+      column: (i % 4) + 1,
+      row: Math.floor(i / 4) + 1,
+      name: statusLabel(status),
+      short_name: null,
+    })),
+    { asset_id: 'M0028', column: 4, row: 2, name: 'Indiana Jones: The Pinball Adventure', short_name: null },
+    { asset_id: 'M0025', column: 1, row: 4, name: 'The Sports Zone', short_name: null },
+    { asset_id: 'M0099', column: 2, row: 4, name: null, short_name: null },
+  ],
+}
+
+const MAP_MACHINES: Machine[] = [
+  ...STATUSES.map((status, i) => example({ asset_id: `S${i}`, name: statusLabel(status), status })),
+  example({ asset_id: 'M0028', name: 'Indiana Jones: The Pinball Adventure', status: 'playing', activity: 'playing' }),
+]
 
 function example(fields: Partial<Machine>): Machine {
   return {

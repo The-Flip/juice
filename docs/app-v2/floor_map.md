@@ -39,10 +39,12 @@ this document wins.
 - **Names are FlipFix's names**, the same as everywhere else in the app.
   FlipFix keeps a **short name** for many games ("Godzilla" for "Godzilla
   (Premium)", "Push-On" for "Push-On: The Prophets of the Extra-Life"), and a
-  tile uses it when there is one. A name that still doesn't fit is shortened
-  **in the middle** with an ellipsis, so its beginning and end both show
-  ("Indiana Jones: The…Adventure"). That rule is a plain function in
-  `src/domain/` with tests. Don't invent a third name: a game that needs a
+  tile uses it when there is one. A name **wraps onto a second line** where the
+  row is tall enough for two (phones), and stays on one where it isn't. One
+  that still doesn't fit is shortened **in the middle** with an ellipsis, so
+  its beginning and end both show ("Indiana Jones: The…Adventure"). Both rules
+  are plain functions in `src/domain/floorMap.ts` with tests; the tile measures
+  its own width in its own font. Don't invent a third name: a game that needs a
   shorter one gets it in FlipFix.
 - **Games juice doesn't control are on the map too.** These are games in
   FlipFix with no juice outlet. Their tile is a plain neutral colour: not
@@ -99,11 +101,11 @@ this document wins.
    `/floor`, and the layout changes too rarely to resend on every resync. Each
    place carries FlipFix's `name` and `short_name` (`juice/flipfix.py` now
    reads `short_name` too).
-4. **It does not say which games juice controls.** The app joins a place to
-   its floor store by asset id: a game there is a machine with a status, one
-   that isn't is "not monitored". Assignments change whenever an outlet is
-   relabelled, and the stream carries that live; a flag in a once-read map
-   would go stale.
+4. **It does not say which games juice controls.** The app joins each place
+   to `GET /api/v2/machines` by asset id (`floorTiles`): a game there is a
+   machine with a status, kept live by the stream's ticks like every list in
+   the app; one that isn't is "not monitored". The machines are re-read on
+   every reconnect, and a flag in a once-read map would go stale.
 5. Unchanged: status, the stream and the commands. A tile on the map is the
    same machine object the app already holds in its floor store.
 6. **The e2e fixture** (`tests/e2e/seed.py`) puts its own games in the
