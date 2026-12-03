@@ -3,7 +3,7 @@ import { Lock, Power, PowerOff, RotateCcw } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { Machine } from '@/api/schema'
 import { ApiError } from '@/api/client'
-import { sendCommand } from '@/api/commands'
+import { pressKey, sendCommand, useLatestPress } from '@/api/commands'
 import { useSession } from '@/api/me'
 import { Button } from '@/components/ui/button'
 import {
@@ -16,20 +16,20 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import {
-  alreadyText,
   askFirstText,
   asksFirst,
   currentCommand,
+  isSending,
   lockText,
   machineActions,
-  refusalText,
+  pressNotice,
   shownLine,
   type Kind,
   type Line,
   type MachineActions as Actions,
-  type Notice,
 } from '@/domain/commands'
 import { useFloor, useHeardCommand } from '@/floor/store'
+import { useNow } from '@/lib/useNow'
 import { cn } from '@/lib/utils'
 
 /**
@@ -42,20 +42,24 @@ export function MachineActions({ machine, readAt }: { machine: Machine; readAt: 
   const heard = useHeardCommand(machine.asset_id)
   const command = currentCommand(machine, readAt, heard)
   const me = session?.kind === 'signed_in' ? session.actor : null
-  const [notice, setNotice] = useState<Notice | null>(null)
+  // The press is kept per machine, not here: a sheet switched to another
+  // game mid-press, and back, finds it still sending or answered.
+  const press = useLatestPress(machine.asset_id)
+  const sending = isSending(press)
+  const now = useNow(10_000)
   const queryClient = useQueryClient()
   const send = useMutation({
+    mutationKey: pressKey(machine.asset_id),
+    // Sent now or refused now, never held: by default a press made while the
+    // browser thinks it's offline waits, and goes out whenever the network is
+    // back, switching a game minutes after anyone asked.
+    networkMode: 'always',
     mutationFn: (kind: Kind) => sendCommand(machine.asset_id, kind),
-    onMutate: () => {
-      setNotice(null)
-      useFloor.getState().dismissCommand(machine.asset_id)
-    },
-    onSuccess: (answer, kind) => {
+    onMutate: () => useFloor.getState().dismissCommand(machine.asset_id),
+    onSuccess: (answer) => {
       if (answer.kind === 'accepted') useFloor.getState().takeAccepted(machine.asset_id, answer.accepted, me)
-      else setNotice({ text: alreadyText(kind), tone: 'done', at: Date.now() })
     },
-    onError: (error, kind) => {
-      setNotice({ text: refusalText(error, kind), tone: 'problem', at: Date.now() })
+    onError: (error) => {
       // Ask who is looking again, so an ended session gets its banner.
       if (error instanceof ApiError && error.status === 401) void queryClient.invalidateQueries({ queryKey: ['me'] })
     },
@@ -67,8 +71,8 @@ export function MachineActions({ machine, readAt }: { machine: Machine; readAt: 
     <ActionsPanel
       machine={machine}
       actions={actions}
-      line={shownLine(notice, command, me, send.isPending)}
-      sending={send.isPending}
+      line={shownLine(pressNotice(press, now), command, me, sending)}
+      sending={sending}
       onPress={(kind) => send.mutate(kind)}
     />
   )

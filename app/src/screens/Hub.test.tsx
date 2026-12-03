@@ -1,8 +1,8 @@
-import { focusManager } from '@tanstack/react-query'
+import { focusManager, onlineManager } from '@tanstack/react-query'
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { FloorMap, Machine } from '@/api/schema'
+import type { CommandAccepted, FloorMap, Machine } from '@/api/schema'
 import { useFloor } from '@/floor/store'
 import { json, renderAt, stubServer } from '@/test-render'
 
@@ -39,6 +39,15 @@ const MACHINES: Machine[] = [
   machine({ asset_id: 'M0018', name: 'Godzilla (Premium)', status: 'playing', activity: 'playing' }),
 ]
 
+const ACCEPTED: CommandAccepted = {
+  command_id: 'c1',
+  kind: 'turn_off',
+  expect: { relay: 'off' },
+  timeout_ms: 23_500,
+  stream: '/api/v2/stream',
+  terminal_phases: ['confirmed', 'failed', 'timed_out', 'refused', 'superseded'],
+}
+
 /** What a signed-in person is sent: the same machines, with where each is plugged in. */
 const WIRED: Machine[] = MACHINES.map((m, i) => ({ ...m, strip: 'Strip 4', outlet: i + 1 }))
 
@@ -46,9 +55,16 @@ function serve({
   map = async () => json(MAP),
   machines = async () => json({ machines: MACHINES }),
   me = visitor,
-}: { map?: () => Promise<Response>; machines?: () => Promise<Response>; me?: object } = {}) {
-  stubServer(async (input) => {
+  power = async () => json(ACCEPTED, 202),
+}: {
+  map?: () => Promise<Response>
+  machines?: () => Promise<Response>
+  me?: object
+  power?: (url: string) => Promise<Response>
+} = {}) {
+  return stubServer(async (input, init) => {
     const url = String(input)
+    if (init?.method === 'POST' && url.endsWith('/power')) return power(url)
     if (url === '/api/v2/me') return json(me)
     if (url === '/api/v2/floor-map') return map()
     if (url === '/api/v2/machines') return machines()
@@ -306,5 +322,102 @@ describe("a game's sheet", () => {
     await tap(/^Godzilla/)
     await userEvent.click(screen.getByRole('link', { name: 'Machines' }))
     expect(router.state.location.pathname).toBe('/machines')
+  })
+})
+
+describe("power from a game's sheet", () => {
+  async function tap(name: RegExp) {
+    await userEvent.click(within(await floorMap()).getByRole('button', { name }))
+  }
+
+  function actions() {
+    return within(screen.getByRole('dialog')).getByRole('region', { name: 'Actions' })
+  }
+
+  it('has On, Off and Reboot for someone who may switch machines, and sends the command', async () => {
+    const server = serve({ me: operator, machines: async () => json({ machines: WIRED }) })
+    renderAt('/')
+    await tap(/^Blackout/)
+    expect(within(actions()).getByRole('button', { name: 'On' })).toBeDisabled()
+    await userEvent.click(within(actions()).getByRole('button', { name: 'Off' }))
+    expect(server).toHaveBeenCalledWith('/api/v2/machines/M0013/power', expect.objectContaining({ method: 'POST' }))
+    expect(within(actions()).getByRole('status')).toHaveTextContent('Turning off')
+  })
+
+  it("says so to someone who can't switch machines", async () => {
+    serve({ me: { audience: 'authenticated', capabilities: [], name: 'Sam', email: 'sam@example.org' } })
+    renderAt('/')
+    await tap(/^Blackout/)
+    expect(actions()).toHaveTextContent('Your account can’t switch machines.')
+  })
+
+  it('gives a visitor no way to switch a game', async () => {
+    serve()
+    renderAt('/')
+    await tap(/^Blackout/)
+    expect(within(screen.getByRole('dialog')).queryByRole('region', { name: 'Actions' })).not.toBeInTheDocument()
+  })
+
+  it('asks first before turning off a game in play, and the sheet stays open for the answer', async () => {
+    const server = serve({ me: operator, machines: async () => json({ machines: WIRED }) })
+    renderAt('/')
+    await tap(/^Godzilla/)
+    await userEvent.click(within(actions()).getByRole('button', { name: 'Off' }))
+    // While it asks, the question alone is in front: the sheet is hidden from a screen reader behind it.
+    const question = await screen.findByRole('alertdialog')
+    await userEvent.click(within(question).getByRole('button', { name: /off/i }))
+    expect(server).toHaveBeenCalledWith('/api/v2/machines/M0018/power', expect.objectContaining({ method: 'POST' }))
+    expect(screen.getByRole('dialog', { name: 'Godzilla (Premium)' })).toBeInTheDocument()
+  })
+
+  it("starts the next game's sheet afresh: one game's refusal isn't another's", async () => {
+    serve({
+      me: operator,
+      machines: async () => json({ machines: WIRED }),
+      power: async () => json({ error: { code: 'not_controllable', message: 'the collector is offline' } }, 409),
+    })
+    renderAt('/')
+    await tap(/^Blackout/)
+    await userEvent.click(within(actions()).getByRole('button', { name: 'Off' }))
+    await vi.waitFor(() => expect(within(actions()).getByRole('status')).toHaveTextContent('Couldn’t turn off: the collector is offline'))
+    await tap(/^Godzilla/)
+    expect(screen.getByRole('dialog', { name: 'Godzilla (Premium)' })).toBeInTheDocument()
+    expect(within(actions()).getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it('keeps a press going across a switch to another game: back on it, still sending, then its refusal', async () => {
+    let refuse!: () => void
+    serve({
+      me: operator,
+      machines: async () => json({ machines: WIRED }),
+      power: () =>
+        new Promise((resolve) => {
+          refuse = () => resolve(json({ error: { code: 'not_controllable', message: 'the collector is offline' } }, 409))
+        }),
+    })
+    renderAt('/')
+    await tap(/^Blackout/)
+    await userEvent.click(within(actions()).getByRole('button', { name: 'Off' }))
+    await tap(/^Godzilla/)
+    await tap(/^Blackout/)
+    expect(within(actions()).getByRole('status')).toHaveTextContent('Sending…')
+    expect(within(actions()).getByRole('button', { name: 'Off' })).toBeDisabled()
+    await tap(/^Godzilla/)
+    await act(async () => refuse())
+    await tap(/^Blackout/)
+    expect(within(actions()).getByRole('status')).toHaveTextContent('Couldn’t turn off: the collector is offline')
+  })
+
+  it('sends a press at once even when the browser thinks it is offline, rather than holding it for later', async () => {
+    const server = serve({ me: operator, machines: async () => json({ machines: WIRED }) })
+    renderAt('/')
+    await tap(/^Blackout/)
+    onlineManager.setOnline(false)
+    try {
+      await userEvent.click(within(actions()).getByRole('button', { name: 'Off' }))
+      expect(server).toHaveBeenCalledWith('/api/v2/machines/M0013/power', expect.objectContaining({ method: 'POST' }))
+    } finally {
+      onlineManager.setOnline(true)
+    }
   })
 })

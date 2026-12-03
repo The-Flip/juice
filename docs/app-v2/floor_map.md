@@ -70,7 +70,12 @@ this document wins.
 - **The game's name in the sheet links to its machine page** (`/m/:asset_id`).
 - The sheet's buttons are the machine page's **On, Off and Reboot**, with the
   same command lifecycle, locks and refusals. Reuse that component; don't
-  build a second one.
+  build a second one. They sit at the bottom of the sheet, within reach of a
+  thumb (the machine page has them above the status). A press belongs to
+  its game, not to the sheet: switch to another game mid-press and back,
+  and the first is still sending, or says how it was answered, refusal
+  included. A command carries on with no sheet open; the tile changes when
+  a reading confirms it, and reopening the game says how a failed one ended.
 - For a game juice doesn't control, the sheet says so and has no buttons.
   For now its name links nowhere: the app doesn't know FlipFix's addresses,
   and a link to FlipFix's page belongs with the app's other FlipFix links.

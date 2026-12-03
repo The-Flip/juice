@@ -259,3 +259,44 @@ export function askFirstText(kind: Exclude<Kind, 'turn_on'>): { question: string
     ? { question: 'Reboot it anyway?', confirm: 'Reboot' }
     : { question: 'Turn it off anyway?', confirm: 'Turn off' }
 }
+
+/**
+ * The latest press of On, Off or Reboot on a machine, as its answer stands:
+ * waiting for it, a command accepted (the stream says how that goes),
+ * nothing to do because the machine was already that way, or refused. `at`
+ * is when it was pressed. Kept per machine, not per screen, so a sheet
+ * closed mid-press and opened again finds it where it got to.
+ */
+export type Press =
+  | { kind: Kind; at: number; answer: 'waiting' | 'accepted' | 'already' }
+  | { kind: Kind; at: number; answer: 'refused'; error: unknown }
+
+/** How long a press's answer stays under the buttons: long enough to come back to, short enough not to outlive the truth. */
+export const PRESS_NOTICE_MS = 60_000
+
+/**
+ * What a press has to say for itself under the buttons, beside what its
+ * command says, for a minute: after that the status above it is what's
+ * true (a strip switched by hand, a collector come back).
+ */
+export function pressNotice(press: Press | null, now: number): Notice | null {
+  if (!press || now - press.at > PRESS_NOTICE_MS) return null
+  switch (press.answer) {
+    case 'waiting':
+    case 'accepted':
+      return null
+    case 'already':
+      return { text: alreadyText(press.kind), tone: 'done', at: press.at }
+    case 'refused':
+      return { text: refusalText(press.error, press.kind), tone: 'problem', at: press.at }
+    default: {
+      const unknown: never = press
+      throw new Error(`unknown press: ${JSON.stringify(unknown)}`)
+    }
+  }
+}
+
+/** Whether a press is still waiting for juice's answer: the buttons wait with it. */
+export function isSending(press: Press | null): boolean {
+  return press?.answer === 'waiting'
+}

@@ -38,13 +38,23 @@ function TheFloorNow() {
       {map.data.places.length === 0 ? (
         <p className="px-4 text-muted-foreground">No floor layout yet.</p>
       ) : (
-        <TheMap layout={map.data} machines={machines.data} sheet={sheet} />
+        <TheMap layout={map.data} machines={machines.data} readAt={machines.dataUpdatedAt} sheet={sheet} />
       )}
     </>
   )
 }
 
-function TheMap({ layout, machines, sheet }: { layout: Layout; machines: readonly Machine[]; sheet: OpenGame }) {
+function TheMap({
+  layout,
+  machines,
+  readAt,
+  sheet,
+}: {
+  layout: Layout
+  machines: readonly Machine[]
+  readAt: number
+  sheet: OpenGame
+}) {
   const tiles = floorTiles(layout, machines)
   const open = openTile(tiles, sheet.game)
   // An address naming a game that isn't on the map (gone from it, or never
@@ -59,7 +69,7 @@ function TheMap({ layout, machines, sheet }: { layout: Layout; machines: readonl
     // While a sheet is up, room under the map so its last rows can scroll clear of it.
     <div className={open ? 'pb-[50dvh]' : undefined}>
       <FloorMap layout={layout} tiles={tiles} open={open?.place.asset_id ?? null} onOpen={sheet.open} />
-      <GameSheet tile={open} onClose={sheet.close} />
+      <GameSheet tile={open} readAt={readAt} onClose={sheet.close} />
     </div>
   )
 }

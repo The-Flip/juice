@@ -1,6 +1,7 @@
 import { Lock } from 'lucide-react'
 import { Link } from 'react-router'
 import type { Machine } from '@/api/schema'
+import { MachineActions } from '@/components/MachineActions'
 import { StatusChip } from '@/components/StatusChip'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { gameName, NOT_MONITORED_TEXT, type Tile } from '@/domain/floorMap'
@@ -15,12 +16,13 @@ import { useNow } from '@/lib/useNow'
  * It leaves the map usable: tapping another game switches the sheet to it
  * (the map's tap does that), and a tap anywhere else closes it.
  */
-export function GameSheet({ tile, onClose }: { tile: Tile | null; onClose: () => void }) {
+export function GameSheet({ tile, readAt, onClose }: { tile: Tile | null; readAt: number; onClose: () => void }) {
   return (
     <Sheet open={tile !== null} onOpenChange={(open) => open || onClose()} modal={false}>
       {tile && (
         <SheetContent onInteractOutside={(event) => keepsItOpen(event.target) && event.preventDefault()}>
-          <GameSheetBody tile={tile} />
+          {/* Keyed: a message or a question about one game never carries over to the next. */}
+          <GameSheetBody key={tile.place.asset_id} tile={tile} readAt={readAt} />
         </SheetContent>
       )}
     </Sheet>
@@ -37,10 +39,10 @@ function keepsItOpen(target: EventTarget | null): boolean {
 }
 
 /** What the sheet says about a game: its own, so the states gallery can show it without the sheet. */
-export function GameSheetBody({ tile }: { tile: Tile }) {
+export function GameSheetBody({ tile, readAt }: { tile: Tile; readAt: number }) {
   switch (tile.kind) {
     case 'machine':
-      return <MachineContents machine={tile.machine} />
+      return <MachineContents machine={tile.machine} readAt={readAt} />
     case 'not_monitored':
       return (
         <>
@@ -55,8 +57,12 @@ export function GameSheetBody({ tile }: { tile: Tile }) {
   }
 }
 
-/** A juice game: its status, live, and where it is plugged in for someone signed in. */
-function MachineContents({ machine: read }: { machine: Machine }) {
+/**
+ * A juice game: its status, live, where it is plugged in for someone signed
+ * in, and the machine page's On, Off and Reboot, at the bottom within reach
+ * of a thumb. `readAt` is when the machines were read.
+ */
+function MachineContents({ machine: read, readAt }: { machine: Machine; readAt: number }) {
   const machine = withLive(read, useLiveMachine(read.asset_id))
   const since = statusSinceText(machine, useNow())
   const lock = lockLabel(machine.lock_mode)
@@ -83,6 +89,10 @@ function MachineContents({ machine: read }: { machine: Machine }) {
           {wiring && <p className="text-muted-foreground">{wiring}</p>}
         </div>
       </SheetDescription>
+      {/* Room above the buttons for the line saying what the command is doing. */}
+      <div className="mt-6 empty:hidden">
+        <MachineActions machine={machine} readAt={readAt} />
+      </div>
     </>
   )
 }

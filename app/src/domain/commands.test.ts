@@ -10,6 +10,9 @@ import {
   lockText,
   machineActions,
   refusalText,
+  pressNotice,
+  isSending,
+  type Press,
   shownLine,
   type TrackedCommand,
 } from './commands'
@@ -297,5 +300,39 @@ describe('askFirstText', () => {
   it('asks, and names the button that goes ahead', () => {
     expect(askFirstText('turn_off')).toEqual({ question: 'Turn it off anyway?', confirm: 'Turn off' })
     expect(askFirstText('reboot')).toEqual({ question: 'Reboot it anyway?', confirm: 'Reboot' })
+  })
+})
+
+describe('pressNotice', () => {
+  const at = 1_000
+  const now = at + 5_000
+
+  it('is nothing before any press, while one waits, or once a command is accepted: the command speaks for it', () => {
+    expect(pressNotice(null, now)).toBeNull()
+    expect(pressNotice({ kind: 'turn_off', at, answer: 'waiting' }, now)).toBeNull()
+    expect(pressNotice({ kind: 'turn_off', at, answer: 'accepted' }, now)).toBeNull()
+  })
+
+  it('says a machine was already that way', () => {
+    expect(pressNotice({ kind: 'turn_on', at, answer: 'already' }, now)).toEqual({ text: 'Already on.', tone: 'done', at })
+  })
+
+  it('gives a refusal its reason', () => {
+    const press: Press = { kind: 'turn_off', at, answer: 'refused', error: new ApiError(403, 'forbidden', 'x') }
+    expect(pressNotice(press, now)).toEqual({ text: 'Your account can’t switch machines.', tone: 'problem', at })
+  })
+
+  it('stops saying it after a minute: by then the status above says what is true', () => {
+    const press: Press = { kind: 'turn_on', at, answer: 'already' }
+    expect(pressNotice(press, at + 60_000)).not.toBeNull()
+    expect(pressNotice(press, at + 60_001)).toBeNull()
+  })
+})
+
+describe('isSending', () => {
+  it('is a press still waiting for its answer, and nothing else', () => {
+    expect(isSending({ kind: 'reboot', at: 1, answer: 'waiting' })).toBe(true)
+    expect(isSending({ kind: 'reboot', at: 1, answer: 'accepted' })).toBe(false)
+    expect(isSending(null)).toBe(false)
   })
 })

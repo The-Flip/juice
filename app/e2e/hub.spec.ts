@@ -190,8 +190,8 @@ test.describe('tapping a game', () => {
   })
 })
 
-test.describe('live', () => {
-  // Both tests switch the same game: one at a time.
+test.describe('switching Jurassic Park', () => {
+  // Every test here switches the same game: one at a time.
   test.describe.configure({ mode: 'serial' })
   test.afterEach(async ({ request }) => {
     await power(request, true)
@@ -217,5 +217,51 @@ test.describe('live', () => {
     await expect(jurassic).not.toContainText('Off')
     await power(request, false)
     await expect(jurassic).toContainText('Off')
+  })
+
+  test('signed in, a game is switched off and on from its sheet, and its tile follows', async ({ page, request }) => {
+    await power(request, true)
+    await page.goto('/app/')
+    await signIn(page)
+    await openSheet(page, 'Jurassic Park')
+    const actions = sheet(page, 'Jurassic Park').getByRole('region', { name: 'Actions' })
+    await expect(actions.getByRole('button', { name: 'On' })).toBeDisabled()
+    await actions.getByRole('button', { name: 'Off' }).click()
+    await expect(actions.getByRole('status')).toHaveText('Turned off')
+    await expect(tile(page, 'Jurassic Park')).toContainText('Off')
+    await expect(actions.getByRole('button', { name: 'Off' })).toBeDisabled()
+    await expectNoAxeViolations(page)
+    await actions.getByRole('button', { name: 'On' }).click()
+    await expect(actions.getByRole('status')).toHaveText('Turned on')
+    await expect(tile(page, 'Jurassic Park')).not.toContainText('Off')
+  })
+
+  test('a reboot from the sheet goes off and comes back on', async ({ page, request }) => {
+    await power(request, true)
+    await page.goto('/app/')
+    await signIn(page)
+    await openSheet(page, 'Jurassic Park')
+    const actions = sheet(page, 'Jurassic Park').getByRole('region', { name: 'Actions' })
+    await actions.getByRole('button', { name: 'Reboot' }).click()
+    await expect(actions.getByRole('status')).toContainText('Rebooting…')
+    await expect(actions.getByRole('status')).toHaveText('Rebooted', { timeout: 15_000 })
+  })
+
+  test('a visitor has no way to switch a game from its sheet', async ({ page }) => {
+    await page.goto('/app/')
+    await openSheet(page, 'Jurassic Park')
+    await expect(sheet(page, 'Jurassic Park')).toBeVisible()
+    await expect(sheet(page, 'Jurassic Park').getByRole('region', { name: 'Actions' })).toHaveCount(0)
+  })
+
+  test('the whole sheet fits on the smallest phone, signed in', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 })
+    await page.goto('/app/')
+    await signIn(page)
+    await openSheet(page, 'Jurassic Park')
+    const open = sheet(page, 'Jurassic Park')
+    await expect(open.getByRole('button', { name: 'Reboot' })).toBeVisible()
+    // Nothing to scroll inside it.
+    expect(await open.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(true)
   })
 })

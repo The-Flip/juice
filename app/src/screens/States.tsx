@@ -351,7 +351,7 @@ function SheetExample({ tile }: { tile: Tile }) {
   return (
     <div className="relative flex max-w-md flex-col gap-3 rounded-t-lg border border-b-0 p-4">
       <Sheet open>
-        <GameSheetBody tile={tile} />
+        <GameSheetBody tile={tile} readAt={0} />
       </Sheet>
     </div>
   )
