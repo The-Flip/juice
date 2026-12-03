@@ -16,6 +16,8 @@ function Sheet(props: React.ComponentProps<typeof SheetPrimitive.Root>) {
 }
 
 function SheetContent({ className, children, ...props }: React.ComponentProps<typeof SheetPrimitive.Content>) {
+  // What had the focus when it opened, which gets it back when it closes.
+  const opener = React.useRef<HTMLElement | null>(null)
   return (
     <SheetPrimitive.Portal>
       <SheetPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
@@ -25,7 +27,14 @@ function SheetContent({ className, children, ...props }: React.ComponentProps<ty
         data-slot="sheet-content"
         onOpenAutoFocus={(event) => {
           event.preventDefault()
+          opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
           if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus()
+        }}
+        // Back to what opened it, without scrolling to it: closing leaves the
+        // page where the user left it, wherever that opener now is.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          opener.current?.focus({ preventScroll: true })
         }}
         className={cn(
           'fixed inset-x-0 bottom-(--nav-bar) z-50 mx-auto flex outline-none max-h-[50dvh] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-t-lg border border-b-0 bg-background p-4 md:text-lg data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom',

@@ -60,7 +60,10 @@ this document wins.
   button closes it. There is no shade over the map. A link outside it (the
   bottom bar) goes where it leads. The sheet stands on the bottom bar rather
   than covering it, and the map's last rows scroll clear of it, and no
-  further: the room left under the map is the sheet's own height.
+  further: the room left under the map is the sheet's own height. Closing
+  it leaves the page where it is: not back where it was when the sheet
+  opened, and not pulled up by the room going (that stays until it has
+  scrolled out of view).
 - **The open game is in the address** (`/?game=M0018`), so the phone's back
   gesture closes the sheet, coming back from the machine page finds it open,
   and a reload keeps it. Switching games replaces the address rather than
@@ -105,6 +108,21 @@ this document wins.
 - A game's row opens its sheet, as its tile does; one with no place on the map
   goes to its machine page. Reboot is in the sheet: row, then Reboot, is the
   same two taps as the IA's button and its confirmation.
+
+### Counts and key (step 6)
+
+- Under the map: how many of juice's games are **on** ("24 on", no total:
+  the relay; a game juice can't reach has none), **playing**, and
+  **problems** (the games in Needs attention, so the two can't disagree), and
+  **unreachable** only when there are any, kept apart from problems as
+  `/floor`'s counts keep it. Counted in the app from the live statuses, so
+  they move with the tiles. They count every game juice has an outlet for,
+  on the map or not, as the Machines page does.
+- Only with the map: they sit under it, and a hub whose map can't be read
+  shows the error in its place.
+- Then a **key** to every colour a tile can be, Attract and Powered sharing
+  one, and "Not monitored by juice". Those games are in the key and **not in
+  the counts**: nobody acts on how many there are.
 
 ### Editing the map
 
@@ -195,8 +213,6 @@ now, it is a juice game on the map with no change to the layout.
   is a missing position something the hub flags?
 - **A game juice doesn't control: what does its sheet link to?** Nothing yet
   (step 3). FlipFix's page is the obvious candidate.
-- **Do the counts include those games?** "Not monitored" is a count of its
-  own in the prototype; the API's `counts` know nothing about them.
 - **By location on the Machines page** (IA §4) needed the strips' floor order,
   which nothing records (IA §8 gap 7). Map positions may answer it better:
   sort by row, then column.

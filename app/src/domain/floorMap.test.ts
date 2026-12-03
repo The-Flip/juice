@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { FloorMap, Machine, Place } from '@/api/schema'
-import { floorTiles, gameName, openTile, openedHere, rowSizes, shortenInMiddle, tileName, wrapsWithin } from './floorMap'
+import { statusColour, STATUSES } from './status'
+import { floorTiles, gameName, MAP_KEY, openTile, openedHere, rowSizes, shortenInMiddle, tileName, wrapsWithin } from './floorMap'
 
 function place(fields: Partial<Place> & Pick<Place, 'asset_id' | 'column' | 'row'>): Place {
   return { name: `Game ${fields.asset_id}`, short_name: null, ...fields }
@@ -185,5 +186,14 @@ describe('openedHere', () => {
     expect(openedHere(null)).toBe(false)
     expect(openedHere({ backTo: '/machines' })).toBe(false)
     expect(openedHere('opened')).toBe(false)
+  })
+})
+
+describe('MAP_KEY', () => {
+  it('has every colour a tile can be, once each, and the games juice doesn’t monitor', () => {
+    const colours = MAP_KEY.flatMap((entry) => (entry.status ? [statusColour(entry.status)] : []))
+    expect(new Set(colours)).toEqual(new Set(STATUSES.map(statusColour)))
+    expect(colours).toHaveLength(new Set(colours).size)
+    expect(MAP_KEY.filter((entry) => entry.status === null).map((entry) => entry.label)).toEqual(['Not monitored by juice'])
   })
 })

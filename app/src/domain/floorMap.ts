@@ -1,6 +1,7 @@
 // The floor map (docs/app-v2/floor_map.md): the room as a grid, every game in
 // the place it stands, as plain functions.
 import type { FloorMap, Machine, Place } from '@/api/schema'
+import { statusLabel, type Status } from './status'
 
 /**
  * One game on the map. A game juice has a machine for has a status; one it
@@ -100,6 +101,19 @@ export function gameName(tile: Tile): string {
 
 /** What a game juice has no outlet for says about itself, on its tile's sheet. */
 export const NOT_MONITORED_TEXT = 'juice doesn’t monitor this game: it has no outlet in juice.'
+
+/**
+ * The map's colour key, under it: one entry per colour a tile can be, the
+ * busiest first. Attract and Powered share a colour, so they share an entry;
+ * `null` is a game juice doesn't monitor, which has no status.
+ */
+export const MAP_KEY: readonly { label: string; status: Status | null }[] = [
+  ...(['playing', 'attract', 'abandoned', 'no_draw', 'off', 'unreachable'] as const).map((status) => ({
+    label: status === 'attract' ? `${statusLabel('attract')} or ${statusLabel('powered')}` : statusLabel(status),
+    status,
+  })),
+  { label: 'Not monitored by juice', status: null },
+]
 
 /** What the hub puts in the navigation's state when it opens a sheet. */
 export const OPENED_HERE = { sheet: 'opened' } as const

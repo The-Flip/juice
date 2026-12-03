@@ -7,6 +7,7 @@ import type { Status } from '@/domain/status'
 import type { BulkOperation, CommandAccepted, CommandEvent, Machine, ReadingTick, TickMachine, Unreachable } from '@/api/schema'
 import { gamesNeedingAttention } from '@/domain/attention'
 import { hasEnded, type Heard, type TrackedCommand } from '@/domain/commands'
+import { floorCounts, type FloorCounts } from '@/domain/counts'
 import { hearMine, keptOperation, laterWord, type HeardOperation } from '@/domain/operations'
 import { applyTick, type LiveMachines } from '@/domain/stream'
 
@@ -239,4 +240,9 @@ export function useUnreachable(): readonly Unreachable[] {
  */
 export function useGamesNeedingAttention(machines: readonly Machine[], readAt: number): string[] {
   return useFloor(useShallow((state) => gamesNeedingAttention(machines, state.live, state.commands, readAt)))
+}
+
+/** The floor's headline counts (`floorCounts`), redrawn only when one of them changes. */
+export function useFloorCounts(machines: readonly Machine[], readAt: number): FloorCounts {
+  return useFloor(useShallow((state) => floorCounts(machines, state.live, state.commands, readAt)))
 }

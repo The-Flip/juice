@@ -152,6 +152,25 @@ test.describe('needs attention', () => {
   })
 })
 
+test.describe('counts and key', () => {
+  test('below the map, the counts agree with the tiles, and the key has every colour', async ({ page }) => {
+    await page.goto('/app/')
+    await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
+    const counts = page.getByRole('list', { name: 'Counts' })
+    await expect(counts.getByRole('listitem').first()).toHaveText(/^\d+ on$/)
+    // Playing, counted from the tiles' own names ("Jurassic Park, Playing"):
+    // the same, since the fixture has every juice game on the map.
+    const playing = await floorMap(page).getByRole('button', { name: /, Playing$/ }).count()
+    await expect(counts.getByRole('listitem').nth(1)).toHaveText(`${playing} playing`)
+    await expect(page.getByRole('list', { name: 'Key' }).getByRole('listitem')).toHaveCount(7)
+    // Below the map, not beside it.
+    const map = await floorMap(page).boundingBox()
+    const top = await counts.boundingBox()
+    expect(map && top && top.y).toBeGreaterThanOrEqual((map?.y ?? 0) + (map?.height ?? 0))
+    await expectNoAxeViolations(page)
+  })
+})
+
 test.describe('tapping a game', () => {
   test('a visitor sees its status, not its strip or outlet, and goes on to its page', async ({ page }) => {
     await page.goto('/app/')
@@ -209,19 +228,113 @@ test.describe('tapping a game', () => {
 
   test('a game in the last row opens above the sheet, and the bottom bar stays in reach', async ({ page }) => {
     await page.goto('/app/')
-    // High Score stands in the room's last row.
-    await openSheet(page, 'High Score')
-    // Measured once the sheet has slid in and the page has scrolled.
+    await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
+    // High Score stands in the room's last row. Put it just above the bottom
+    // bar, where the sheet will open over it, as a thumb scrolling down would.
+    const highScore = tile(page, 'High Score').getByRole('button')
+    await highScore.evaluate((element) => {
+      if (!(element instanceof HTMLElement)) return
+      element.style.scrollMarginBottom = 'calc(var(--nav-bar) + 4px)'
+      element.scrollIntoView({ block: 'end' })
+      element.style.scrollMarginBottom = ''
+    })
+    const before = await page.evaluate(() => window.scrollY)
+    await highScore.click()
+    // Measured once the sheet has slid in and the page has scrolled the game
+    // clear of it, and no further than that.
     await expect(async () => {
       const open = await sheet(page, 'High Score').boundingBox()
       const game = await tile(page, 'High Score').boundingBox()
       const bar = await page.getByRole('navigation', { name: 'Main' }).boundingBox()
       if (!open || !game || !bar) throw new Error('the sheet, the tile or the bar is not on screen')
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(before)
       expect(game.y + game.height).toBeLessThanOrEqual(open.y)
-      // Scrolled no further than that: no empty floor between the last row and the sheet.
       expect(open.y - (game.y + game.height)).toBeLessThanOrEqual(16)
       expect(open.y + open.height).toBeLessThanOrEqual(bar.y)
     }).toPass()
+    // The page goes no further than it needs to: scrolled to its end, what is
+    // under the map ends just above the sheet, with no empty space between.
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await expect(async () => {
+      const open = await sheet(page, 'High Score').boundingBox()
+      const end = await page.getByRole('list', { name: 'Key' }).boundingBox()
+      if (!open || !end) throw new Error('the sheet or the key is not on screen')
+      expect(end.y + end.height).toBeLessThanOrEqual(open.y)
+      expect(open.y - (end.y + end.height)).toBeLessThanOrEqual(16)
+    }).toPass()
+  })
+
+  test('closing the sheet leaves the page where it is, scrolled to the end', async ({ page }) => {
+    await page.goto('/app/')
+    await openSheet(page, 'High Score')
+    await expect(sheet(page, 'High Score')).toBeVisible()
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const before = await page.evaluate(() => window.scrollY)
+    await sheet(page, 'High Score').getByRole('button', { name: 'Close' }).click()
+    await expect(sheet(page, 'High Score')).toBeHidden()
+    await page.waitForTimeout(300)
+    expect(await page.evaluate(() => window.scrollY)).toBe(before)
+  })
+
+  test('closing the sheet leaves the page where it is, scrolled away from the game', async ({ page }) => {
+    await page.goto('/app/')
+    await needsAttention(page).getByRole('button', { name: /^Comet/ }).click()
+    await expect(sheet(page, 'Comet')).toBeVisible()
+    // Down the map, the list that opened it scrolled out of view.
+    await page.evaluate(() => window.scrollBy(0, 400))
+    const before = await page.evaluate(() => window.scrollY)
+    await sheet(page, 'Comet').getByRole('button', { name: 'Close' }).click()
+    await expect(sheet(page, 'Comet')).toBeHidden()
+    await page.waitForTimeout(300)
+    expect(await page.evaluate(() => window.scrollY)).toBe(before)
+  })
+
+  test('back with a sheet open, as the phone’s gesture does, leaves the page where it is', async ({ page }) => {
+    await page.goto('/app/')
+    await needsAttention(page).getByRole('button', { name: /^Comet/ }).click()
+    await expect(sheet(page, 'Comet')).toBeVisible()
+    await page.evaluate(() => window.scrollBy(0, 400))
+    const before = await page.evaluate(() => window.scrollY)
+    await page.goBack()
+    await expect(sheet(page, 'Comet')).toBeHidden()
+    await page.waitForTimeout(300)
+    expect(await page.evaluate(() => window.scrollY)).toBe(before)
+  })
+
+  test('back from a game’s page, reached from its sheet, finds the hub where it was', async ({ page }) => {
+    await page.goto('/app/')
+    await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
+    await page.evaluate(() => window.scrollTo(0, 300))
+    await openSheet(page, 'Funhouse')
+    await expect(sheet(page, 'Funhouse')).toBeVisible()
+    const before = await page.evaluate(() => window.scrollY)
+    expect(before).toBeGreaterThan(0)
+    await sheet(page, 'Funhouse').getByRole('link', { name: 'Funhouse' }).click()
+    await expect(page).toHaveURL(/\/app\/m\//)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.goBack()
+    await expect(sheet(page, 'Funhouse')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before)
+  })
+
+  test('other pages’ back still finds its place after a sheet was open', async ({ page }) => {
+    await page.goto('/app/')
+    await openSheet(page, 'Comet')
+    await expect(sheet(page, 'Comet')).toBeVisible()
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Machines' }).click()
+    const list = page.getByRole('list', { name: 'Machines' })
+    await expect(list).toBeVisible()
+    const last = list.getByRole('link').last()
+    await last.scrollIntoViewIfNeeded()
+    const before = await page.evaluate(() => window.scrollY)
+    expect(before).toBeGreaterThan(0)
+    await last.click()
+    await expect(page).toHaveURL(/\/app\/m\//)
+    // Read from the top, so only the browser's memory of the list can put it back.
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.goBack()
+    await expect(list).toBeVisible()
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before)
   })
 
   test('the bottom bar works with a sheet open', async ({ page }) => {

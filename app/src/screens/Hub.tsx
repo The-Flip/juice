@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useFloorMap } from '@/api/floorMap'
-import type { FloorMap as Layout } from '@/api/schema'
+import type { FloorMap as Layout, Machine } from '@/api/schema'
 import { useMachines } from '@/api/machines'
+import { CountsAndKey } from '@/components/CountsAndKey'
 import { FloorMap } from '@/components/FloorMap'
 import { GameSheet } from '@/components/GameSheet'
 import { LoadError } from '@/components/LoadError'
 import { NeedsAttention } from '@/components/NeedsAttention'
 import { floorTiles, openTile, openedHere, OPENED_HERE, type Tile } from '@/domain/floorMap'
 
-/** The hub (`/`), IA §3. Needs attention, open and close, and the counts arrive in later steps. */
+/** The hub (`/`), IA §3: needs attention, then the floor map with its counts and key. */
 export function Hub() {
   return (
     <main className="py-2 md:px-4">
@@ -51,13 +52,25 @@ function TheFloorNow() {
       ) : map.data.places.length === 0 ? (
         <p className="px-4 text-muted-foreground">No floor layout yet.</p>
       ) : (
-        <TheMap layout={map.data} tiles={tiles} readAt={machines.dataUpdatedAt} sheet={sheet} />
+        <TheMap layout={map.data} tiles={tiles} machines={machines.data} readAt={machines.dataUpdatedAt} sheet={sheet} />
       )}
     </>
   )
 }
 
-function TheMap({ layout, tiles, readAt, sheet }: { layout: Layout; tiles: readonly Tile[]; readAt: number; sheet: OpenGame }) {
+function TheMap({
+  layout,
+  tiles,
+  machines,
+  readAt,
+  sheet,
+}: {
+  layout: Layout
+  tiles: readonly Tile[]
+  machines: readonly Machine[]
+  readAt: number
+  sheet: OpenGame
+}) {
   const open = openTile(tiles, sheet.game)
   // An address naming a game that isn't on the map (gone from it, or never
   // there) opens nothing, and loses the game, so back or a reload can't
@@ -70,13 +83,35 @@ function TheMap({ layout, tiles, readAt, sheet }: { layout: Layout; tiles: reado
   // How much of the screen the sheet covers, above the bottom bar: null with none up.
   const [covered, setCovered] = useState<number | null>(null)
   const clearance = open ? covered : null
+  // Room at the end of the page while a sheet is up, for the last row to
+  // scroll clear of it, and no more: the sheet's own height. Kept once it
+  // closes until scrolled out of view, so closing never moves the page.
+  const [room, setRoom] = useState(0)
+  const onHeight = useCallback((px: number | null) => {
+    setCovered(px)
+    if (px !== null) setRoom(px)
+  }, [])
+  const spacer = useRef<HTMLDivElement>(null)
+  const held = !open && room > 0
+  useEffect(() => {
+    if (!held) return
+    const release = () => {
+      // Out of view, or the page not scrolled at all (the tablet, all day):
+      // then taking it away moves nothing.
+      const top = spacer.current?.getBoundingClientRect().top
+      if (top === undefined || top >= window.innerHeight || window.scrollY === 0) setRoom(0)
+    }
+    release()
+    window.addEventListener('scroll', release, { passive: true })
+    return () => window.removeEventListener('scroll', release)
+  }, [held])
   return (
-    // While a sheet is up, room under the map for its last row to scroll clear
-    // of it, and no more: the sheet's own height, not a guess at it.
-    <div style={clearance !== null ? { paddingBottom: clearance } : undefined}>
+    <>
       <FloorMap layout={layout} tiles={tiles} open={open?.place.asset_id ?? null} clearance={clearance} onOpen={sheet.open} />
-      <GameSheet tile={open} readAt={readAt} onClose={sheet.close} onHeight={setCovered} />
-    </div>
+      <CountsAndKey machines={machines} readAt={readAt} />
+      <div ref={spacer} aria-hidden style={{ height: room }} />
+      <GameSheet tile={open} readAt={readAt} onClose={sheet.close} onHeight={onHeight} />
+    </>
   )
 }
 
@@ -102,15 +137,26 @@ function useOpenGame(): OpenGame {
   useEffect(() => {
     closedFrom.current = null
   }, [key])
+  // Back from a sheet, the browser would put the page back where it was when
+  // the sheet opened. It is left where it is instead: the hub's entry says so
+  // while a sheet opened from it is up (see `open`). Every entry reached is
+  // set back at once, the sheet's own included (a new entry copies the one
+  // before), so other pages' back still finds its place.
+  const sheetUp = params.has('game')
+  useEffect(() => {
+    window.history.scrollRestoration = 'auto'
+  }, [key])
   const forget = useCallback(() => navigate({ search: '' }, { replace: true }), [navigate])
   return {
     game: params.get('game'),
     // Another game while one is open takes its place: back still goes to the hub.
-    open: (assetId: string) =>
+    open: (assetId: string) => {
+      if (!sheetUp) window.history.scrollRestoration = 'manual'
       navigate(
         { search: `?${new URLSearchParams({ game: assetId })}` },
-        params.has('game') ? { replace: true, state } : { state: OPENED_HERE },
-      ),
+        sheetUp ? { replace: true, state } : { state: OPENED_HERE },
+      )
+    },
     // Opened here: back a step, as the back gesture would. Opened by a link or a
     // reload of one: the game out of the address, staying on the hub.
     close: () => {

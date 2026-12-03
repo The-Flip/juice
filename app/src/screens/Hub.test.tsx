@@ -518,3 +518,43 @@ describe('needs attention', () => {
     expect(rows.map((row) => row.textContent)).toEqual(['Can’t reach Row 22 games', 'CometAbandoned', 'BlackoutNo draw'])
   })
 })
+
+describe('counts and key', () => {
+  function counts() {
+    return screen.findByRole('list', { name: 'Counts' })
+  }
+  const items = (list: HTMLElement) => within(list).getAllByRole('listitem').map((item) => item.textContent)
+
+  it("counts juice's games below the map: on, playing and problems", async () => {
+    serve({})
+    renderAt('/')
+    const list = await counts()
+    // Blackout drawing nothing and Godzilla playing: both on.
+    expect(items(list)).toEqual(['2 on', '1 playing', '1 problem'])
+    expect((await floorMap()).compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('changes with a reading, as the tiles do, and says how many are unreachable only when any are', async () => {
+    serve({})
+    renderAt('/')
+    const list = await counts()
+    act(() =>
+      useFloor.getState().takeTick({
+        type: 'reading_tick',
+        seq: 2,
+        machines: [
+          { asset_id: 'M0018', status: 'off', activity: null, activity_unknown_because: null, status_since: null, relay: 'off', draw_watts: 0 },
+          { asset_id: 'M0013', status: 'unreachable', activity: null, activity_unknown_because: null, status_since: null, relay: null, draw_watts: null },
+        ],
+      }),
+    )
+    expect(items(list)).toEqual(['0 on', '0 playing', '0 problems', '1 unreachable'])
+  })
+
+  it('has a key to every colour on the map, the games juice doesn’t monitor among them', async () => {
+    serve({})
+    renderAt('/')
+    const key = await screen.findByRole('list', { name: 'Key' })
+    expect(items(key)).toEqual(['Playing', 'Attract or Powered', 'Abandoned', 'No draw', 'Off', 'Unreachable', 'Not monitored by juice'])
+  })
+})
