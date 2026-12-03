@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FloorMap, Machine, Place } from '@/api/schema'
-import { floorTiles, rowSizes, shortenInMiddle, tileName, wrapsWithin } from './floorMap'
+import { floorTiles, gameName, openTile, openedHere, rowSizes, shortenInMiddle, tileName, wrapsWithin } from './floorMap'
 
 function place(fields: Partial<Place> & Pick<Place, 'asset_id' | 'column' | 'row'>): Place {
   return { name: `Game ${fields.asset_id}`, short_name: null, ...fields }
@@ -126,5 +126,64 @@ describe('wrapsWithin', () => {
 
   it('takes a shortened name as it is, ellipsis and all', () => {
     expect(wrapsWithin('Indi…ure', 1, onALine)).toBe(true)
+  })
+})
+
+describe('openTile', () => {
+  const MAP: FloorMap = { columns: 2, rows: 1, places: [place({ asset_id: 'M1', column: 1, row: 1 }), place({ asset_id: 'M2', column: 2, row: 1 })] }
+  const tiles = floorTiles(MAP, [machine('M1')])
+
+  it('is the tile for the game in the address', () => {
+    expect(openTile(tiles, 'M2')?.place.asset_id).toBe('M2')
+  })
+
+  it('is none when the address names no game', () => {
+    expect(openTile(tiles, null)).toBeNull()
+  })
+
+  it('is none for a game that is not on the map', () => {
+    expect(openTile(tiles, 'M9')).toBeNull()
+  })
+})
+
+describe('gameName', () => {
+  /** The one tile on a one-game map. */
+  function only(map: FloorMap, machines: Machine[]) {
+    const [tile] = floorTiles(map, machines)
+    if (!tile) throw new Error('no tile')
+    return tile
+  }
+
+  it("is juice's name for a juice game, in full", () => {
+    const tile = only(
+      { columns: 1, rows: 1, places: [place({ asset_id: 'M1', column: 1, row: 1, name: 'Godzilla (Premium)', short_name: 'Godzilla' })] },
+      [machine('M1')],
+    )
+    expect(gameName(tile)).toBe('Machine M1')
+  })
+
+  it("is FlipFix's full name for a game juice doesn't monitor, not the short one", () => {
+    const tile = only(
+      { columns: 1, rows: 1, places: [place({ asset_id: 'M1', column: 1, row: 1, name: 'Fireball (Home)', short_name: 'Fireball' })] },
+      [],
+    )
+    expect(gameName(tile)).toBe('Fireball (Home)')
+  })
+
+  it('is the asset tag for a game nobody has named', () => {
+    const tile = only({ columns: 1, rows: 1, places: [place({ asset_id: 'M1', column: 1, row: 1, name: null })] }, [])
+    expect(gameName(tile)).toBe('M1')
+  })
+})
+
+describe('openedHere', () => {
+  it('is true for a sheet the hub opened, which closing goes back from', () => {
+    expect(openedHere({ sheet: 'opened' })).toBe(true)
+  })
+
+  it('is false for an address that arrived with the sheet open: a link, or a reload', () => {
+    expect(openedHere(null)).toBe(false)
+    expect(openedHere({ backTo: '/machines' })).toBe(false)
+    expect(openedHere('opened')).toBe(false)
   })
 })

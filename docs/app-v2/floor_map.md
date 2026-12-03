@@ -55,6 +55,13 @@ this document wins.
 ### Tapping a game
 
 - A tap opens a **half-screen sheet** over the map, not the machine page.
+  It leaves the map usable: the open game is outlined, **tapping another game
+  switches the sheet to it**, and a tap anywhere else, Escape or its close
+  button closes it. There is no shade over the map.
+- **The open game is in the address** (`/?game=M0018`), so the phone's back
+  gesture closes the sheet, coming back from the machine page finds it open,
+  and a reload keeps it. Switching games replaces the address rather than
+  adding to the history: back always returns to the map.
 - The sheet shows the status and, when signed in, the **strip and outlet**.
   The user's word for the outlet was "plug"; the app says outlet
   (`app/CLAUDE.md`, one word per concept).
@@ -63,7 +70,8 @@ this document wins.
   same command lifecycle, locks and refusals. Reuse that component; don't
   build a second one.
 - For a game juice doesn't control, the sheet says so and has no buttons.
-  Whether its name links anywhere is open (see below).
+  For now its name links nowhere: the app doesn't know FlipFix's addresses,
+  and a link to FlipFix's page belongs with the app's other FlipFix links.
 
 ### Editing the map
 
@@ -152,8 +160,8 @@ now, it is a juice game on the map with no change to the layout.
 - **Games with an outlet but no place on the map.** They need to be findable
   and switchable. Are they listed under the map, only on the Machines page, or
   is a missing position something the hub flags?
-- **A game juice doesn't control: what does its sheet link to?** It has no
-  machine page today. FlipFix's page is the obvious candidate.
+- **A game juice doesn't control: what does its sheet link to?** Nothing yet
+  (step 3). FlipFix's page is the obvious candidate.
 - **Do the counts include those games?** "Not monitored" is a count of its
   own in the prototype; the API's `counts` know nothing about them.
 - **By location on the Machines page** (IA §4) needed the strips' floor order,

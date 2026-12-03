@@ -1,6 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type CSSProperties,
+  type RefObject,
+} from 'react'
 import type { FloorMap as Layout } from '@/api/schema'
-import { floorTiles, rowSizes, shortenInMiddle, tileName, wrapsWithin, type Tile } from '@/domain/floorMap'
+import { rowSizes, shortenInMiddle, tileName, wrapsWithin, type Tile } from '@/domain/floorMap'
 import type { Machine } from '@/api/schema'
 import { statusColour, statusLabel, statusTextColour } from '@/domain/status'
 import { withLive } from '@/domain/stream'
@@ -27,8 +35,19 @@ const MOST_LINES = 2
  * The room as a grid, every game in the place it stands: juice's games in
  * their status's colour, live, and the others outlined in neutral. A tile
  * shows the game's name and nothing else; a screen reader hears its status.
+ * Tapping one opens it (`onOpen`); the open one is outlined.
  */
-export function FloorMap({ layout, machines }: { layout: Layout; machines: readonly Machine[] }) {
+export function FloorMap({
+  layout,
+  tiles,
+  open,
+  onOpen,
+}: {
+  layout: Layout
+  tiles: readonly Tile[]
+  open: string | null
+  onOpen: (assetId: string) => void
+}) {
   const list = useRef<HTMLUListElement>(null)
   const room = useTileRoom(list, layout.columns)
   const sizes = rowSizes(layout)
@@ -42,31 +61,56 @@ export function FloorMap({ layout, machines }: { layout: Layout; machines: reado
 
   return (
     <ul ref={list} aria-label="Floor map" className="grid text-xs leading-[1.1] font-medium md:text-base lg:text-lg" style={style}>
-      {floorTiles(layout, machines).map((tile) => (
-        <MapTile key={tile.place.asset_id} tile={tile} room={room} />
+      {tiles.map((tile) => (
+        <li key={tile.place.asset_id} className="flex" style={{ gridColumn: tile.place.column, gridRow: tile.place.row }}>
+          <MapTile tile={tile} room={room} open={tile.place.asset_id === open} onOpen={onOpen} />
+        </li>
       ))}
     </ul>
   )
 }
 
-const TILE = 'flex items-center justify-center overflow-hidden rounded-sm border px-0.5 text-center'
+const TILE =
+  'flex size-full items-center justify-center overflow-hidden rounded-sm border px-0.5 text-center outline-offset-1 focus-visible:outline-2 focus-visible:outline-ring'
+// The open game, picked out while its sheet is up.
+const OPEN = 'outline-3 outline-foreground'
 
-function MapTile({ tile, room }: { tile: Tile; room: TileRoom | null }) {
+interface TileProps {
+  tile: Tile
+  room: TileRoom | null
+  open: boolean
+  onOpen: (assetId: string) => void
+}
+
+function MapTile({ tile, room, open, onOpen }: TileProps) {
   const name = tileName(tile.place)
   const shown = useMemo(
     () => (room ? shortenInMiddle(name, (text) => wrapsWithin(text, room.lines, room.fitsOnALine)) : name),
     [name, room],
   )
   const lines = room?.lines ?? 1
-  const place = { gridColumn: tile.place.column, gridRow: tile.place.row }
+  const button = {
+    type: 'button' as const,
+    'aria-haspopup': 'dialog' as const,
+    // The sheet stays open for a tap here, which switches it to this game.
+    'data-game': tile.place.asset_id,
+    onClick: () => onOpen(tile.place.asset_id),
+  }
   switch (tile.kind) {
     case 'machine':
-      return <MachineTile machine={tile.machine} name={name} shown={shown} lines={lines} place={place} />
+      return (
+        <MachineTile
+          machine={tile.machine}
+          text={{ name, shown, lines }}
+          button={button}
+          className={`${TILE} border-transparent ${open ? OPEN : ''}`}
+        />
+      )
     case 'not_monitored':
       return (
-        <li style={place} className={`${TILE} border-input bg-background text-muted-foreground`}>
+        <button {...button} className={`${TILE} border-input bg-background text-muted-foreground ${open ? OPEN : ''}`}>
           <TileText name={name} shown={shown} lines={lines} after=", not monitored by juice" />
-        </li>
+        </button>
       )
     default: {
       const unknown: never = tile
@@ -78,25 +122,20 @@ function MapTile({ tile, room }: { tile: Tile; room: TileRoom | null }) {
 /** A juice game: live, so a tick redraws this tile alone. */
 function MachineTile({
   machine: read,
-  name,
-  shown,
-  lines,
-  place,
+  text,
+  button,
+  className,
 }: {
   machine: Machine
-  name: string
-  shown: string
-  lines: number
-  place: CSSProperties
+  text: Omit<TileTextProps, 'after'>
+  button: ButtonHTMLAttributes<HTMLButtonElement>
+  className: string
 }) {
   const { status } = withLive(read, useLiveMachine(read.asset_id))
   return (
-    <li
-      style={{ ...place, backgroundColor: statusColour(status), color: statusTextColour(status) }}
-      className={`${TILE} border-transparent`}
-    >
-      <TileText name={name} shown={shown} lines={lines} after={`, ${statusLabel(status)}`} />
-    </li>
+    <button {...button} style={{ backgroundColor: statusColour(status), color: statusTextColour(status) }} className={className}>
+      <TileText {...text} after={`, ${statusLabel(status)}`} />
+    </button>
   )
 }
 
@@ -104,7 +143,14 @@ function MachineTile({
  * What's on the tile, and what a screen reader hears: the whole name and the
  * status, even when the tile shows the name shortened.
  */
-function TileText({ name, shown, lines, after }: { name: string; shown: string; lines: number; after: string }) {
+interface TileTextProps {
+  name: string
+  shown: string
+  lines: number
+  after: string
+}
+
+function TileText({ name, shown, lines, after }: TileTextProps) {
   // Clipped by CSS too, in case the browser wraps a word differently than measured.
   const clip = lines > 1 ? 'line-clamp-2' : 'truncate'
   if (shown === name) {
@@ -152,7 +198,7 @@ function useTileRoom(list: RefObject<HTMLUListElement | null>, columns: number):
       const css = getComputedStyle(element)
       const width = (element.clientWidth - GAP * (columns - 1)) / columns - 2 * (TILE_PADDING + TILE_BORDER)
       // clientHeight is inside the border already.
-      const height = element.querySelector('li')?.clientHeight ?? 0
+      const height = element.querySelector('button')?.clientHeight ?? 0
       // `normal` has no number in it: then one line, rather than none.
       const fit = Math.floor(height / parseFloat(css.lineHeight))
       const lines = Number.isFinite(fit) ? Math.min(MOST_LINES, Math.max(1, fit)) : 1

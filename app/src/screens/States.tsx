@@ -2,6 +2,8 @@ import type { ReactNode } from 'react'
 import { ApiError } from '@/api/client'
 import type { BulkOperation, FloorMap as Layout, Machine, OperationPlan, PowerEvent } from '@/api/schema'
 import { FloorMap } from '@/components/FloorMap'
+import { GameSheetBody } from '@/components/GameSheet'
+import { Sheet } from '@/components/ui/sheet'
 import { Header } from '@/components/Header'
 import { LoadError } from '@/components/LoadError'
 import { ActionsPanel } from '@/components/MachineActions'
@@ -17,6 +19,7 @@ import { recentEntries, recentLoadProblem } from '@/domain/events'
 import { planText, startRefusalText, type HeardOperation, type OpenAndClose, type StopButton } from '@/domain/operations'
 import { commandLine, hasEnded, refusalText, type Kind, type Phase, type TrackedCommand } from '@/domain/commands'
 import { STATUSES, statusLabel, type Status } from '@/domain/status'
+import { floorTiles, type Tile } from '@/domain/floorMap'
 import { useNow } from '@/lib/useNow'
 
 /**
@@ -64,7 +67,48 @@ export function States() {
       </Section>
       <Section title="Floor map">
         <Example label="every status; not monitored; a long name, shortened in the middle; a game nobody has named; an empty row at half height">
-          <FloorMap layout={MAP_EXAMPLE} machines={MAP_MACHINES} />
+          <FloorMap layout={MAP_EXAMPLE} tiles={floorTiles(MAP_EXAMPLE, MAP_MACHINES)} open={null} onOpen={ignore} />
+        </Example>
+        <Example label="one game open: outlined">
+          <FloorMap layout={MAP_EXAMPLE} tiles={floorTiles(MAP_EXAMPLE, MAP_MACHINES)} open="M0028" onOpen={ignore} />
+        </Example>
+      </Section>
+      <Section title="Game sheet">
+        <Example label="signed in: strip and outlet">
+          <SheetExample
+            tile={{
+              kind: 'machine',
+              place: MAP_PLACE,
+              machine: example({ name: 'Godzilla (Premium)', status: 'playing', activity: 'playing', status_since: minutesAgo(now, 12), strip: 'Strip 4', outlet: 3 }),
+            }}
+          />
+        </Example>
+        <Example label="a visitor: no strip or outlet">
+          <SheetExample
+            tile={{ kind: 'machine', place: MAP_PLACE, machine: example({ name: 'Comet', status: 'abandoned', activity: 'abandoned', status_since: minutesAgo(now, 40) }) }}
+          />
+        </Example>
+        <Example label="a long name, locked off, signed in">
+          <SheetExample
+            tile={{
+              kind: 'machine',
+              place: MAP_PLACE,
+              machine: example({
+                name: 'Indiana Jones: The Pinball Adventure (Williams, 1993)',
+                status: 'off',
+                activity: null,
+                relay: 'off',
+                draw_watts: 0,
+                lock_mode: 'off',
+                status_since: minutesAgo(now, 60 * 26),
+                strip: 'Strip 2',
+                outlet: 6,
+              }),
+            }}
+          />
+        </Example>
+        <Example label="not monitored by juice">
+          <SheetExample tile={{ kind: 'not_monitored', place: { ...MAP_PLACE, name: 'The Sports Zone' } }} />
         </Example>
       </Section>
       <Section title="Machine row">
@@ -298,6 +342,19 @@ const MAP_EXAMPLE: Layout = {
     { asset_id: 'M0025', column: 1, row: 4, name: 'The Sports Zone', short_name: null },
     { asset_id: 'M0099', column: 2, row: 4, name: null, short_name: null },
   ],
+}
+
+const MAP_PLACE = { asset_id: 'M0018', column: 1, row: 1, name: 'Godzilla (Premium)', short_name: 'Godzilla' }
+
+/** A sheet's body as the sheet draws it, in place: an open root gives its title and description the dialog they belong to. */
+function SheetExample({ tile }: { tile: Tile }) {
+  return (
+    <div className="relative flex max-w-md flex-col gap-3 rounded-t-lg border border-b-0 p-4">
+      <Sheet open>
+        <GameSheetBody tile={tile} />
+      </Sheet>
+    </div>
+  )
 }
 
 const MAP_MACHINES: Machine[] = [

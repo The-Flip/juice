@@ -36,9 +36,8 @@ async function expectTheMap(page: Page) {
   await expect(tile(page, 'The Sports Zone')).toContainText('not monitored by juice')
   // FlipFix's short name, when it has one.
   await expect(tile(page, 'Fireball (Home)')).toBeVisible()
-  // For now a tile does nothing when tapped (step 3 brings the sheet).
-  await expect(floorMap(page).getByRole('link')).toHaveCount(0)
-  await expect(floorMap(page).getByRole('button')).toHaveCount(0)
+  // Every game is a button that opens its sheet.
+  await expect(floorMap(page).getByRole('button')).toHaveCount(40)
 }
 
 test('a visitor sees every game in its place on the hub', async ({ page }) => {
@@ -96,7 +95,81 @@ test.describe('on a tablet held upright', () => {
   })
 })
 
+function openSheet(page: Page, name: string) {
+  return tile(page, name).getByRole('button').click()
+}
+
+function sheet(page: Page, name: string) {
+  return page.getByRole('dialog', { name })
+}
+
+test.describe('tapping a game', () => {
+  test('a visitor sees its status, not its strip or outlet, and goes on to its page', async ({ page }) => {
+    await page.goto('/app/')
+    await openSheet(page, 'Comet')
+    const comet = sheet(page, 'Comet')
+    await expect(comet).toContainText('Abandoned')
+    await expect(comet).not.toContainText('Strip')
+    await expectNoAxeViolations(page)
+    await comet.getByRole('link', { name: 'Comet' }).click()
+    await expect(page).toHaveURL(/\/app\/m\/M\d+$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Comet' })).toBeVisible()
+    // Back from the machine page: the sheet is open as it was left.
+    await page.goBack()
+    await expect(sheet(page, 'Comet')).toBeVisible()
+  })
+
+  test('signed in, the sheet says which strip and outlet', async ({ page }) => {
+    await page.goto('/app/')
+    await signIn(page)
+    await openSheet(page, 'Comet')
+    await expect(sheet(page, 'Comet')).toContainText(/Strip .+ · outlet \d+/)
+    await expectNoAxeViolations(page)
+  })
+
+  test('a game juice does not monitor says so, and leads nowhere', async ({ page }) => {
+    await page.goto('/app/')
+    await openSheet(page, 'The Sports Zone')
+    const zone = sheet(page, 'The Sports Zone')
+    await expect(zone).toContainText('juice doesn’t monitor this game')
+    await expect(zone.getByRole('link')).toHaveCount(0)
+  })
+
+  test('back closes the sheet and stays on the hub', async ({ page }) => {
+    await page.goto('/app/')
+    await openSheet(page, 'Comet')
+    await expect(page).toHaveURL(/\?game=M\d+$/)
+    await page.goBack()
+    await expect(sheet(page, 'Comet')).toBeHidden()
+    await expect(page).toHaveURL(/\/app\/$/)
+    await expect(floorMap(page)).toBeVisible()
+  })
+
+  test('tapping another game switches the sheet to it; back still goes to the hub', async ({ page }) => {
+    await page.goto('/app/')
+    await openSheet(page, 'Comet')
+    await expect(sheet(page, 'Comet')).toBeVisible()
+    // Blackout stands top left, above the sheet.
+    await openSheet(page, 'Blackout')
+    await expect(sheet(page, 'Blackout')).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await page.goBack()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page).toHaveURL(/\/app\/$/)
+  })
+
+  test('the close button closes it', async ({ page }) => {
+    await page.goto('/app/')
+    await openSheet(page, 'Comet')
+    await sheet(page, 'Comet').getByRole('button', { name: 'Close' }).click()
+    await expect(sheet(page, 'Comet')).toBeHidden()
+    await expect(page).toHaveURL(/\/app\/$/)
+  })
+})
+
 test.describe('live', () => {
+  // Both tests switch the same game: one at a time.
+  test.describe.configure({ mode: 'serial' })
   test.afterEach(async ({ request }) => {
     await power(request, true)
   })
@@ -111,5 +184,15 @@ test.describe('live', () => {
     await expect(jurassic).toContainText('Off')
     await power(request, true)
     await expect(jurassic).not.toContainText('Off')
+  })
+
+  test('an open sheet follows the game live', async ({ page, request }) => {
+    await power(request, true)
+    await page.goto('/app/')
+    await openSheet(page, 'Jurassic Park')
+    const jurassic = sheet(page, 'Jurassic Park')
+    await expect(jurassic).not.toContainText('Off')
+    await power(request, false)
+    await expect(jurassic).toContainText('Off')
   })
 })

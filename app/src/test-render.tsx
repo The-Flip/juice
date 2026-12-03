@@ -30,11 +30,11 @@ export function stubServer(answer: typeof fetch) {
 export function renderAt(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createMemoryRouter(routes, { initialEntries: [path] })
-  return render(
+  return Object.assign(render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
-  )
+  ), { router })
 }
 
 /** A live stream the test writes frames into, and can cut. */

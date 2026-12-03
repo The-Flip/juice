@@ -5,6 +5,8 @@ import { signIn } from './fixtures.ts'
 
 const SCREENS = [
   { name: 'hub', path: '/app/' },
+  { name: 'hub-game-open', path: '/app/?game=M0003' },
+  { name: 'hub-not-monitored-open', path: '/app/?game=M0101' },
   { name: 'machines', path: '/app/machines' },
   { name: 'machines-search', path: '/app/machines?q=mars' },
   { name: 'machines-no-match', path: '/app/machines?q=xyzzy' },

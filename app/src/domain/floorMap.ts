@@ -78,3 +78,38 @@ export function rowSizes(map: FloorMap): RowSize[] {
   const withGames = new Set(map.places.map((place) => place.row))
   return Array.from({ length: map.rows }, (_, i) => (withGames.has(i + 1) ? 'game' : 'empty'))
 }
+
+/** The game whose sheet is open: the one the address names, if it is on the map. */
+export function openTile(tiles: readonly Tile[], assetId: string | null): Tile | null {
+  return tiles.find((tile) => tile.place.asset_id === assetId) ?? null
+}
+
+/** A game's name in full, as its sheet heads it: never the short one a tile makes do with. */
+export function gameName(tile: Tile): string {
+  switch (tile.kind) {
+    case 'machine':
+      return tile.machine.name
+    case 'not_monitored':
+      return tile.place.name ?? tile.place.asset_id
+    default: {
+      const unknown: never = tile
+      throw new Error(`unknown tile: ${String(unknown)}`)
+    }
+  }
+}
+
+/** What a game juice has no outlet for says about itself, on its tile's sheet. */
+export const NOT_MONITORED_TEXT = 'juice doesn’t monitor this game: it has no outlet in juice.'
+
+/** What the hub puts in the navigation's state when it opens a sheet. */
+export const OPENED_HERE = { sheet: 'opened' } as const
+
+/**
+ * Whether the hub opened this sheet itself, so closing it goes back a step
+ * (and the phone's back gesture does the same). One that came with the
+ * address, from a link, is closed by taking the game out of the address:
+ * going back would leave the app.
+ */
+export function openedHere(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && 'sheet' in state && state.sheet === OPENED_HERE.sheet
+}

@@ -1,11 +1,13 @@
 import { focusManager } from '@tanstack/react-query'
 import { act, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FloorMap, Machine } from '@/api/schema'
 import { useFloor } from '@/floor/store'
 import { json, renderAt, stubServer } from '@/test-render'
 
 const visitor = { audience: 'anonymous', capabilities: [] }
+const operator = { audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'dana@example.org' }
 
 function machine(fields: Partial<Machine> & Pick<Machine, 'asset_id' | 'name'>): Machine {
   return {
@@ -37,13 +39,17 @@ const MACHINES: Machine[] = [
   machine({ asset_id: 'M0018', name: 'Godzilla (Premium)', status: 'playing', activity: 'playing' }),
 ]
 
+/** What a signed-in person is sent: the same machines, with where each is plugged in. */
+const WIRED: Machine[] = MACHINES.map((m, i) => ({ ...m, strip: 'Strip 4', outlet: i + 1 }))
+
 function serve({
   map = async () => json(MAP),
   machines = async () => json({ machines: MACHINES }),
-}: { map?: () => Promise<Response>; machines?: () => Promise<Response> } = {}) {
+  me = visitor,
+}: { map?: () => Promise<Response>; machines?: () => Promise<Response>; me?: object } = {}) {
   stubServer(async (input) => {
     const url = String(input)
-    if (url === '/api/v2/me') return json(visitor)
+    if (url === '/api/v2/me') return json(me)
     if (url === '/api/v2/floor-map') return map()
     if (url === '/api/v2/machines') return machines()
     throw new Error(`unexpected fetch: ${url}`)
@@ -91,12 +97,16 @@ describe('the floor map on the hub', () => {
     expect(godzilla).toHaveStyle({ gridColumn: '2', gridRow: '3' })
   })
 
-  it('does nothing when a tile is tapped, for now', async () => {
+  it('makes every game a button, named as its tile reads', async () => {
     serve()
     renderAt('/')
     const map = await floorMap()
+    expect(within(map).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Blackout, No draw',
+      'The Sports Zone, not monitored by juice',
+      'Godzilla, Playing',
+    ])
     expect(within(map).queryAllByRole('link')).toEqual([])
-    expect(within(map).queryAllByRole('button')).toEqual([])
   })
 
   it('changes a tile when the stream says its status changed', async () => {
@@ -156,5 +166,115 @@ describe('the floor map on the hub', () => {
     renderAt('/')
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.queryByRole('list', { name: 'Floor map' })).not.toBeInTheDocument()
+  })
+})
+
+describe("a game's sheet", () => {
+  async function tap(name: RegExp) {
+    await userEvent.click(within(await floorMap()).getByRole('button', { name }))
+  }
+
+  it("opens on a tap, headed by the game's full name, which leads to its page", async () => {
+    serve()
+    const { router } = renderAt('/')
+    await tap(/^Godzilla/)
+    const sheet = screen.getByRole('dialog', { name: 'Godzilla (Premium)' })
+    expect(within(sheet).getByText('Playing')).toBeInTheDocument()
+    expect(within(sheet).getByRole('link', { name: 'Godzilla (Premium)' })).toHaveAttribute('href', '/m/M0018')
+    expect(router.state.location.search).toBe('?game=M0018')
+  })
+
+  it('shows a visitor no strip or outlet', async () => {
+    serve()
+    renderAt('/')
+    await tap(/^Godzilla/)
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('Strip')
+  })
+
+  it('shows someone signed in which strip and outlet', async () => {
+    serve({ me: operator, machines: async () => json({ machines: WIRED }) })
+    renderAt('/')
+    await tap(/^Godzilla/)
+    expect(screen.getByRole('dialog')).toHaveTextContent('Strip 4 · outlet 2')
+  })
+
+  it('says when a game is locked', async () => {
+    serve({ machines: async () => json({ machines: [MACHINES[0], { ...MACHINES[1], lock_mode: 'off' }] }) })
+    renderAt('/')
+    await tap(/^Godzilla/)
+    expect(screen.getByRole('dialog')).toHaveTextContent('Locked off')
+  })
+
+  it("says a game juice doesn't monitor is not, and links nowhere", async () => {
+    serve()
+    renderAt('/')
+    await tap(/^The Sports Zone/)
+    const sheet = screen.getByRole('dialog', { name: 'The Sports Zone' })
+    expect(sheet).toHaveTextContent('juice doesn’t monitor this game: it has no outlet in juice.')
+    expect(within(sheet).queryAllByRole('link')).toEqual([])
+  })
+
+  it('follows the game live', async () => {
+    serve()
+    renderAt('/')
+    await tap(/^Godzilla/)
+    act(() =>
+      useFloor.getState().takeTick({
+        type: 'reading_tick',
+        seq: 2,
+        machines: [
+          { asset_id: 'M0018', status: 'off', activity: null, activity_unknown_because: null, status_since: null, relay: 'off', draw_watts: 0 },
+        ],
+      }),
+    )
+    expect(within(screen.getByRole('dialog')).getByText('Off')).toBeInTheDocument()
+  })
+
+  it('closes on Escape, going back to the hub as it was', async () => {
+    serve()
+    const { router } = renderAt('/')
+    await tap(/^Godzilla/)
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(router.state.location.search).toBe('')
+    expect(router.state.historyAction).toBe('POP')
+  })
+
+  it('switches to another game tapped while one is open, and closing still goes back to the hub', async () => {
+    serve()
+    const { router } = renderAt('/')
+    await tap(/^Godzilla/)
+    await tap(/^Blackout/)
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(screen.getByRole('dialog', { name: 'Blackout' })).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?game=M0013')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(router.state.location.search).toBe('')
+  })
+
+  it('closes on a tap anywhere but a game', async () => {
+    serve()
+    renderAt('/')
+    await tap(/^Godzilla/)
+    await userEvent.click(screen.getByRole('heading', { name: 'Home' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('opens from the address, and closing it there stays on the hub', async () => {
+    serve()
+    const { router } = renderAt('/?game=M0025')
+    expect(await screen.findByRole('dialog', { name: 'The Sports Zone' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/')
+    expect(router.state.location.search).toBe('')
+  })
+
+  it('opens nothing for a game the address names that is not on the map', async () => {
+    serve()
+    renderAt('/?game=M0999')
+    await floorMap()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })
