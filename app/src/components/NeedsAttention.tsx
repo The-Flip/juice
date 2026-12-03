@@ -11,8 +11,8 @@ import { useGamesNeedingAttention, useLiveMachine, useUnreachable } from '@/floo
  * Needs attention (IA §3 item 2): what juice can't reach, then the games that
  * want someone, abandoned first. Above the map, and only when there is any: no
  * list at all means all is well. Compact, for the people who act on it: a name,
- * a word or two, and the status's colour. One column on a phone, across the
- * screen on a wider one. A game's row opens its sheet, as its tile does, or
+ * a word or two, and the status's colour. One column on a phone, two or three
+ * across where there is room for them (beside the map, on a wide screen). A game's row opens its sheet, as its tile does, or
  * its page for a game with no place on the map.
  */
 export function NeedsAttention({
@@ -31,11 +31,11 @@ export function NeedsAttention({
   if (games.length === 0 && unreachable.length === 0) return null
   const byAssetId = new Map(machines.map((machine) => [machine.asset_id, machine]))
   return (
-    <section aria-labelledby="needs-attention" className="mb-2 px-2 md:px-0">
+    <section aria-labelledby="needs-attention" className="@container mb-2 px-2 md:px-0">
       <h2 id="needs-attention" className="sr-only">
         Needs attention
       </h2>
-      <ul className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="grid gap-1 @lg:grid-cols-2 @4xl:grid-cols-3">
         {/* A dead strip darkens several games at once: the bigger problem, so first. */}
         {unreachable.map((entry) => {
           const { title, detail } = unreachableText(entry)

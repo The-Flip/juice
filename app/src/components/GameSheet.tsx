@@ -1,5 +1,5 @@
 import { Lock } from 'lucide-react'
-import { useCallback } from 'react'
+import { useCallback, type CSSProperties } from 'react'
 import { Link } from 'react-router'
 import type { Machine } from '@/api/schema'
 import { MachineActions } from '@/components/MachineActions'
@@ -23,11 +23,13 @@ export function GameSheet({
   readAt,
   onClose,
   onHeight,
+  column = null,
 }: {
   tile: Tile | null
   readAt: number
   onClose: () => void
   onHeight: (px: number | null) => void
+  column?: Column | null
 }) {
   const measured = useCallback(
     (element: HTMLElement | null) => {
@@ -44,13 +46,30 @@ export function GameSheet({
   return (
     <Sheet open={tile !== null} onOpenChange={(open) => open || onClose()} modal={false}>
       {tile && (
-        <SheetContent ref={measured} onInteractOutside={(event) => keepsItOpen(event.target) && event.preventDefault()}>
+        <SheetContent ref={measured} style={under(column)} onInteractOutside={(event) => keepsItOpen(event.target) && event.preventDefault()}>
           {/* Keyed: a message or a question about one game never carries over to the next. */}
           <GameSheetBody key={tile.place.asset_id} tile={tile} readAt={readAt} />
         </SheetContent>
       )}
     </Sheet>
   )
+}
+
+/** Where a column of the page is across the screen, in px. */
+export interface Column {
+  left: number
+  width: number
+}
+
+/**
+ * Centred under `column` and no wider than it, rather than in the middle of
+ * the screen: on a wide screen the map is in a column of its own. Unknown,
+ * the middle of the screen, as the sheet's own classes have it.
+ */
+function under(column: Column | null): CSSProperties | undefined {
+  if (!column) return undefined
+  const width = `min(28rem, ${column.width}px)`
+  return { left: column.left + column.width / 2, right: 'auto', width, marginLeft: `calc(${width} / -2)` }
 }
 
 /**

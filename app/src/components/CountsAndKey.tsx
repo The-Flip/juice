@@ -12,7 +12,7 @@ import { useFloorCounts } from '@/floor/store'
 export function CountsAndKey({ machines, readAt }: { machines: readonly Machine[]; readAt: number }) {
   const counts = useFloorCounts(machines, readAt)
   return (
-    <div className="mt-3 space-y-3 px-2 md:px-0">
+    <div className="@container mt-3 space-y-3 px-2 md:px-0 wide:mt-4">
       <ul aria-label="Counts" className="flex flex-wrap gap-x-6 gap-y-1 text-lg tabular-nums md:text-2xl">
         <li>
           <Count value={counts.on} /> on
@@ -30,7 +30,7 @@ export function CountsAndKey({ machines, readAt }: { machines: readonly Machine[
           </li>
         )}
       </ul>
-      <ul aria-label="Key" className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm text-muted-foreground sm:grid-cols-4 md:text-base">
+      <ul aria-label="Key" className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm text-muted-foreground @2xl:grid-cols-4 md:text-base">
         {MAP_KEY.map(({ label, status }) => (
           <li key={label} className="flex items-center gap-2">
             {/* The same as the tiles: the status's colour, or a plain outlined one. */}

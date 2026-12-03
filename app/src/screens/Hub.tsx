@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useFloorMap } from '@/api/floorMap'
 import type { FloorMap as Layout, Machine } from '@/api/schema'
 import { useMachines } from '@/api/machines'
 import { CountsAndKey } from '@/components/CountsAndKey'
 import { FloorMap } from '@/components/FloorMap'
-import { GameSheet } from '@/components/GameSheet'
+import { mapSize } from '@/components/mapSize'
+import { GameSheet, type Column } from '@/components/GameSheet'
 import { LoadError } from '@/components/LoadError'
 import { NeedsAttention } from '@/components/NeedsAttention'
 import { floorTiles, openTile, openedHere, OPENED_HERE, type Tile } from '@/domain/floorMap'
@@ -39,21 +40,35 @@ function TheFloorNow() {
   return (
     <>
       {error}
-      {/* Above the map, pushing it down rather than shrinking it: the page
-          scrolls. Not waiting on the map: what needs someone matters more. */}
-      <NeedsAttention
-        machines={machines.data}
-        readAt={machines.dataUpdatedAt}
-        onTheMap={(assetId) => openTile(tiles, assetId) !== null}
-        onOpen={sheet.open}
-      />
-      {!map.data ? (
-        !error && <p className="px-4 text-muted-foreground">Loading the floor…</p>
-      ) : map.data.places.length === 0 ? (
-        <p className="px-4 text-muted-foreground">No floor layout yet.</p>
-      ) : (
-        <TheMap layout={map.data} tiles={tiles} machines={machines.data} readAt={machines.dataUpdatedAt} sheet={sheet} />
-      )}
+      {/* On a phone or a screen held upright, one column: what needs attention
+          above the map, pushing it down rather than shrinking it (the page
+          scrolls), and the counts and key below. On a wide screen held
+          sideways, those beside the map, so everything fits on one screen:
+          the map as wide as its limit allows, the column beside it what is
+          left (20rem at least, 36rem at most), the two centred together. */}
+      <div
+        className="wide:mx-auto wide:grid wide:max-w-[calc(var(--map-width)+1.5rem+36rem)] wide:grid-cols-[minmax(0,var(--map-width))_minmax(20rem,1fr)] wide:grid-rows-[auto_1fr] wide:items-start wide:gap-x-6"
+        // The map's size, for laying out its column. FloorMap sets the same on
+        // itself, from the same layout, so it can stand alone (/_states).
+        style={map.data ? mapSize(map.data) : undefined}
+      >
+        {/* Not waiting on the map: what needs someone matters more. */}
+        <div className="wide:col-start-2 wide:row-start-1">
+          <NeedsAttention
+            machines={machines.data}
+            readAt={machines.dataUpdatedAt}
+            onTheMap={(assetId) => openTile(tiles, assetId) !== null}
+            onOpen={sheet.open}
+          />
+        </div>
+        {!map.data ? (
+          !error && <p className="px-4 text-muted-foreground wide:col-start-1 wide:row-start-1">Loading the floor…</p>
+        ) : map.data.places.length === 0 ? (
+          <p className="px-4 text-muted-foreground wide:col-start-1 wide:row-start-1">No floor layout yet.</p>
+        ) : (
+          <TheMap layout={map.data} tiles={tiles} machines={machines.data} readAt={machines.dataUpdatedAt} sheet={sheet} />
+        )}
+      </div>
     </>
   )
 }
@@ -92,6 +107,8 @@ function TheMap({
     if (px !== null) setRoom(px)
   }, [])
   const spacer = useRef<HTMLDivElement>(null)
+  const cell = useRef<HTMLDivElement>(null)
+  const column = useColumn(cell)
   const held = !open && room > 0
   useEffect(() => {
     if (!held) return
@@ -107,12 +124,44 @@ function TheMap({
   }, [held])
   return (
     <>
-      <FloorMap layout={layout} tiles={tiles} open={open?.place.asset_id ?? null} clearance={clearance} onOpen={sheet.open} />
-      <CountsAndKey machines={machines} readAt={readAt} />
-      <div ref={spacer} aria-hidden style={{ height: room }} />
-      <GameSheet tile={open} readAt={readAt} onClose={sheet.close} onHeight={onHeight} />
+      <div ref={cell} className="wide:col-start-1 wide:row-span-2 wide:row-start-1">
+        <FloorMap layout={layout} tiles={tiles} open={open?.place.asset_id ?? null} clearance={clearance} onOpen={sheet.open} />
+      </div>
+      <div className="wide:col-start-2 wide:row-start-2">
+        <CountsAndKey machines={machines} readAt={readAt} />
+      </div>
+      <div ref={spacer} aria-hidden className="wide:col-span-full" style={{ height: room }} />
+      {/* Under the map's own column, so a finger goes straight down from a tile to its buttons. */}
+      <GameSheet tile={open} readAt={readAt} onClose={sheet.close} onHeight={onHeight} column={column} />
     </>
   )
+}
+
+/**
+ * Where the map's column is across the screen, in px: again whenever it or the
+ * window changes size. Null where nothing can be measured (a test's DOM).
+ */
+function useColumn(element: RefObject<HTMLElement | null>): Column | null {
+  const [column, setColumn] = useState<Column | null>(null)
+  useEffect(() => {
+    const target = element.current
+    if (!target || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      const { left, width } = target.getBoundingClientRect()
+      setColumn((was) => (was?.left === left && was.width === width ? was : { left, width }))
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(target)
+    // The page too: a scrollbar coming or going moves a centred column
+    // without changing its size or the window's.
+    observer.observe(document.documentElement)
+    window.addEventListener('resize', measure)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [element])
+  return column
 }
 
 interface OpenGame {

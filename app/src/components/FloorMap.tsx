@@ -13,21 +13,12 @@ import type { Machine } from '@/api/schema'
 import { statusColour, statusLabel, statusTextColour } from '@/domain/status'
 import { withLive } from '@/domain/stream'
 import { useLiveMachine } from '@/floor/store'
+import { GAP, mapSize } from '@/components/mapSize'
 
-// Space the header (57 px), the navigation bar (57 px), the hub's own
-// padding (16 px) and the room's walls and the floor's edge inside them
-// (14 px at most) take, so the map on its own fits one screen. A row with a
-// game gets an equal share of what's left after the gaps between rows, within
-// limits: no smaller than a finger can still pick out on the smallest phone,
-// no larger than reads well on the tablet. A row without one gets half.
-const CHROME = '144px'
-const ROW_MIN = '30px'
-const ROW_MAX = '6rem'
 // The tile's padding and border on each side, and the gap between tiles, in
 // px. Every tile has the border, transparent on juice's, so all have the same room.
 const TILE_PADDING = 2
 const TILE_BORDER = 1
-const GAP = 2
 // A name wraps onto a second line where the row is tall enough (a phone), and
 // no further: a third line would be too small to read.
 const MOST_LINES = 2
@@ -56,9 +47,8 @@ export function FloorMap({
   const list = useRef<HTMLUListElement>(null)
   const room = useTileRoom(list, layout.columns)
   const sizes = rowSizes(layout)
-  const units = sizes.reduce((sum, size) => sum + (size === 'game' ? 1 : 0.5), 0)
   const style = {
-    '--game-row': `clamp(${ROW_MIN}, calc((100dvh - ${CHROME} - ${GAP * (layout.rows - 1)}px) / ${units}), ${ROW_MAX})`,
+    ...mapSize(layout),
     gap: `${GAP}px`,
     gridTemplateColumns: `repeat(${layout.columns}, minmax(0, 1fr))`,
     gridTemplateRows: sizes.map((size) => (size === 'game' ? 'var(--game-row)' : 'calc(var(--game-row) / 2)')).join(' '),
@@ -69,7 +59,7 @@ export function FloorMap({
     <ul
       ref={list}
       aria-label="Floor map"
-      className="grid rounded-sm border-2 border-foreground bg-floor p-0.5 text-xs leading-[1.1] font-medium md:border-3 md:p-1 md:text-base lg:text-lg"
+      className="@container mx-auto grid w-full rounded-sm border-2 border-foreground bg-floor p-0.5 leading-[1.1] font-medium md:border-3 md:p-1 roomy:max-w-(--map-width)"
       style={style}
     >
       {tiles.map((tile) => (
@@ -81,8 +71,12 @@ export function FloorMap({
   )
 }
 
+// A tile's text follows the tile, not the screen: as large as the map's width
+// allows, but no larger than lets a name wrap onto two lines in its row (a
+// whole name in two lines reads better from across a room than a bigger one
+// cut short). A phone's size at the least, the tablet's largest at the most.
 const TILE =
-  'flex size-full items-center justify-center overflow-hidden rounded-sm border px-0.5 text-center outline-offset-1 focus-visible:outline-2 focus-visible:outline-ring'
+  'text-[clamp(0.75rem,min(3cqw,calc((var(--game-row)-6px)/2.2)),1.125rem)] flex size-full items-center justify-center overflow-hidden rounded-sm border px-0.5 text-center outline-offset-1 focus-visible:outline-2 focus-visible:outline-ring'
 // The open game, picked out while its sheet is up.
 const OPEN = 'outline-3 outline-foreground'
 
@@ -227,12 +221,15 @@ function useTileRoom(list: RefObject<HTMLUListElement | null>, columns: number):
       // clientWidth is inside the walls but takes in the floor's edge.
       const inside = element.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
       const width = (inside - GAP * (columns - 1)) / columns - 2 * (TILE_PADDING + TILE_BORDER)
+      // The tile sets its own font, from the map's width.
+      const tile = element.querySelector('button')
+      const text = tile ? getComputedStyle(tile) : css
       // clientHeight is inside the border already.
-      const height = element.querySelector('button')?.clientHeight ?? 0
+      const height = tile?.clientHeight ?? 0
       // `normal` has no number in it: then one line, rather than none.
-      const fit = Math.floor(height / parseFloat(css.lineHeight))
+      const fit = Math.floor(height / parseFloat(text.lineHeight))
       const lines = Number.isFinite(fit) ? Math.min(MOST_LINES, Math.max(1, fit)) : 1
-      setRoom({ width, lines, font: `${css.fontWeight} ${css.fontSize} ${css.fontFamily}` })
+      setRoom({ width, lines, font: `${text.fontWeight} ${text.fontSize} ${text.fontFamily}` })
     }
     const observer = new ResizeObserver(measure)
     observer.observe(element)

@@ -22,11 +22,30 @@ this document wins.
 - **Big enough to tap beats true to scale.** The map doesn't hold an exact
   aspect ratio. On a phone it uses the full width of the screen, and no layout
   rule may make it narrower to keep the room's proportions.
-- **The map is never squeezed to make room for something else.** Needs
-  attention sits above it and pushes it down; the page scrolls. People scan
-  and scroll; a map shrunk to fit beside a list of problems loses its tap
-  targets. The map on its own should fit within one screen's height on a phone
-  and a tablet.
+- **But on a screen bigger than a phone it stays taller than it is wide**
+  (step 7): at least 900 px across and 500 px tall, the map is never wider
+  than 0.9 of its height nor than 60rem, and centred, and a row with a game
+  in it is never taller than 4.5rem. On a big screen the map stays a sensible
+  size rather than filling the width. A phone, held either way, is never
+  narrowed by it.
+- **The map is never squeezed to make room for something else.** On a phone
+  or a screen held upright, Needs attention sits above it and pushes it down;
+  the page scrolls. People scan and scroll; a map shrunk to fit beside a list
+  of problems loses its tap targets. The map on its own should fit within one
+  screen's height on a phone and a tablet.
+- **On a wide screen held sideways** (one of those, landscape: the front-desk
+  tablet, a desktop), Needs attention, the counts and the key sit in a column
+  beside the map, so the whole floor and what needs someone fit on one screen
+  without scrolling. The map is as tall as the screen allows and as wide as
+  its limit allows; the column takes what is left, 20 to 36rem. A banner (a
+  read error, a session that ended) still pushes the map down past the bar.
+- **A tile's text follows the tile**, not the screen: as large as the map's
+  width allows, but no larger than lets a name wrap onto two lines in its
+  row. A whole name in two lines reads better from across a room than a
+  bigger one cut short. On the tablet that is about 13 px, in 34 px rows: the
+  price of seeing the whole floor and the problems at once there.
+- **A game's sheet opens under the map's own column**, no wider than it, so a
+  finger goes straight down from a tile to its buttons.
 - An 18-row room cannot reach the app's 44 px minimum touch target on an
   iPhone SE (667 px tall; 18 × 44 = 792). The prototype drew rows with no game
   in them at about half height, which gives game rows about 36–40 px there.

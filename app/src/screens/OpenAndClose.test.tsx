@@ -112,6 +112,8 @@ describe('Open and close, on Machines', () => {
     })
     renderAt('/machines')
     await connect(stream)
+    // The first test in the file: under load, the page can still be rendering.
+    await screen.findByRole('region', { name: 'Open and close' })
     await userEvent.click(await section().findByRole('button', { name: 'Turn all off' }))
 
     const ask = await screen.findByRole('alertdialog', { name: 'Turn all machines off?' })

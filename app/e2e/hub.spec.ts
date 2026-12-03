@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { expectNoAxeViolations, signIn } from './fixtures.ts'
 
 // The hub's floor map (docs/app-v2/floor_map.md). The fixture puts its 31
@@ -90,7 +90,81 @@ test.describe('on the front-desk tablet', () => {
   test('the map fits above the navigation bar', async ({ page }) => {
     await expectItFitsAboveTheBar(page)
   })
+  test('the whole floor and what needs attention fit on one screen', async ({ page }) => {
+    await expectEverythingOnOneScreen(page)
+  })
+  test('names on the map are shown whole, on two lines where they need it, the longest aside', async ({ page }) => {
+    await page.goto('/app/')
+    await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
+    // Shortened in the middle, a name's shown text is a part of it hidden from
+    // a screen reader; whole, there is none. "Tales of the Arabian Nights" is
+    // still shortened here: too long for two lines of a tablet's tile.
+    for (const name of ['Blackout', 'Revenge From Mars', 'Attack From Mars', 'Black Knight', 'Stranger Things']) {
+      await expect(tile(page, name).locator('[aria-hidden]')).toHaveCount(0)
+    }
+    const size = await tile(page, 'Blackout')
+      .getByRole('button')
+      .evaluate((element) => parseFloat(getComputedStyle(element).fontSize))
+    expect(size).toBeGreaterThan(12)
+  })
 })
+
+test.describe('on a phone held sideways', () => {
+  test.use({ viewport: { width: 844, height: 390 } })
+  test('the map still uses the full width', async ({ page }) => {
+    await page.goto('/app/')
+    await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
+    const map = await floorMap(page).boundingBox()
+    expect(map?.width).toBeGreaterThanOrEqual(844 - 32)
+  })
+})
+
+// A wide screen held sideways: the map as tall as the screen allows, taller
+// than it is wide, with what needs attention, the counts and the key beside it.
+async function expectEverythingOnOneScreen(page: Page) {
+  await page.goto('/app/')
+  await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
+  const map = await floorMap(page).boundingBox()
+  const list = await needsAttention(page).boundingBox()
+  const counts = await page.getByRole('list', { name: 'Key' }).boundingBox()
+  const bar = await page.getByRole('navigation', { name: 'Main' }).boundingBox()
+  if (!map || !list || !counts || !bar) throw new Error('the map, list, key or bar is not on screen')
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  expect(map.y + map.height).toBeLessThanOrEqual(bar.y)
+  expect(map.height).toBeGreaterThan(map.width)
+  // Beside the map, and in view however many problems the fixture's play
+  // has made: the first at least.
+  expect(list.x).toBeGreaterThanOrEqual(map.x + map.width)
+  const first = await needsAttention(page).getByRole('listitem').first().boundingBox()
+  expect(first && first.y + first.height).toBeLessThanOrEqual(bar.y)
+  expect(counts.x).toBeGreaterThanOrEqual(map.x + map.width)
+}
+
+for (const viewport of [
+  { width: 2560, height: 1440 },
+  { width: 3440, height: 1440 },
+]) {
+  test.describe(`on a big screen, ${viewport.width} × ${viewport.height}`, () => {
+    test.use({ viewport })
+    test('the map keeps a sensible size and shape, with everything on one screen', async ({ page }) => {
+      await expectEverythingOnOneScreen(page)
+      // A tile big enough to tap, not a slab.
+      const blackout = await tile(page, 'Blackout').boundingBox()
+      expect(blackout?.width).toBeLessThanOrEqual(160)
+      expect(blackout?.height).toBeLessThanOrEqual(72)
+    })
+
+    test('a game’s sheet opens under the map, not across the screen from it', async ({ page }) => {
+      await page.goto('/app/')
+      await tile(page, 'Funhouse').getByRole('button').click()
+      const open = await page.getByRole('dialog', { name: 'Funhouse' }).boundingBox()
+      const map = await floorMap(page).boundingBox()
+      if (!open || !map) throw new Error('the sheet or the map is not on screen')
+      expect(open.width).toBeLessThanOrEqual(map.width)
+      expect(Math.abs(open.x + open.width / 2 - (map.x + map.width / 2))).toBeLessThanOrEqual(2)
+    })
+  })
+}
 
 test.describe('on a tablet held upright', () => {
   test.use({ viewport: { width: 768, height: 1024 } })
@@ -105,6 +179,17 @@ function openSheet(page: Page, name: string) {
 
 function sheet(page: Page, name: string) {
   return page.getByRole('dialog', { name })
+}
+
+/**
+ * Presses a sheet's Off or Reboot. The fixture's games are played now and
+ * then, and one in play asks first ("Turn it off anyway?"): answered yes.
+ */
+async function press(page: Page, actions: Locator, label: 'Off' | 'Reboot') {
+  await actions.getByRole('button', { name: label }).click()
+  const asks = page.getByRole('alertdialog')
+  await expect(actions.getByRole('status').or(asks)).toBeVisible()
+  if (await asks.isVisible()) await asks.getByRole('button', { name: label === 'Off' ? 'Turn off' : 'Reboot' }).click()
 }
 
 function needsAttention(page: Page) {
@@ -133,8 +218,8 @@ test.describe('needs attention', () => {
     await expectNoAxeViolations(page)
   })
 
-  test.describe('on the front-desk tablet', () => {
-    test.use({ viewport: { width: 1024, height: 768 } })
+  test.describe('on a tablet held upright', () => {
+    test.use({ viewport: { width: 768, height: 1024 } })
     test('the list runs across the screen, not down it', async ({ page }) => {
       await page.goto('/app/')
       const rows = needsAttention(page).getByRole('listitem')
@@ -390,7 +475,7 @@ test.describe('switching Jurassic Park', () => {
     await openSheet(page, 'Jurassic Park')
     const actions = sheet(page, 'Jurassic Park').getByRole('region', { name: 'Actions' })
     await expect(actions.getByRole('button', { name: 'On' })).toBeDisabled()
-    await actions.getByRole('button', { name: 'Off' }).click()
+    await press(page, actions, 'Off')
     await expect(actions.getByRole('status')).toHaveText('Turned off')
     await expect(tile(page, 'Jurassic Park')).toContainText('Off')
     await expect(actions.getByRole('button', { name: 'Off' })).toBeDisabled()
@@ -406,7 +491,7 @@ test.describe('switching Jurassic Park', () => {
     await signIn(page)
     await openSheet(page, 'Jurassic Park')
     const actions = sheet(page, 'Jurassic Park').getByRole('region', { name: 'Actions' })
-    await actions.getByRole('button', { name: 'Reboot' }).click()
+    await press(page, actions, 'Reboot')
     await expect(actions.getByRole('status')).toContainText('Rebooting…')
     await expect(actions.getByRole('status')).toHaveText('Rebooted', { timeout: 15_000 })
   })
