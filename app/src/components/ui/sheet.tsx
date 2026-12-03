@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils'
 
 // shadcn's sheet, made ours: only the parts the app uses, from the bottom
 // only, no decorative shadow, and a close button big enough for a thumb. It
+// stands on the bottom navigation bar rather than over it: the bar is on
+// every screen, and stays in reach (`--nav-bar`, src/index.css). It
 // is a Radix dialog: Escape and a tap outside close it. Modal, focus stays in
 // it and a shade covers the page (Radix leaves the shade out when it isn't).
 
@@ -26,7 +28,7 @@ function SheetContent({ className, children, ...props }: React.ComponentProps<ty
           if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus()
         }}
         className={cn(
-          'fixed inset-x-0 bottom-0 z-50 mx-auto flex outline-none max-h-[50dvh] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-t-lg border border-b-0 bg-background p-4 pb-[max(1rem,env(safe-area-inset-bottom))] data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom',
+          'fixed inset-x-0 bottom-(--nav-bar) z-50 mx-auto flex outline-none max-h-[50dvh] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-t-lg border border-b-0 bg-background p-4 md:text-lg data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom',
           className,
         )}
         {...props}
@@ -42,7 +44,7 @@ function SheetContent({ className, children, ...props }: React.ComponentProps<ty
 }
 
 function SheetTitle({ className, ...props }: React.ComponentProps<typeof SheetPrimitive.Title>) {
-  return <SheetPrimitive.Title data-slot="sheet-title" className={cn('pr-10 text-xl font-semibold', className)} {...props} />
+  return <SheetPrimitive.Title data-slot="sheet-title" className={cn('pr-10 text-xl font-semibold md:text-2xl', className)} {...props} />
 }
 
 function SheetDescription({ className, ...props }: React.ComponentProps<typeof SheetPrimitive.Description>) {

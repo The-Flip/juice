@@ -271,10 +271,40 @@ describe("a game's sheet", () => {
     expect(router.state.location.search).toBe('')
   })
 
-  it('opens nothing for a game the address names that is not on the map', async () => {
+  it('opens nothing for a game the address names that is not on the map, and takes it out of the address', async () => {
     serve()
-    renderAt('/?game=M0999')
+    const { router } = renderAt('/?game=M0999')
     await floorMap()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await vi.waitFor(() => expect(router.state.location.search).toBe(''))
+  })
+
+  it("tells a screen reader which game's sheet is open", async () => {
+    serve()
+    renderAt('/')
+    await tap(/^Godzilla/)
+    const map = await floorMap()
+    expect(within(map).getByRole('button', { name: /^Godzilla/ })).toHaveAttribute('aria-expanded', 'true')
+    expect(within(map).getByRole('button', { name: /^Blackout/ })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('closes again after going back and forward to it', async () => {
+    serve()
+    const { router } = renderAt('/')
+    await tap(/^Godzilla/)
+    await userEvent.keyboard('{Escape}')
+    await act(() => router.navigate(1))
+    expect(await screen.findByRole('dialog', { name: 'Godzilla (Premium)' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(router.state.location.search).toBe('')
+  })
+
+  it('lets a link outside the sheet go where it leads', async () => {
+    serve()
+    const { router } = renderAt('/')
+    await tap(/^Godzilla/)
+    await userEvent.click(screen.getByRole('link', { name: 'Machines' }))
+    expect(router.state.location.pathname).toBe('/machines')
   })
 })

@@ -1,5 +1,7 @@
+import { useCallback, useEffect, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useFloorMap } from '@/api/floorMap'
+import type { FloorMap as Layout, Machine } from '@/api/schema'
 import { useMachines } from '@/api/machines'
 import { FloorMap } from '@/components/FloorMap'
 import { GameSheet } from '@/components/GameSheet'
@@ -42,33 +44,49 @@ function TheFloorNow() {
   )
 }
 
-function TheMap({
-  layout,
-  machines,
-  sheet,
-}: {
-  layout: Parameters<typeof floorTiles>[0]
-  machines: Parameters<typeof floorTiles>[1]
-  sheet: ReturnType<typeof useOpenGame>
-}) {
+function TheMap({ layout, machines, sheet }: { layout: Layout; machines: readonly Machine[]; sheet: OpenGame }) {
   const tiles = floorTiles(layout, machines)
   const open = openTile(tiles, sheet.game)
+  // An address naming a game that isn't on the map (gone from it, or never
+  // there) opens nothing, and loses the game, so back or a reload can't
+  // bring a sheet up out of nowhere later.
+  const nameless = sheet.game !== null && open === null
+  const { forget } = sheet
+  useEffect(() => {
+    if (nameless) forget()
+  }, [nameless, forget])
   return (
-    <>
+    // While a sheet is up, room under the map so its last rows can scroll clear of it.
+    <div className={open ? 'pb-[50dvh]' : undefined}>
       <FloorMap layout={layout} tiles={tiles} open={open?.place.asset_id ?? null} onOpen={sheet.open} />
       <GameSheet tile={open} onClose={sheet.close} />
-    </>
+    </div>
   )
+}
+
+interface OpenGame {
+  game: string | null
+  open: (assetId: string) => void
+  close: () => void
+  forget: () => void
 }
 
 /**
  * Which game's sheet is open, kept in the address (`?game=M0018`): the phone's
  * back gesture closes it, and coming back from the machine page finds it open.
  */
-function useOpenGame() {
+function useOpenGame(): OpenGame {
   const [params] = useSearchParams()
   const navigate = useNavigate()
-  const { state } = useLocation()
+  const { state, key } = useLocation()
+  // The history entry a close has already gone back from: a second close
+  // before the address changes (two Escapes) must not go back twice.
+  const closedFrom = useRef<string | null>(null)
+  // Cleared on reaching any entry, so one come back to by going forward can close again.
+  useEffect(() => {
+    closedFrom.current = null
+  }, [key])
+  const forget = useCallback(() => navigate({ search: '' }, { replace: true }), [navigate])
   return {
     game: params.get('game'),
     // Another game while one is open takes its place: back still goes to the hub.
@@ -79,6 +97,12 @@ function useOpenGame() {
       ),
     // Opened here: back a step, as the back gesture would. Opened by a link or a
     // reload of one: the game out of the address, staying on the hub.
-    close: () => (openedHere(state) ? navigate(-1) : navigate({ search: '' }, { replace: true })),
+    close: () => {
+      if (closedFrom.current === key) return
+      closedFrom.current = key
+      if (openedHere(state)) navigate(-1)
+      else forget()
+    },
+    forget,
   }
 }

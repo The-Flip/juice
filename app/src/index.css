@@ -11,6 +11,9 @@
 
 :root {
   --radius: 0.5rem;
+  /* The bottom navigation bar's height (NavBar: min-h-14, its top border and
+     the phone's safe area), for what stands on it, such as a sheet. */
+  --nav-bar: calc(3.5rem + 1px + env(safe-area-inset-bottom));
   --background: #ffffff;
   --foreground: #111111;
   --muted: #f2f2f4;

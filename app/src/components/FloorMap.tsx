@@ -3,7 +3,7 @@ import {
   useMemo,
   useRef,
   useState,
-  type ButtonHTMLAttributes,
+  type ComponentProps,
   type CSSProperties,
   type RefObject,
 } from 'react'
@@ -72,8 +72,9 @@ export function FloorMap({
 
 const TILE =
   'flex size-full items-center justify-center overflow-hidden rounded-sm border px-0.5 text-center outline-offset-1 focus-visible:outline-2 focus-visible:outline-ring'
-// The open game, picked out while its sheet is up.
-const OPEN = 'outline-3 outline-foreground'
+// The open game, picked out while its sheet is up. Scrolled into view clear
+// of the sheet (half the screen, standing on the bottom bar) when it opens.
+const OPEN = 'outline-3 outline-foreground scroll-mb-[calc(50dvh+var(--nav-bar)+0.5rem)]'
 
 interface TileProps {
   tile: Tile
@@ -89,9 +90,16 @@ function MapTile({ tile, room, open, onOpen }: TileProps) {
     [name, room],
   )
   const lines = room?.lines ?? 1
+  const ref = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    // Not in a test's DOM, which has no layout to scroll.
+    if (open) ref.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [open])
   const button = {
+    ref,
     type: 'button' as const,
     'aria-haspopup': 'dialog' as const,
+    'aria-expanded': open,
     // The sheet stays open for a tap here, which switches it to this game.
     'data-game': tile.place.asset_id,
     onClick: () => onOpen(tile.place.asset_id),
@@ -128,7 +136,7 @@ function MachineTile({
 }: {
   machine: Machine
   text: Omit<TileTextProps, 'after'>
-  button: ButtonHTMLAttributes<HTMLButtonElement>
+  button: ComponentProps<'button'>
   className: string
 }) {
   const { status } = withLive(read, useLiveMachine(read.asset_id))

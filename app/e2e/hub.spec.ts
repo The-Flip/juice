@@ -158,6 +158,29 @@ test.describe('tapping a game', () => {
     await expect(page).toHaveURL(/\/app\/$/)
   })
 
+  test('a game in the last row opens above the sheet, and the bottom bar stays in reach', async ({ page }) => {
+    await page.goto('/app/')
+    // High Score stands in the room's last row.
+    await openSheet(page, 'High Score')
+    // Measured once the sheet has slid in and the page has scrolled.
+    await expect(async () => {
+      const open = await sheet(page, 'High Score').boundingBox()
+      const game = await tile(page, 'High Score').boundingBox()
+      const bar = await page.getByRole('navigation', { name: 'Main' }).boundingBox()
+      if (!open || !game || !bar) throw new Error('the sheet, the tile or the bar is not on screen')
+      expect(game.y + game.height).toBeLessThanOrEqual(open.y)
+      expect(open.y + open.height).toBeLessThanOrEqual(bar.y)
+    }).toPass()
+  })
+
+  test('the bottom bar works with a sheet open', async ({ page }) => {
+    await page.goto('/app/')
+    await openSheet(page, 'Comet')
+    await expect(sheet(page, 'Comet')).toBeVisible()
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Machines' }).click()
+    await expect(page).toHaveURL(/\/app\/machines$/)
+  })
+
   test('the close button closes it', async ({ page }) => {
     await page.goto('/app/')
     await openSheet(page, 'Comet')

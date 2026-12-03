@@ -57,7 +57,9 @@ this document wins.
 - A tap opens a **half-screen sheet** over the map, not the machine page.
   It leaves the map usable: the open game is outlined, **tapping another game
   switches the sheet to it**, and a tap anywhere else, Escape or its close
-  button closes it. There is no shade over the map.
+  button closes it. There is no shade over the map. A link outside it (the
+  bottom bar) goes where it leads. The sheet stands on the bottom bar rather
+  than covering it, and the map's last rows scroll clear of it.
 - **The open game is in the address** (`/?game=M0018`), so the phone's back
   gesture closes the sheet, coming back from the machine page finds it open,
   and a reload keeps it. Switching games replaces the address rather than

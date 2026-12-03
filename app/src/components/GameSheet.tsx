@@ -4,7 +4,7 @@ import type { Machine } from '@/api/schema'
 import { StatusChip } from '@/components/StatusChip'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { gameName, NOT_MONITORED_TEXT, type Tile } from '@/domain/floorMap'
-import { lockLabel, statusSinceText, wiringText } from '@/domain/machines'
+import { lockLabel, machinePath, statusSinceText, wiringText } from '@/domain/machines'
 import { withLive } from '@/domain/stream'
 import { useLiveMachine } from '@/floor/store'
 import { useNow } from '@/lib/useNow'
@@ -19,7 +19,7 @@ export function GameSheet({ tile, onClose }: { tile: Tile | null; onClose: () =>
   return (
     <Sheet open={tile !== null} onOpenChange={(open) => open || onClose()} modal={false}>
       {tile && (
-        <SheetContent onInteractOutside={(event) => onAGame(event.target) && event.preventDefault()}>
+        <SheetContent onInteractOutside={(event) => keepsItOpen(event.target) && event.preventDefault()}>
           <GameSheetBody tile={tile} />
         </SheetContent>
       )}
@@ -27,9 +27,13 @@ export function GameSheet({ tile, onClose }: { tile: Tile | null; onClose: () =>
   )
 }
 
-/** Whether a tap (or the focus) went to a game on the map, which opens that game rather than closing the sheet. */
-function onAGame(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest('[data-game]') !== null
+/**
+ * A tap (or the focus) outside the sheet that doesn't close it: on a game,
+ * which switches the sheet to that game, or on a link, which goes where it
+ * leads. Closing first would race the link's own navigation, and lose it.
+ */
+function keepsItOpen(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('[data-game], a[href]') !== null
 }
 
 /** What the sheet says about a game: its own, so the states gallery can show it without the sheet. */
@@ -60,16 +64,16 @@ function MachineContents({ machine: read }: { machine: Machine }) {
   return (
     <>
       <SheetTitle>
-        <Link to={`/m/${machine.asset_id}`} className="underline underline-offset-4">
+        <Link to={machinePath(machine.asset_id)} className="underline underline-offset-4">
           {machine.name}
         </Link>
       </SheetTitle>
       <SheetDescription asChild>
         <div className="space-y-1">
-          <p className="text-2xl font-semibold">
+          <p className="text-2xl font-semibold md:text-3xl">
             <StatusChip status={machine.status} large />
           </p>
-          {since && <p className="text-lg">{since}</p>}
+          {since && <p className="text-lg md:text-xl">{since}</p>}
           {lock && (
             <p className="inline-flex items-center gap-1 font-medium">
               <Lock aria-hidden className="size-4" />

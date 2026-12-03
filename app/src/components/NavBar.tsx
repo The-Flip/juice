@@ -4,7 +4,8 @@ import { Link, useMatch } from 'react-router'
 /**
  * Navigation, along the bottom of every screen within thumb reach (IA §1).
  * Home is always here, first; spokes join it as they are built. A spoke stays
- * lit on the pages under it: a machine's page is under Machines.
+ * lit on the pages under it: a machine's page is under Machines. Its height
+ * is `--nav-bar` in src/index.css: change one, change the other.
  */
 export function NavBar() {
   const home = useMatch('/')
