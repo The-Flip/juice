@@ -459,6 +459,31 @@ describe('Open and close, on the hub', () => {
     expect(await section().findByRole('button', { name: 'Turn all off' })).toBeInTheDocument()
   })
 
+  it('keeps a confirmation open while the games and then the map arrive', async () => {
+    let games!: (r: Response) => void
+    let map!: (r: Response) => void
+    const stream = controlledStream()
+    serve(
+      operator,
+      [stream],
+      { ...startable, 'GET /api/v2/machines': () => new Promise((resolve) => (games = resolve)) },
+      () => new Promise((resolve) => (map = resolve)),
+    )
+    renderAt('/')
+    await connect(stream)
+    await userEvent.click(await section().findByRole('button', { name: 'Turn all off' }))
+    await screen.findByRole('alertdialog', { name: 'Turn all games off?' })
+
+    await act(async () => games(json({ machines: [whirlwind] })))
+    await screen.findByText('Loading the floor…')
+    expect(screen.getByRole('alertdialog', { name: 'Turn all games off?' })).toBeInTheDocument()
+
+    await act(async () => map(json(MAP)))
+    // Behind the dialog, so hidden from a screen reader until it closes.
+    await screen.findByRole('button', { name: /Whirlwind/, hidden: true })
+    expect(screen.getByRole('alertdialog', { name: 'Turn all games off?' })).toBeInTheDocument()
+  })
+
   it('is not on Games', async () => {
     const stream = controlledStream()
     serve(operator, [stream])
