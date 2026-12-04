@@ -39,7 +39,7 @@ import { useNow } from '@/lib/useNow'
 import { cn } from '@/lib/utils'
 
 /**
- * Turn all on and Turn all off, at the bottom of Games (IA §3 item 3): a
+ * Turn all on and Turn all off, at the bottom of the hub (IA §3 item 5): a
  * confirmation from the server's preview, the run's progress in place of the
  * buttons, and what it did until someone dismisses it.
  */
@@ -135,7 +135,7 @@ export function OpenAndClosePanel({
   if (panel.kind === 'hidden') return null
   const { summary, now } = panel
   return (
-    <section aria-labelledby={heading} className="mt-8 px-4 pb-6">
+    <section aria-labelledby={heading} className="mt-8 px-2 pb-6 md:px-0">
       <h2 id={heading} className="mb-3 text-lg font-semibold">
         Open and close
       </h2>

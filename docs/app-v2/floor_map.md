@@ -1,6 +1,6 @@
 # The floor map
 
-The hub's "floor now" (IA §3 item 4) is a map of the museum room: every game
+The hub's "floor now" (IA §3 item 3) is a map of the museum room: every game
 in the place it stands, coloured by status. It replaced the earlier plan of
 tiles grouped by strip, because staff find a game by where it is, and strips
 don't follow the rows (Stock Car's outlet is on the double-row strip, but the
@@ -34,9 +34,11 @@ this document wins.
   of problems loses its tap targets. The map on its own should fit within one
   screen's height on a phone and a tablet.
 - **On a wide screen held sideways** (one of those, landscape: the front-desk
-  tablet, a desktop), Needs attention, the counts and the key sit in a column
-  beside the map, so the whole floor and what needs someone fit on one screen
-  without scrolling. The map is as tall as the screen allows and as wide as
+  tablet, a desktop), Needs attention, the counts and the key, and Open and
+  close sit in a column beside the map, so the whole floor and what needs
+  someone fit on one screen without scrolling. A long list of problems, or the
+  summary of a run with many failed or skipped games, can make that column
+  taller than the screen; then the page scrolls, and the map stays whole. The map is as tall as the screen allows and as wide as
   its limit allows; the column takes what is left, 20 to 36rem. A banner (a
   read error, a session that ended) still pushes the map down past the bar.
 - **A tile's text follows the tile**, not the screen: as large as the map's

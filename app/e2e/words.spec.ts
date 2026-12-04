@@ -49,7 +49,7 @@ test('no screen says machine, signed in or not', async ({ page, context }) => {
   await expectNoMachines(page, 'the settings menu')
   await page.keyboard.press('Escape')
   // The questions before turning everything on or off.
-  await page.goto('/app/games')
+  await page.goto('/app/')
   for (const button of ['Turn all on', 'Turn all off']) {
     await page.getByRole('button', { name: button }).click()
     const ask = page.getByRole('alertdialog')
