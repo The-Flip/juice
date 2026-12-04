@@ -1,4 +1,4 @@
-// Turn all on and Turn all off (api_v2.md §6 "Bulk operations", IA §3 item 3):
+// Turn all on and Turn all off (api_v2.md §6 "Bulk operations", IA §3 item 5):
 // what the confirmation says, how a run is going, and what it did. Games
 // are counted apart from empty outlets: "turned off 18 games" is what the
 // front desk cares about.
@@ -217,7 +217,7 @@ export type OpenAndClose =
 export type StopButton = 'offered' | 'asked' | 'not_allowed'
 
 /**
- * The bottom of Games. Staff only: a visitor isn't told of runs at all
+ * The bottom of the hub (IA §3 item 5). Staff only: a visitor isn't told of runs at all
  * (the stream doesn't send them). Someone who can't switch games sees a
  * run, but no buttons. How a run ended is shown only on the device that
  * started it (`mine`), until it is dismissed there; while it runs, it shows

@@ -1,9 +1,9 @@
-// Turn all on / Turn all off at the bottom of Games (IA §3 item 3), through
+// Turn all on / Turn all off at the bottom of the hub (IA §3 item 5), through
 // the real page: the preview, the start, the run from the stream, the summary.
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BulkOperation, Me, OperationPlan, StreamFrame } from '@/api/schema'
+import type { BulkOperation, FloorMap, Me, OperationPlan, StreamFrame } from '@/api/schema'
 import type { Game } from '@/domain/games'
 import { useFloor } from '@/floor/store'
 import { controlledStream, json, renderAt } from '@/test-render'
@@ -29,6 +29,9 @@ const whirlwind: Game = {
 }
 
 const WHIRLWIND = { asset_id: 'M0021', name: 'Whirlwind' }
+
+/** The room: one place, Whirlwind's. */
+const MAP: FloorMap = { columns: 1, rows: 1, places: [{ ...WHIRLWIND, column: 1, row: 1, short_name: null }] }
 const GORGAR = { asset_id: 'M0006', name: 'Gorgar' }
 
 const allOffPlan: OperationPlan = {
@@ -65,15 +68,21 @@ const frame = (op: BulkOperation): StreamFrame => {
 
 type Answer = (init?: RequestInit) => Promise<Response>
 
-/** The server: who is looking, the list, the given streams, and these routes. */
-function serve(me: Me, streams: ReturnType<typeof controlledStream>[], routes: Record<string, Answer> = {}) {
+/** The server: who is looking, the list, the map, the given streams, and these routes (which come first). */
+function serve(
+  me: Me,
+  streams: ReturnType<typeof controlledStream>[],
+  routes: Record<string, Answer> = {},
+  floorMap: () => Promise<Response> = async () => json(MAP),
+) {
   const server = vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input)
     if (url === '/api/v2/me') return json(me)
-    if (url === '/api/v2/machines') return json({ machines: [whirlwind] })
-    if (url === '/api/v2/stream') return streams.shift()?.response ?? new Promise<Response>(() => {})
     const route = routes[`${init?.method ?? 'GET'} ${url}`]
     if (route) return route(init)
+    if (url === '/api/v2/machines') return json({ machines: [whirlwind] })
+    if (url === '/api/v2/floor-map') return floorMap()
+    if (url === '/api/v2/stream') return streams.shift()?.response ?? new Promise<Response>(() => {})
     throw new Error(`unexpected fetch: ${init?.method ?? 'GET'} ${url}`)
   })
   vi.stubGlobal('fetch', server)
@@ -106,14 +115,14 @@ function section() {
 beforeEach(() => useFloor.getState().reset())
 afterEach(() => vi.unstubAllGlobals())
 
-describe('Open and close, on Games', () => {
+describe('Open and close, on the hub', () => {
   it('asks first, saying what it will do and which games in play it leaves on, then starts', async () => {
     const stream = controlledStream()
     const server = serve(operator, [stream], {
       'GET /api/v2/operations/preview?kind=all_off': async () => json(allOffPlan),
       'POST /api/v2/operations': async () => json({ operation: operation() }, 202),
     })
-    renderAt('/games')
+    renderAt('/')
     await connect(stream)
     // The first test in the file: under load, the page can still be rendering.
     await screen.findByRole('region', { name: 'Open and close' })
@@ -140,7 +149,7 @@ describe('Open and close, on Games', () => {
         'GET /api/v2/operations/preview?kind=all_off': async () => json(allOffPlan),
         'POST /api/v2/operations': async () => json({ operation: operation() }, 202),
       })
-      renderAt('/games')
+      renderAt('/')
       await connect(stream)
       await userEvent.click(await section().findByRole('button', { name: 'Turn all off' }))
       const ask = await screen.findByRole('alertdialog', { name: 'Turn all games off?' })
@@ -168,7 +177,7 @@ describe('Open and close, on Games', () => {
     const server = serve(operator, [stream], {
       'GET /api/v2/operations/preview?kind=all_on': async () => json({ ...allOffPlan, kind: 'all_on', skipped: [] }),
     })
-    renderAt('/games')
+    renderAt('/')
     await connect(stream)
     await userEvent.click(await section().findByRole('button', { name: 'Turn all on' }))
     const ask = await screen.findByRole('alertdialog', { name: 'Turn all games on?' })
@@ -184,7 +193,7 @@ describe('Open and close, on Games', () => {
       'GET /api/v2/operations/preview?kind=all_on': async () =>
         json({ kind: 'all_on', targets: [], skipped: [{ asset_id: 'M0021', name: 'Whirlwind', reason: 'already_on' }] }),
     })
-    renderAt('/games')
+    renderAt('/')
     await connect(stream)
     await userEvent.click(await section().findByRole('button', { name: 'Turn all on' }))
     const ask = await screen.findByRole('alertdialog')
@@ -203,7 +212,7 @@ describe('Open and close, on Games', () => {
         return json(allOffPlan)
       },
     })
-    renderAt('/games')
+    renderAt('/')
     await connect(stream)
     await userEvent.click(await section().findByRole('button', { name: 'Turn all off' }))
     const ask = await screen.findByRole('alertdialog')
@@ -229,7 +238,7 @@ describe('Open and close, on Games', () => {
           409,
         ),
     })
-    renderAt('/games')
+    renderAt('/')
     await connect(stream)
     await userEvent.click(await section().findByRole('button', { name: 'Turn all off' }))
     const ask = await screen.findByRole('alertdialog')
@@ -243,7 +252,7 @@ describe('Open and close, on Games', () => {
       ...startable,
       'POST /api/v2/operations/op1/cancel': async () => json({ operation: operation({ switched: [WHIRLWIND] }) }),
     })
-    renderAt('/games')
+    renderAt('/')
     await connect(stream)
     await startHere()
 
@@ -270,7 +279,7 @@ describe('Open and close, on Games', () => {
       'POST /api/v2/operations/op1/cancel': async () =>
         json({ error: { code: 'unknown_operation', message: 'no running operation with id op1' } }, 404),
     })
-    renderAt('/games')
+    renderAt('/')
     await connect(stream, operation())
     await userEvent.click(await section().findByRole('button', { name: 'Stop' }))
     expect(await section().findByText('It had already finished.')).toBeInTheDocument()
@@ -282,7 +291,7 @@ describe('Open and close, on Games', () => {
       'GET /api/v2/operations/preview?kind=all_off': async () => json(allOffPlan),
       'POST /api/v2/operations': async () => json({ error: { code: 'unauthenticated', message: 'sign in' } }, 401),
     })
-    renderAt('/games')
+    renderAt('/')
     await connect(stream)
     await userEvent.click(await section().findByRole('button', { name: 'Turn all off' }))
     await userEvent.click(await within(await screen.findByRole('alertdialog')).findByRole('button', { name: 'Turn all off' }))
@@ -295,7 +304,7 @@ describe('Open and close, on Games', () => {
     const server = serve(operator, [stream], {
       'GET /api/v2/operations/preview?kind=all_on': async () => json({ error: { code: 'unauthenticated', message: 'sign in' } }, 401),
     })
-    renderAt('/games')
+    renderAt('/')
     await connect(stream)
     await userEvent.click(await section().findByRole('button', { name: 'Turn all on' }))
     const ask = await screen.findByRole('alertdialog')
@@ -306,7 +315,7 @@ describe('Open and close, on Games', () => {
   it('doesn’t bring back a confirmation that someone else’s run closed', async () => {
     const stream = controlledStream()
     serve(operator, [stream], { 'GET /api/v2/operations/preview?kind=all_off': async () => json(allOffPlan) })
-    renderAt('/games')
+    renderAt('/')
     await connect(stream)
     await userEvent.click(await section().findByRole('button', { name: 'Turn all off' }))
     await screen.findByRole('alertdialog')
@@ -323,7 +332,7 @@ describe('Open and close, on Games', () => {
   it('shows nothing of how someone else’s run ended: the buttons come back', async () => {
     const stream = controlledStream()
     serve(operator, [stream])
-    renderAt('/games')
+    renderAt('/')
     await connect(stream, operation({ started_by: 'lee@example.org' }))
     expect(await section().findByText(/started by Lee/)).toBeInTheDocument()
 
@@ -336,7 +345,7 @@ describe('Open and close, on Games', () => {
   it('keeps its own summary through someone else’s run and a reload, until dismissed', async () => {
     const first = controlledStream()
     serve(operator, [first, controlledStream()], startable)
-    const page = renderAt('/games')
+    const page = renderAt('/')
     await connect(first)
     await startHere()
     act(() => first.send(frame(operation({ state: 'complete', switched: [WHIRLWIND, GORGAR] }))))
@@ -351,7 +360,7 @@ describe('Open and close, on Games', () => {
     useFloor.getState().reset()
     const second = controlledStream()
     serve(operator, [second])
-    renderAt('/games')
+    renderAt('/')
     await connect(second)
     expect(await section().findByText('Turned off 2 games.')).toBeInTheDocument()
 
@@ -363,7 +372,7 @@ describe('Open and close, on Games', () => {
   it('lists what failed when a run ends', async () => {
     const stream = controlledStream()
     serve(operator, [stream], startable)
-    renderAt('/games')
+    renderAt('/')
     await connect(stream)
     await startHere()
     act(() =>
@@ -385,7 +394,7 @@ describe('Open and close, on Games', () => {
     const first = controlledStream()
     const second = controlledStream()
     serve(operator, [first, second], startable)
-    renderAt('/games')
+    renderAt('/')
     await connect(first)
     await startHere()
     vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -402,9 +411,9 @@ describe('Open and close, on Games', () => {
   it('shows someone who can’t switch games a run, but no buttons and no Stop', async () => {
     const stream = controlledStream()
     serve(viewer, [stream])
-    renderAt('/games')
+    renderAt('/')
     await connect(stream)
-    await screen.findByRole('list', { name: 'Games' })
+    await screen.findByRole('list', { name: 'Floor map' })
     expect(screen.queryByRole('region', { name: 'Open and close' })).not.toBeInTheDocument()
 
     act(() => stream.send(frame(operation())))
@@ -418,7 +427,7 @@ describe('Open and close, on Games', () => {
     useFloor.getState().reset()
     const stream = controlledStream()
     serve(operator, [stream])
-    renderAt('/games')
+    renderAt('/')
     await connect(stream)
     expect(await section().findByRole('button', { name: 'Turn all off' })).toBeInTheDocument()
     expect(section().queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
@@ -427,6 +436,59 @@ describe('Open and close, on Games', () => {
   it('shows a visitor nothing', async () => {
     const stream = controlledStream()
     serve(visitor, [stream])
+    renderAt('/')
+    await connect(stream)
+    await screen.findByRole('list', { name: 'Floor map' })
+    expect(screen.queryByRole('region', { name: 'Open and close' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Turn all/ })).not.toBeInTheDocument()
+  })
+
+  it('is there when the floor map can’t be read', async () => {
+    const stream = controlledStream()
+    serve(operator, [stream], {}, async () => json({ error: 'internal', message: 'boom' }, 500))
+    renderAt('/')
+    await connect(stream)
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(await section().findByRole('button', { name: 'Turn all off' })).toBeInTheDocument()
+  })
+
+  it('is there when the games can’t be read', async () => {
+    const stream = controlledStream()
+    serve(operator, [stream], { 'GET /api/v2/machines': async () => json({ error: 'internal', message: 'boom' }, 500) })
+    renderAt('/')
+    await connect(stream)
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(await section().findByRole('button', { name: 'Turn all off' })).toBeInTheDocument()
+  })
+
+  it('keeps a confirmation open while the games and then the map arrive', async () => {
+    let games!: (r: Response) => void
+    let map!: (r: Response) => void
+    const stream = controlledStream()
+    serve(
+      operator,
+      [stream],
+      { ...startable, 'GET /api/v2/machines': () => new Promise((resolve) => (games = resolve)) },
+      () => new Promise((resolve) => (map = resolve)),
+    )
+    renderAt('/')
+    await connect(stream)
+    await userEvent.click(await section().findByRole('button', { name: 'Turn all off' }))
+    await screen.findByRole('alertdialog', { name: 'Turn all games off?' })
+
+    await act(async () => games(json({ machines: [whirlwind] })))
+    await screen.findByText('Loading the floor…')
+    expect(screen.getByRole('alertdialog', { name: 'Turn all games off?' })).toBeInTheDocument()
+
+    await act(async () => map(json(MAP)))
+    // Behind the dialog, so hidden from a screen reader until it closes.
+    await screen.findByRole('button', { name: /Whirlwind/, hidden: true })
+    expect(screen.getByRole('alertdialog', { name: 'Turn all games off?' })).toBeInTheDocument()
+  })
+
+  it('is not on Games', async () => {
+    const stream = controlledStream()
+    serve(operator, [stream])
     renderAt('/games')
     await connect(stream)
     await screen.findByRole('list', { name: 'Games' })

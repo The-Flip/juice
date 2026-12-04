@@ -4,7 +4,7 @@ import { statusColour } from '@/domain/status'
 import { useFloorCounts } from '@/floor/store'
 
 /**
- * Under the floor map (IA §3 item 4): how many of juice's games are on, being
+ * Under the floor map (IA §3 item 3): how many of juice's games are on, being
  * played and in need of someone, live, and a key to the map's colours. Games
  * juice doesn't monitor are in the key and not in the counts: nobody acts on
  * how many there are.

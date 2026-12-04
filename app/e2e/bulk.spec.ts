@@ -1,7 +1,7 @@
 import { devices, expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { expectNoAxeViolations, signIn } from './fixtures.ts'
 
-// Turn all on / Turn all off at the bottom of Games (IA §3 item 3). These
+// Turn all on / Turn all off at the bottom of the hub (IA §3 item 5). These
 // switch the whole floor, so they run in their own project, after every other
 // spec has finished with it (playwright.config.ts), and one at a time.
 test.describe.configure({ mode: 'serial' })
@@ -23,7 +23,15 @@ function openAndClose(page: Page) {
 }
 
 test('a visitor sees no way to switch the whole floor', async ({ page }) => {
+  await page.goto('/app/')
+  await expect(page.getByRole('list', { name: 'Floor map' })).toBeVisible()
+  await expect(openAndClose(page)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Turn all off' })).toHaveCount(0)
+})
+
+test('Games has no way to switch the whole floor, even signed in', async ({ page }) => {
   await page.goto('/app/games')
+  await signIn(page)
   await expect(page.getByRole('list', { name: 'Games' }).getByRole('listitem')).toHaveCount(31)
   await expect(openAndClose(page)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Turn all off' })).toHaveCount(0)
@@ -31,7 +39,7 @@ test('a visitor sees no way to switch the whole floor', async ({ page }) => {
 
 test('turning all off asks first, says what it will skip, and can be cancelled', async ({ page, browser }) => {
   test.setTimeout(120_000)
-  await page.goto('/app/games')
+  await page.goto('/app/')
   await signIn(page)
   const section = openAndClose(page)
   await expect(section.getByRole('button', { name: 'Turn all on' })).toBeVisible()
@@ -73,7 +81,7 @@ test('turning all off asks first, says what it will skip, and can be cancelled',
   // Another device, signed in, sees the run go.
   const elsewhere = await browser.newContext({ ...PHONE_CONTEXT, baseURL: test.info().project.use.baseURL })
   const other = await elsewhere.newPage()
-  await other.goto('/app/games')
+  await other.goto('/app/')
   await signIn(other)
   await expect(openAndClose(other)).toContainText(/Turning off · \d+ of \d+/)
 
@@ -95,7 +103,7 @@ test('turning all off asks first, says what it will skip, and can be cancelled',
 
 test('turning all on runs to the end and leaves a summary', async ({ page }) => {
   test.setTimeout(120_000)
-  await page.goto('/app/games')
+  await page.goto('/app/')
   await signIn(page)
   const section = openAndClose(page)
   await section.getByRole('button', { name: 'Turn all on' }).click()

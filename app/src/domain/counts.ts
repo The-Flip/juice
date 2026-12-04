@@ -1,4 +1,4 @@
-// The floor's headline counts (IA §3 item 4), under the map: how many of
+// The floor's headline counts (IA §3 item 3), under the map: how many of
 // juice's games are on, how many are being played, and how many need someone.
 // Plain counting over the live statuses the tiles show, so the two agree.
 import type { Game } from '@/domain/games'
