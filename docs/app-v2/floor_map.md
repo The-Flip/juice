@@ -186,8 +186,8 @@ Decided in December 2026, from a second prototype
   Undo and Discard; Review lists each change before → after, then Save. Every
   row is drawn full height, with the columns and rows labelled, so an empty
   spot is something to aim at.
-- **Two people editing**: a save based on a layout someone has since saved is
-  refused, not merged. Every open map reads the layout again when one is saved.
+- **Two people editing**: a save based on a layout that someone has since
+  changed is refused, not merged. Every open map reads the layout again when one is saved.
 - **Dragging when the whole room isn't on screen** (18 full-height rows don't
   fit a phone): the page scrolls near the top and bottom edges, and the spot
   under the finger is worked out from the map's position, so it stays right
@@ -229,7 +229,8 @@ Decided in December 2026, from a second prototype
 5. **Saving** (`PUT /api/v2/floor-map`, `api_v2.md` §4) replaces the whole
    layout, keeping the room's size. It carries the `version` it was edited
    from (a hash of the layout, so it needs no storage) and is refused once
-   another save has replaced that one. A game being placed must be one FlipFix
+   the layout saved is no longer that one. A save that changed nothing, or
+   put the layout back as it was, doesn't count: nothing would be undone. A game being placed must be one FlipFix
    knows; one already on the map may stay whether it does or not. A save
    sends a `floor_map` frame on the stream, and the read lists the FlipFix
    games not on the map (`unplaced`) for the editor to offer.

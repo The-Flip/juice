@@ -10,8 +10,9 @@ comes from the floor store, joined by asset id.
 
 `PUT` replaces the whole layout, as the editor's draft is saved: the room's
 size stays as it is. It carries the `version` the draft was based on, and a
-save based on a layout someone has since replaced is refused rather than
-undoing theirs.
+save based on a layout that is no longer the one saved is refused rather than
+undoing someone else's change. The version names what the layout holds, so a
+layout put back as it was is the same one again, which is safe to save over.
 """
 
 from __future__ import annotations

@@ -76,7 +76,7 @@ something actionable in it. Codes in use:
 | `ambiguous_assignment` | two live outlets claim one asset tag — a Kasa label typo |
 | `machine_locked` | a lock forbids this direction |
 | `relay_mismatch` | a lock asked for one way, the relay is the other (or unknown); `detail.relay` says which |
-| `layout_changed` | a floor-map save based on a layout someone has since replaced; `detail.version` is the current one |
+| `layout_changed` | a floor-map save based on a layout that is no longer the one saved; `detail.version` is the current one |
 | `not_controllable` | outlet cannot be switched right now |
 | `command_in_flight` | a conflicting command is mid-dispatch |
 | `operation_in_progress` | a bulk operation is running |
@@ -298,8 +298,12 @@ change. The answer is **200 with the map** as a read now gives it, new
 `version` included, and everyone on the stream is sent a `floor_map` frame
 (§5). Refused, changing nothing:
 
-- **409 `layout_changed`** when someone has saved since that read, with the
-  current `detail.version`. Read the map again; nothing is merged for you.
+- **409 `layout_changed`** when the layout now differs from the one `version`
+  names: someone saved a change since that read. The current version is in
+  `detail.version`. Read the map again; nothing is merged for you. A version
+  names what the layout holds, not how often it was saved, so a save that
+  left it as it was, or put it back as it was, doesn't count: nothing anyone
+  saved would be undone.
 - **400 `bad_request`** for a layout that cannot stand: two games on one spot,
   one game twice, a spot outside the room.
 - **400 `unknown_machine`** for a game being placed that FlipFix doesn't know,

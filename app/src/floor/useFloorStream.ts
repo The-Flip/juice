@@ -35,11 +35,21 @@ export function useFloorStream() {
         // A command that ended has its row in the audit log.
         (assetId) => void queryClient.invalidateQueries({ queryKey: gameEventsKey(assetId) }),
         // The map is read once (src/api/floorMap.ts); a save is the one thing
-        // that changes it. Not again for a save it already holds: the one this
-        // device just made comes back in the save's own answer.
+        // that changes it. Not again for a save it already holds (the one this
+        // device just made comes back in the save's own answer), unless a read
+        // is on its way: that one began before this frame, and may be of a
+        // layout since replaced.
         (version) => {
-          if (version !== null && queryClient.getQueryData<FloorMap>(FLOOR_MAP_KEY)?.version === version) return
-          void queryClient.invalidateQueries({ queryKey: FLOOR_MAP_KEY })
+          const reading = queryClient.isFetching({ queryKey: FLOOR_MAP_KEY }) > 0
+          if (!reading && version !== null && queryClient.getQueryData<FloorMap>(FLOOR_MAP_KEY)?.version === version) return
+          // Cancelled first, so its answer is dropped: a read still on its way
+          // is otherwise joined rather than started again, and lands as the map.
+          void queryClient
+            .cancelQueries({ queryKey: FLOOR_MAP_KEY })
+            .then(() => queryClient.invalidateQueries({ queryKey: FLOOR_MAP_KEY }))
+            // Neither rejects (a failed read is the map's own error, on the
+            // hub); caught so a change to that can't go unhandled.
+            .catch((error: unknown) => console.error('juice: asking for the floor map again failed', error))
         },
       ),
     [queryClient],

@@ -13,7 +13,8 @@ export const FLOOR_MAP_KEY = ['floor-map'] as const
 export function useFloorMap() {
   return useQuery({
     queryKey: FLOOR_MAP_KEY,
-    queryFn: () => getJson<FloorMap>('/api/v2/floor-map'),
+    // A read given up for a newer one is aborted, not downloaded for nothing.
+    queryFn: ({ signal }) => getJson<FloorMap>('/api/v2/floor-map', { signal }),
     staleTime: Infinity,
   })
 }
