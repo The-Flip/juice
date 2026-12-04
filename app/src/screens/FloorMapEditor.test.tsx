@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FloorMap } from '@/api/schema'
@@ -26,6 +26,8 @@ type Answer = (init?: RequestInit) => Promise<Response> | Response
 function serve(me: object | (() => object), { map = (): Answer => () => json(MAP), saved }: { map?: () => Answer; saved?: Answer } = {}) {
   const saves: unknown[] = []
   const reads = map()
+  // Every read of the map, and how many saves had been sent by then.
+  const mapReads: number[] = []
   stubServer(
     vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input)
@@ -34,11 +36,14 @@ function serve(me: object | (() => object), { map = (): Answer => () => json(MAP
         saves.push(JSON.parse(String(init.body)))
         return (saved ?? (() => json(MAP)))(init)
       }
-      if (url === '/api/v2/floor-map') return reads(init)
+      if (url === '/api/v2/floor-map') {
+        mapReads.push(saves.length)
+        return reads(init)
+      }
       throw new Error(`unexpected fetch: ${url}`)
     }),
   )
-  return { saves }
+  return { saves, mapReads }
 }
 
 function editor() {
@@ -267,7 +272,11 @@ describe('the floor map editor', () => {
     serve(operator)
     sessionStorage.setItem(
       'juice.floorMapDraft',
-      JSON.stringify({ base: { ...MAP, version: 'v0' }, placed: { M0013: { column: 1, row: 1 }, M0011: { column: 3, row: 1 } } }),
+      JSON.stringify({
+        actor: 'dana@example.org',
+        base: { ...MAP, version: 'v0' },
+        placed: { M0013: { column: 1, row: 1 }, M0011: { column: 3, row: 1 } },
+      }),
     )
     renderAt('/floor-map/edit')
     expect(await screen.findByRole('alert')).toHaveTextContent('Someone saved the floor map since you started.')
@@ -296,13 +305,92 @@ describe('the floor map editor', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('says a save juice didn’t answer in time didn’t land, when the map shows it didn’t', async () => {
-    serve(operator, { saved: () => Promise.reject(new DOMException('timed out', 'TimeoutError')) })
-    renderAt('/floor-map/edit')
+  it('says a save juice didn’t answer in time may still land, when the map doesn’t show it yet, and calls it saved when it does', async () => {
+    let landed = false
+    const after: FloorMap = { ...MAP, places: [...MAP.places, { asset_id: 'M0011', column: 3, row: 1, name: 'The Incredible Hulk', short_name: 'Hulk' }], version: 'v2', unplaced: [] }
+    const { mapReads } = serve(operator, {
+      map: () => () => json(landed ? after : MAP),
+      saved: () => Promise.reject(new DOMException('timed out', 'TimeoutError')),
+    })
+    const { client } = renderAt('/floor-map/edit')
     await screen.findByRole('list', { name: 'Floor map editor' })
     await putHulkAt('C1')
     await save()
-    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: juice didn’t answer in time. Save again.')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'juice didn’t answer in time, and the map doesn’t show the changes yet. They may still be saved; if not, save again.',
+    )
+    // The map was read again after the save went out.
+    expect(mapReads.at(-1)).toBe(1)
     expect(tile(/^The Incredible Hulk, C1, changed$/)).toBeInTheDocument()
+
+    // It lands, and the stream has the map read again: the save was this person's, not someone else's.
+    landed = true
+    await act(() => client.invalidateQueries({ queryKey: ['floor-map'] }))
+    expect(await screen.findByText(/^Saved\./)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'Draft' })).toHaveTextContent('No changes')
+  })
+
+  it('forgets a draft left without saving, rather than bring it back next time', async () => {
+    serve(operator)
+    const { router } = renderAt('/floor-map/edit')
+    await screen.findByRole('list', { name: 'Floor map editor' })
+    await putHulkAt('C1')
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Home' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Leave without saving?' })).getByRole('button', { name: 'Leave' }))
+    await act(() => router.navigate('/floor-map/edit'))
+    await screen.findByRole('list', { name: 'Floor map editor' })
+    expect(screen.getByRole('status', { name: 'Draft' })).toHaveTextContent('No changes')
+    expect(sessionStorage.getItem('juice.floorMapDraft')).toBeNull()
+  })
+
+  it('ends the draft when every change is undone, so someone else’s save is no conflict', async () => {
+    serve(operator)
+    renderAt('/floor-map/edit')
+    await screen.findByRole('list', { name: 'Floor map editor' })
+    await putHulkAt('C1')
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(sessionStorage.getItem('juice.floorMapDraft')).toBeNull()
+  })
+
+  it('raises no conflict for a kept draft with nothing left to save', async () => {
+    const { mapReads } = serve(operator)
+    sessionStorage.setItem(
+      'juice.floorMapDraft',
+      // Kept as it began (every change undone), on a layout someone has since changed: Godzilla stood at C3.
+      JSON.stringify({
+        actor: 'dana@example.org',
+        base: { ...MAP, version: 'v0', places: [MAP.places[0], { ...MAP.places[1], column: 3 }] },
+        placed: { M0013: { column: 1, row: 1 }, M0018: { column: 3, row: 3 } },
+      }),
+    )
+    renderAt('/floor-map/edit')
+    await screen.findByRole('list', { name: 'Floor map editor' })
+    // The kept draft draws the editor at once; the map, read after, is what could disagree with it.
+    await vi.waitFor(() => expect(mapReads).toHaveLength(1))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('lets the page go without the browser’s warning when the session ended, since the draft is kept for after', async () => {
+    let signedIn = true
+    serve(() => (signedIn ? operator : visitor), {
+      saved: () => {
+        signedIn = false
+        return json({ error: { code: 'unauthenticated', message: 'login required' } }, 401)
+      },
+    })
+    renderAt('/floor-map/edit')
+    await screen.findByRole('list', { name: 'Floor map editor' })
+    await putHulkAt('C1')
+    const leaving = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(leaving()).toBe(true)
+    await save()
+    await screen.findByRole('link', { name: 'Sign in again' })
+    expect(leaving()).toBe(false)
   })
 })

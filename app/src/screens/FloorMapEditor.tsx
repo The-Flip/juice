@@ -23,6 +23,7 @@ import {
   changeWhere,
   drop,
   everyGame,
+  keptDraft,
   movedSaid,
   placedFrom,
   placesToSave,
@@ -49,14 +50,14 @@ export function FloorMapEditor() {
   const here = useLocation()
   // Once open, it stays open: a session that ends mid-edit (the shell then
   // offers to sign in again) must not take the draft with it.
-  const [opened, setOpened] = useState(false)
-  if (!opened && session.data?.kind === 'signed_in' && session.data.canControlPower) setOpened(true)
+  const [opened, setOpened] = useState<{ actor: string | null } | null>(null)
+  if (!opened && session.data?.kind === 'signed_in' && session.data.canControlPower) setOpened({ actor: session.data.actor })
   return (
     // No side margins on a phone, as on the hub: the map takes the full width,
     // and its names need every pixel of it. The text keeps its own.
     <main className="mx-auto w-full max-w-2xl py-3 md:px-4">
       <h1 className="mb-3 px-4 text-xl font-semibold md:px-0">Edit floor map</h1>
-      {opened ? <Editor /> : <NotEditing session={session.data} signIn={signInHref(here.pathname)} />}
+      {opened ? <Editor actor={opened.actor} /> : <NotEditing session={session.data} signIn={signInHref(here.pathname)} />}
     </main>
   )
 }
@@ -99,19 +100,19 @@ type SaveProblem = { kind: 'layout_changed' } | { kind: 'other'; text: string }
 // draft that went with it could never be saved. Undo's history is not kept.
 const DRAFT_KEY = 'juice.floorMapDraft'
 
-function storedDraft(): Draft | null {
+function storedDraft(actor: string | null): Draft | null {
   try {
-    const kept = JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? 'null') as Partial<Pick<Draft, 'base' | 'placed'>> | null
-    return kept?.base?.version && kept.placed ? { base: kept.base, placed: kept.placed, before: [] } : null
+    const kept = keptDraft(JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? 'null'), actor)
+    return kept && { ...kept, before: [] }
   } catch (error) {
     console.warn('juice: the floor map draft kept in this tab could not be read', error)
     return null
   }
 }
 
-function keepDraft(draft: Draft | null) {
+function keepDraft(draft: Draft | null, actor: string | null) {
   try {
-    if (draft) sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ base: draft.base, placed: draft.placed }))
+    if (draft) sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ actor, base: draft.base, placed: draft.placed }))
     else sessionStorage.removeItem(DRAFT_KEY)
   } catch (error) {
     // Storage blocked: the draft lasts as long as the page, and no longer.
@@ -119,11 +120,14 @@ function keepDraft(draft: Draft | null) {
   }
 }
 
-function Editor() {
+/** The editor, for the person who opened it (`actor`): the draft kept in this tab is theirs. */
+function Editor({ actor }: { actor: string | null }) {
   const map = useFloorMap()
   const queryClient = useQueryClient()
+  // Ended mid-edit: signing in again reloads the page, and the draft is kept for after.
+  const sessionEnded = useSession().data?.kind === 'ended'
   // Null until the first change: until then the editor shows the map as read, and follows it.
-  const [draft, setDraft] = useState<Draft | null>(storedDraft)
+  const [draft, setDraft] = useState<Draft | null>(() => storedDraft(actor))
   const [picked, setPicked] = useState<string | null>(null)
   const [askingFor, setAskingFor] = useState<Spot | null>(null)
   const [reviewing, setReviewing] = useState(false)
@@ -133,7 +137,7 @@ function Editor() {
   const [said, setSaid] = useState('')
   const [dragging, setDragging] = useState<Dragging | null>(null)
   const bar = useRef<HTMLDivElement>(null)
-  useEffect(() => keepDraft(draft), [draft])
+  useEffect(() => keepDraft(draft, actor), [draft, actor])
 
   const base = draft?.base ?? map.data
   const saved = base ? placedFrom(base) : {}
@@ -141,16 +145,29 @@ function Editor() {
   const pending = changes(saved, placed)
   const unsaved = pending.length > 0
   // The map as read has moved on from the one the draft began from: someone saved.
-  const theirs = problem?.kind === 'layout_changed' || (draft !== null && map.data !== undefined && map.data.version !== draft.base.version)
+  const movedOn = draft !== null && map.data !== undefined && map.data.version !== draft.base.version
+  // To this very draft: a save of this person's that juice took after giving up on its answer.
+  const landed = movedOn && map.data !== undefined && changes(placedFrom(map.data), placed).length === 0
+  // To something else, with changes left that can't be saved over it.
+  const theirs = unsaved && !landed && (problem?.kind === 'layout_changed' || movedOn)
+  // Then the draft is done with, as though the save had answered. Set while
+  // drawing, as React has a state follow a read that changed under it; it
+  // happens once, since with no draft nothing has landed.
+  if (landed) {
+    setDraft(null)
+    setProblem(null)
+    setSaid('Saved. The changes are on the map for everyone.')
+  }
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) => unsaved && currentLocation.pathname !== nextLocation.pathname)
   useEffect(() => {
-    if (!unsaved) return
+    // Not when signing in again: the draft is kept in this tab for after.
+    if (!unsaved || sessionEnded) return
     // A reload or a closed tab: the browser asks, in its own words.
     const ask = (event: BeforeUnloadEvent) => event.preventDefault()
     window.addEventListener('beforeunload', ask)
     return () => window.removeEventListener('beforeunload', ask)
-  }, [unsaved])
+  }, [unsaved, sessionEnded])
 
   if (!base) {
     return map.isError ? (
@@ -222,7 +239,7 @@ function Editor() {
 
   function undo() {
     if (!draft || draft.before.length === 0) return
-    setDraft({ ...draft, placed: draft.before.at(-1)!, before: draft.before.slice(0, -1) })
+    setDraft(draft.before.length === 1 ? null : { ...draft, placed: draft.before.at(-1)!, before: draft.before.slice(0, -1) })
     setPicked(null)
     setSaid('Undone.')
   }
@@ -260,7 +277,10 @@ function Editor() {
           setDraft(null)
           setSaid(savedSaid)
         } else {
-          setProblem({ kind: 'other', text: 'Not saved: juice didn’t answer in time. Save again.' })
+          setProblem({
+            kind: 'other',
+            text: 'juice didn’t answer in time, and the map doesn’t show the changes yet. They may still be saved; if not, save again.',
+          })
         }
       } catch {
         setProblem({ kind: 'other', text: 'juice didn’t answer in time, and the map can’t be read to see whether it saved. Reload to check.' })
@@ -389,7 +409,15 @@ function Editor() {
           </AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => blocker.reset?.()}>Keep editing</AlertDialogCancel>
-            <AlertDialogAction onClick={() => blocker.proceed?.()}>Leave</AlertDialogAction>
+            <AlertDialogAction
+              onClick={() => {
+                // Gone, as the dialog said: not kept in this tab to come back next time.
+                keepDraft(null, actor)
+                blocker.proceed?.()
+              }}
+            >
+              Leave
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -459,7 +487,7 @@ function whyNotSaved(error: unknown): SaveProblem {
     case 'unreachable':
       return { kind: 'other', text: 'Not saved: can’t reach juice. Check the connection, then save again.' }
     case 'no_answer':
-      return { kind: 'other', text: 'Not saved: juice didn’t answer in time. Save again.' }
+      return { kind: 'other', text: 'juice didn’t answer in time, so the changes may or may not be saved.' }
     case 'unknown':
       return { kind: 'other', text: 'Not saved: something went wrong. Save again, and report it if it keeps happening.' }
     default: {

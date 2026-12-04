@@ -106,6 +106,42 @@ export function changes(saved: Placed, draft: Placed): Change[] {
   return out.sort((a, b) => inReadingOrder(where(a), where(b)))
 }
 
+/**
+ * A draft kept in this tab (sessionStorage), if it is one, and this person's.
+ * Anything else is nothing: a draft kept by an older build of the app, or
+ * by someone else signed in on the same tab before.
+ */
+export function keptDraft(kept: unknown, actor: string | null): { base: FloorMap; placed: Placed } | null {
+  if (!isRecord(kept) || kept.actor !== actor || !isFloorMap(kept.base) || !isRecord(kept.placed)) return null
+  const placed: Record<string, Spot> = {}
+  for (const [assetId, spot] of Object.entries(kept.placed)) {
+    if (!isSpot(spot)) return null
+    placed[assetId] = { column: spot.column, row: spot.row }
+  }
+  return { base: kept.base, placed }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isSpot(value: unknown): value is Spot {
+  return isRecord(value) && Number.isInteger(value.column) && Number.isInteger(value.row)
+}
+
+function isFloorMap(value: unknown): value is FloorMap {
+  return (
+    isRecord(value) &&
+    typeof value.version === 'string' &&
+    Number.isInteger(value.columns) &&
+    Number.isInteger(value.rows) &&
+    Array.isArray(value.places) &&
+    value.places.every((place) => isSpot(place) && isRecord(place) && typeof place.asset_id === 'string') &&
+    Array.isArray(value.unplaced) &&
+    value.unplaced.every((game) => isRecord(game) && typeof game.asset_id === 'string')
+  )
+}
+
 /** Where a change takes a game, in the review before saving: "B2 → B3". */
 export function changeWhere(change: Change): string {
   switch (change.kind) {

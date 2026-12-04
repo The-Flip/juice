@@ -87,6 +87,8 @@ export function EditorMap({
     <div
       // Rows 44 px tall on every screen: each is a target to hold and to drop on.
       className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-0.5 pr-0.5 [--editor-row:2.75rem]"
+      // Any press in the map is a new gesture: a click held back from the last drag is forgotten.
+      onPointerDownCapture={() => (swallowClickRef.current = false)}
       // The click that ends a drag is the drag's, not a tap on the game it ended over.
       onClickCapture={(event) => {
         if (!swallowClickRef.current) return
@@ -294,7 +296,7 @@ function useDrag({
       if (!current.lifted) return
       // The click a browser may send after the drag is the drag's, not a tap.
       // Swallowed whenever it comes (after a hold, Chrome sends a finger's
-      // late), until the next press, which is a new gesture.
+      // late), until the next press in the map or key, a new gesture.
       swallowClickRef.current = true
       latest.current.onDrop(current.assetId, dropped ? current.over : null)
     }
@@ -330,10 +332,13 @@ function useDrag({
       // A key that clicks a game is a new gesture too, like a press.
       else if (!press.current) swallowClickRef.current = false
     }
-    // The touch that pressed the game: it comes just after the pointer that did.
+    // The touch that pressed the game: it comes just after the pointer that
+    // did, and is the one nearest where that pressed, should two land at once.
     const onTouchStart = (event: TouchEvent) => {
       const current = press.current
-      if (current?.finger && current.touch === undefined) current.touch = event.changedTouches[0]?.identifier
+      if (!current?.finger || current.touch !== undefined) return
+      const away = (touch: Touch) => Math.hypot(touch.clientX - current.startX, touch.clientY - current.startY)
+      current.touch = Array.from(event.changedTouches).sort((a, b) => away(a) - away(b))[0]?.identifier
     }
     const pressing = (touches: TouchList) => Array.from(touches).find((touch) => touch.identifier === press.current?.touch)
     // A lifted game is moved by the finger that lifted it, and no other; the page must not scroll with it.
@@ -346,9 +351,11 @@ function useDrag({
       follow()
     }
     // Let go when that finger lifts: a thumb brushing the screen and lifting again is not a drop.
+    // A press whose touch was never told (a touchstart the page missed) ends with any finger, rather than never.
     const onTouchEnd = (event: TouchEvent) => {
       const current = press.current
-      if (current?.finger && current.lifted && pressing(event.changedTouches)) finish(event.type === 'touchend')
+      if (!current?.finger || !current.lifted) return
+      if (current.touch === undefined || pressing(event.changedTouches)) finish(event.type === 'touchend')
     }
     const holding = () => {
       const current = press.current
@@ -381,8 +388,8 @@ function useDrag({
     placeLabel,
     press: (assetId: string, event: React.PointerEvent) => {
       if (event.button !== 0 || press.current) return
-      swallowClickRef.current = false
-      const finger = event.pointerType !== 'mouse'
+      // A finger holds, then drags; a mouse or a pen drags at once.
+      const finger = event.pointerType === 'touch'
       at.current = { x: event.clientX, y: event.clientY }
       press.current = { assetId, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, finger, lifted: false, over: null }
       if (finger) press.current.hold = setTimeout(() => holdUp.current(), HOLD_MS)

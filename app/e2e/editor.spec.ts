@@ -352,6 +352,8 @@ test('a second finger neither drops a lifted game nor takes it over', async ({ p
   // A thumb brushes the screen and lifts again, as the first finger holds still.
   await touch('touchStart', [{ x: from.x + 10, y: from.y + 10, id: 1 }, { ...thumb, id: 2 }])
   await touch('touchMove', [{ x: from.x + 10, y: from.y + 10, id: 1 }, { x: thumb.x - 20, y: thumb.y, id: 2 }])
+  // The thumb moving is not the game moving: it is shown nowhere near the thumb.
+  await expect(editor(page).getByRole('button', { name: new RegExp(`^${BAGATELLE.name}, [EF]`) })).toHaveCount(0)
   // Chrome's input protocol takes the points released: the thumb's.
   await touch('touchEnd', [{ x: thumb.x - 20, y: thumb.y, id: 2 }])
   // Still lifted, and still following the first finger.
@@ -360,6 +362,30 @@ test('a second finger neither drops a lifted game nor takes it over', async ({ p
   }
   await touch('touchEnd', [])
   await expectAt(page, BAGATELLE.name, 'E3, changed')
+})
+
+test('after a drag, the next tap on an empty spot asks what to put there', async ({ page, request }) => {
+  await save(request, layoutWith({ [BAGATELLE.asset_id]: 'B2' }))
+  await openEditor(page)
+  const picker = page.getByRole('dialog', { name: 'Put a game at E3' })
+
+  // A finger's drag: the browser sends no click after it to swallow.
+  await touchDrag(page, game(page, BAGATELLE.name), spot(page, 'C2'))
+  await expectAt(page, BAGATELLE.name, 'C2, changed')
+  await spot(page, 'E3').tap()
+  await expect(picker).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(picker).toHaveCount(0)
+
+  // A mouse's, let go off the map: its click lands outside it.
+  const start = await center(game(page, BAGATELLE.name))
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  await page.mouse.move(start.x + 30, start.y + 30, { steps: 5 })
+  await page.mouse.move(2, start.y, { steps: 5 })
+  await page.mouse.up()
+  await spot(page, 'E3').click()
+  await expect(picker).toBeVisible()
 })
 
 test('every spot is at least 44 px square on the front-desk tablet', async ({ page, request }) => {

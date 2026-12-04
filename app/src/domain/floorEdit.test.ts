@@ -5,6 +5,7 @@ import {
   changeWhere,
   drop,
   everyGame,
+  keptDraft,
   placedFrom,
   placesToSave,
   movedSaid,
@@ -292,5 +293,40 @@ describe('what the bar says', () => {
 
   it('says which game is against the wall', () => {
     expect(refusedSaid(name, 'B')).toBe('Can’t move Roto Pool: it is against the wall.')
+  })
+})
+
+describe('keptDraft', () => {
+  const base: FloorMap = {
+    columns: 2,
+    rows: 2,
+    places: [{ asset_id: 'M1', column: 1, row: 1, name: 'Godzilla', short_name: null }],
+    version: 'v1',
+    unplaced: [],
+  }
+  const kept = { actor: 'dana@example.org', base, placed: { M1: { column: 2, row: 2 } } }
+
+  it('is the draft this person kept in this tab', () => {
+    expect(keptDraft(kept, 'dana@example.org')).toEqual({ base, placed: { M1: { column: 2, row: 2 } } })
+  })
+
+  it('is nothing for someone else signed in on the same tab', () => {
+    expect(keptDraft(kept, 'sam@example.org')).toBeNull()
+  })
+
+  it('is nothing for anything that isn’t a draft as this build keeps one', () => {
+    for (const broken of [
+      null,
+      'draft',
+      {},
+      { ...kept, base: { ...base, places: 'many' } },
+      { ...kept, base: { ...base, version: 3 } },
+      { ...kept, base: { ...base, columns: '6' } },
+      { ...kept, base: { ...base, unplaced: undefined } },
+      { ...kept, placed: { M1: { column: 'B', row: 2 } } },
+      { ...kept, placed: [] },
+    ]) {
+      expect(keptDraft(broken, 'dana@example.org')).toBeNull()
+    }
   })
 })
