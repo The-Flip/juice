@@ -17,16 +17,20 @@ export interface LockSummary {
   message: string | null
 }
 
-/** The lock on a game, as said to the person whose actor is `me`; null when it isn't locked. */
+/**
+ * The lock on a game, as said to the person whose actor is `me` (null for a
+ * visitor, or before it is known who is looking); null when it isn't locked. A visitor isn't told who, even from a
+ * game read before their session ended.
+ */
 export function lockNote(game: Game, me: string | null, now: number): LockSummary | null {
   const label = lockLabel(game.lock_mode)
   if (!label) return null
-  const by = game.locked_by ? ` by ${lockedBy(game.locked_by, me)}` : ''
+  const by = game.locked_by && me !== null ? ` by ${lockedBy(game.locked_by, me)}` : ''
   const when = game.locked_since ? ` · ${whenText(Date.parse(game.locked_since), now)}` : ''
   return { text: `${label}${by}${when}`, message: game.lock_message }
 }
 
-function lockedBy(actor: string, me: string | null): string {
+function lockedBy(actor: string, me: string): string {
   if (actor === me) return 'you'
   return actor === 'system' ? 'juice' : who(actor)
 }

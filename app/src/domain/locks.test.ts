@@ -33,12 +33,12 @@ describe('lockNote', () => {
       text: 'Locked off by Dana · 2 min ago',
       message: 'Flipper coil burnt out',
     })
-    expect(lockNote({ ...game, lock_mode: 'on' }, null, now)?.text).toBe('Locked on by Dana · 2 min ago')
+    expect(lockNote({ ...game, lock_mode: 'on' }, 'lee@example.org', now)?.text).toBe('Locked on by Dana · 2 min ago')
   })
 
   it('says you to the person who locked it, and juice for its own', () => {
     expect(lockNote(game, 'dana@example.org', now)?.text).toBe('Locked off by you · 2 min ago')
-    expect(lockNote({ ...game, locked_by: 'system' }, null, now)?.text).toBe('Locked off by juice · 2 min ago')
+    expect(lockNote({ ...game, locked_by: 'system' }, 'lee@example.org', now)?.text).toBe('Locked off by juice · 2 min ago')
   })
 
   it('says only when to a visitor, who isn’t told who', () => {
@@ -46,8 +46,12 @@ describe('lockNote', () => {
     expect(lockNote(seen, null, now)).toEqual({ text: 'Locked off · 2 min ago', message: 'Flipper coil burnt out' })
   })
 
+  it('names no one to a visitor even when the game was read while signed in', () => {
+    expect(lockNote(game, null, now)?.text).toBe('Locked off · 2 min ago')
+  })
+
   it('says what it knows of a lock from before juice kept who and when', () => {
-    expect(lockNote({ ...game, locked_by: null, locked_since: null, lock_message: null }, null, now)).toEqual({
+    expect(lockNote({ ...game, locked_by: null, locked_since: null, lock_message: null }, 'lee@example.org', now)).toEqual({
       text: 'Locked off',
       message: null,
     })

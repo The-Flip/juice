@@ -41,13 +41,13 @@ interface Write {
   body: unknown
 }
 
-/** /me as `me` (then, once a lock is written, `meLater`), the game as `game`, one stream, and lock writes answered by `answer`. */
+/** /me as `me` (then, once a lock is written, `meLater`), the game as `game` (or as it is when read), one stream, and lock writes answered by `answer`. */
 function serve({
   me = operator,
   meLater = me,
   game = junkYard,
   answer = async () => json(locked('dana@example.org')),
-}: { me?: Me; meLater?: Me; game?: Game; answer?: (write: Write) => Promise<Response> } = {}) {
+}: { me?: Me; meLater?: Me; game?: Game | (() => Game | Promise<Game>); answer?: (write: Write) => Promise<Response> } = {}) {
   const stream = controlledStream()
   const writes: Write[] = []
   vi.stubGlobal(
@@ -61,8 +61,9 @@ function serve({
       }
       // Signed out by the time a write is answered, if `meLater` says so.
       if (url === '/api/v2/me') return json(writes.length > 0 ? meLater : me)
-      if (url === '/api/v2/machines/S0001') return json(game)
+      if (url === '/api/v2/machines/S0001') return json(await (typeof game === 'function' ? game() : game))
       if (url.startsWith('/api/v2/power-events')) return json({ events: [], next_before: null })
+      if (url === '/api/v2/infrastructure') return json({ infrastructure: [] })
       if (url === '/api/v2/stream') return stream.response
       throw new Error(`unexpected fetch: ${init?.method ?? 'GET'} ${url}`)
     }),
@@ -89,7 +90,15 @@ async function askToLock() {
   return screen.findByRole('alertdialog', { name: 'Lock Junk Yard off?' })
 }
 
-afterEach(() => vi.unstubAllGlobals())
+function lockFrame(seq: number, game: Game) {
+  const { lock_mode, lock_message, locked_since } = game
+  return { type: 'lock', seq, asset_id: 'S0001', lock_mode, lock_message, locked_since } as const
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 describe('Locking a game', () => {
   it('asks first, with a message for everyone, then locks it the way it is', async () => {
@@ -165,6 +174,49 @@ describe('Locking a game', () => {
     await vi.waitFor(() => expect(actions().getByRole('button', { name: 'Lock' })).toBeEnabled())
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(writes).toEqual([])
+  })
+
+  it('closes the question for good when someone else locks the game meanwhile', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let now = junkYard
+    const { stream, writes } = serve({ game: () => now })
+    await openPage(stream)
+    await askToLock()
+    now = locked('lee@example.org')
+    act(() => stream.send(lockFrame(2, now)))
+    // Re-reads are at least five seconds apart, and the hello's was the last.
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    expect(await actions().findByRole('button', { name: 'Unlock' })).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    // Unlocked again, off as it was: nobody asked again.
+    now = junkYard
+    act(() => stream.send(lockFrame(3, now)))
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    expect(await actions().findByRole('button', { name: 'Lock' })).toBeEnabled()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(writes).toEqual([])
+  })
+
+  it('isn’t undone by a read of the game that left before it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let read: () => Game | Promise<Game> = () => junkYard
+    const { stream } = serve({ game: () => read() })
+    await openPage(stream)
+    const dialog = await askToLock()
+    // A re-read under way, which reaches juice before the lock does and answers after it.
+    let answerOldRead: (game: Game) => void = () => undefined
+    read = () => new Promise((resolve) => (answerOldRead = resolve))
+    act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e2', current_operation: null, infrastructure: [] }))
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    // Any read from here on reaches juice after the lock.
+    read = () => locked('dana@example.org')
+    const oldRead = answerOldRead
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Lock off' }))
+    expect(await actions().findByRole('button', { name: 'Unlock' })).toBeInTheDocument()
+    oldRead(junkYard)
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    expect(status()).toHaveTextContent(/Locked off by you · /)
+    expect(actions().getByRole('button', { name: 'Unlock' })).toBeInTheDocument()
   })
 
   it('says when the game was switched before the lock reached juice', async () => {

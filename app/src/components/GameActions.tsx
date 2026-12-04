@@ -113,6 +113,18 @@ export function ActionsPanel({
   const [asking, setAsking] = useState<Exclude<Kind, 'turn_on'> | null>(null)
   // Which way the lock asked about would pin the game.
   const [askingLock, setAskingLock] = useState<'on' | 'off' | null>(null)
+  // The question goes the moment its answer could no longer be sent: someone
+  // else's command greyed the buttons while it was open, or someone else
+  // locked the game, which takes the buttons away.
+  const offered = actions.kind === 'buttons' && !sending ? actions : null
+  const stillAsking = asking !== null && offered?.enabled[asking] ? asking : null
+  // And the lock's, the moment the game is no longer the way it would pin it.
+  const stillAskingLock = askingLock !== null && offered?.lockAs === askingLock ? askingLock : null
+  // Gone for good, and before anything below returns early: closing it isn't
+  // the user's doing, so nothing else forgets it, and it would come back by
+  // itself once the game was as it had been.
+  if (asking !== null && stillAsking === null) setAsking(null)
+  if (askingLock !== null && stillAskingLock === null) setAskingLock(null)
   switch (actions.kind) {
     case 'hidden':
       return null
@@ -138,15 +150,6 @@ export function ActionsPanel({
   }
 
   const press = (kind: Kind) => (asksFirst(game, kind) ? setAsking(kind) : onPress(kind))
-  // The question goes the moment its answer could no longer be sent: someone
-  // else's command greyed the buttons while it was open.
-  const stillAsking = asking !== null && !sending && actions.enabled[asking] ? asking : null
-  // And the lock's, the moment the game is no longer the way it would pin it.
-  const stillAskingLock = askingLock !== null && !sending && actions.lockAs === askingLock ? askingLock : null
-  // Gone for good: closing it isn't the user's doing, so nothing else forgets
-  // it, and it would come back by itself once the game was as it had been.
-  if (asking !== null && stillAsking === null) setAsking(null)
-  if (askingLock !== null && stillAskingLock === null) setAskingLock(null)
   const buttons: { kind: Kind; label: string; icon: ReactNode }[] = [
     { kind: 'turn_on', label: 'On', icon: <Power aria-hidden /> },
     { kind: 'turn_off', label: 'Off', icon: <PowerOff aria-hidden /> },
