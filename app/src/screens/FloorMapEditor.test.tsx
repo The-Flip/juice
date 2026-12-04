@@ -370,6 +370,36 @@ describe('the floor map editor', () => {
     await vi.waitFor(() => expect(mapReads).toHaveLength(1))
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    // And the editor follows the map as it is now, not the one the draft began from.
+    expect(tile(/^Godzilla \(Premium\), B3$/)).toBeInTheDocument()
+  })
+
+  it('ends the draft when a game is moved back to where it was saved, and follows the map again', async () => {
+    serve(operator)
+    renderAt('/floor-map/edit')
+    await screen.findByRole('list', { name: 'Floor map editor' })
+    await userEvent.click(within(editor()).getByRole('button', { name: 'Empty spot C2' }))
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Put a game at C2' })).getByRole('button', { name: /Blackout/ }))
+    await userEvent.click(within(editor()).getByRole('button', { name: 'Empty spot A1' }))
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Put a game at A1' })).getByRole('button', { name: /Blackout/ }))
+    expect(screen.getByRole('status', { name: 'Draft' })).toHaveTextContent('No changes')
+    expect(sessionStorage.getItem('juice.floorMapDraft')).toBeNull()
+  })
+
+  it('keeps a restored draft’s changes when a move made after it is undone', async () => {
+    serve(operator)
+    sessionStorage.setItem(
+      'juice.floorMapDraft',
+      JSON.stringify({ actor: 'dana@example.org', base: MAP, placed: { M0013: { column: 1, row: 1 }, M0018: { column: 2, row: 3 }, M0011: { column: 3, row: 1 } } }),
+    )
+    renderAt('/floor-map/edit')
+    expect(await screen.findByRole('button', { name: /^The Incredible Hulk, C1, changed$/ })).toBeInTheDocument()
+    await userEvent.click(tile(/^Blackout, A1$/))
+    await userEvent.click(screen.getByRole('button', { name: 'Take off map' }))
+    expect(screen.getByRole('status', { name: 'Draft' })).toHaveTextContent('2 changes, not saved')
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(tile(/^The Incredible Hulk, C1, changed$/)).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'Draft' })).toHaveTextContent('1 change, not saved')
   })
 
   it('lets the page go without the browser’s warning when the session ended, since the draft is kept for after', async () => {

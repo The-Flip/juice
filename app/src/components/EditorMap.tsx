@@ -351,7 +351,8 @@ function useDrag({
       follow()
     }
     // Let go when that finger lifts: a thumb brushing the screen and lifting again is not a drop.
-    // A press whose touch was never told (a touchstart the page missed) ends with any finger, rather than never.
+    // A press whose touch was never told (a touchstart the page missed) ends
+    // with any finger, rather than never; until then the game can't follow it.
     const onTouchEnd = (event: TouchEvent) => {
       const current = press.current
       if (!current?.finger || !current.lifted) return
@@ -388,8 +389,9 @@ function useDrag({
     placeLabel,
     press: (assetId: string, event: React.PointerEvent) => {
       if (event.button !== 0 || press.current) return
-      // A finger holds, then drags; a mouse or a pen drags at once.
-      const finger = event.pointerType === 'touch'
+      // A finger or a pen holds, then drags, and is followed by its touch
+      // events: the browser cancels its pointer to let a tile scroll. A mouse drags at once.
+      const finger = event.pointerType !== 'mouse'
       at.current = { x: event.clientX, y: event.clientY }
       press.current = { assetId, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, finger, lifted: false, over: null }
       if (finger) press.current.hold = setTimeout(() => holdUp.current(), HOLD_MS)

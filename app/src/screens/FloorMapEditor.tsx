@@ -103,7 +103,8 @@ const DRAFT_KEY = 'juice.floorMapDraft'
 function storedDraft(actor: string | null): Draft | null {
   try {
     const kept = keptDraft(JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? 'null'), actor)
-    return kept && { ...kept, before: [] }
+    // One with nothing left to save is no draft: the editor follows the map instead.
+    return kept && changes(placedFrom(kept.base), kept.placed).length > 0 ? { ...kept, before: [] } : null
   } catch (error) {
     console.warn('juice: the floor map draft kept in this tab could not be read', error)
     return null
@@ -156,7 +157,7 @@ function Editor({ actor }: { actor: string | null }) {
   if (landed) {
     setDraft(null)
     setProblem(null)
-    setSaid('Saved. The changes are on the map for everyone.')
+    setSaid(saidSaved(pending.length))
   }
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) => unsaved && currentLocation.pathname !== nextLocation.pathname)
@@ -195,7 +196,8 @@ function Editor({ actor }: { actor: string | null }) {
 
   function change(next: Placed, what: string) {
     if (!base) return
-    setDraft({ base, placed: next, before: [...(draft?.before ?? []), placed] })
+    // Moved back to where it was saved: nothing left to save, so no draft.
+    setDraft(changes(saved, next).length === 0 ? null : { base, placed: next, before: [...(draft?.before ?? []), placed] })
     setPicked(null)
     setProblem(null)
     setSaid(what)
@@ -239,7 +241,9 @@ function Editor({ actor }: { actor: string | null }) {
 
   function undo() {
     if (!draft || draft.before.length === 0) return
-    setDraft(draft.before.length === 1 ? null : { ...draft, placed: draft.before.at(-1)!, before: draft.before.slice(0, -1) })
+    const back = draft.before.at(-1)!
+    // Undone to nothing left to save ends the draft; a draft kept in the tab before this one began is not that.
+    setDraft(changes(saved, back).length === 0 ? null : { ...draft, placed: back, before: draft.before.slice(0, -1) })
     setPicked(null)
     setSaid('Undone.')
   }
@@ -255,7 +259,7 @@ function Editor({ actor }: { actor: string | null }) {
     if (!base) return
     setSaving(true)
     setProblem(null)
-    const savedSaid = `Saved. ${pending.length} change${pending.length === 1 ? '' : 's'} on the map for everyone.`
+    const savedSaid = saidSaved(pending.length)
     try {
       const response = await sendJson('PUT', '/api/v2/floor-map', { version: base.version, places: placesToSave(placed) })
       queryClient.setQueryData(FLOOR_MAP_KEY, (await response.json()) as FloorMap)
@@ -266,6 +270,8 @@ function Editor({ actor }: { actor: string | null }) {
       // Asked again, so the shell's banner offers to sign in again; the draft is kept for after.
       if (problem.kind === 'session_ended') void queryClient.invalidateQueries({ queryKey: ['me'] })
       if (problem.kind !== 'no_answer') {
+        // Read again, so a save of this person's that juice took late (`landed`) is known as theirs.
+        if (error instanceof ApiError && error.code === 'layout_changed') void queryClient.invalidateQueries({ queryKey: FLOOR_MAP_KEY })
         setProblem(whyNotSaved(error))
         return
       }
@@ -473,6 +479,10 @@ function Picker({ spot, games, placed, onChoose }: { spot: Spot; games: EditorGa
   )
 }
 
+function saidSaved(count: number): string {
+  return `Saved. ${count} change${count === 1 ? '' : 's'} on the map for everyone.`
+}
+
 /** Why a save came to nothing, and what to do: the draft is kept either way. */
 function whyNotSaved(error: unknown): SaveProblem {
   if (error instanceof ApiError && error.code === 'layout_changed') return { kind: 'layout_changed' }
@@ -486,6 +496,7 @@ function whyNotSaved(error: unknown): SaveProblem {
       return { kind: 'other', text: `Not saved: juice answered “${problem.error.message}”.` }
     case 'unreachable':
       return { kind: 'other', text: 'Not saved: can’t reach juice. Check the connection, then save again.' }
+    // Not reached from save(), which reads the map first to see whether it landed; here so every problem has words.
     case 'no_answer':
       return { kind: 'other', text: 'juice didn’t answer in time, so the changes may or may not be saved.' }
     case 'unknown':
