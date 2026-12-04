@@ -1,0 +1,223 @@
+import { describe, expect, it } from 'vitest'
+import type { FloorMap } from '@/api/schema'
+import {
+  changes,
+  changeWhere,
+  drop,
+  everyGame,
+  placedFrom,
+  placesToSave,
+  putAt,
+  scrollStep,
+  spotName,
+  spotUnderPointer,
+  takeOff,
+  type Placed,
+} from './floorEdit'
+
+const ROOM = { columns: 6, rows: 18 }
+
+/** A layout from spot names: { A: 'B2' } puts game A at column B, row 2. */
+function placed(spots: Record<string, string>): Placed {
+  return Object.fromEntries(
+    Object.entries(spots).map(([id, name]) => [id, { column: 'ABCDEF'.indexOf(name.charAt(0)) + 1, row: Number(name.slice(1)) }]),
+  )
+}
+
+/** Where each game stands, by spot name, after a drop that moved them. */
+function spotsAfter(result: ReturnType<typeof drop>): Record<string, string> {
+  if (result.kind !== 'move') throw new Error(`expected a move, got ${result.kind}`)
+  return Object.fromEntries(Object.entries(result.placed).map(([id, spot]) => [id, spotName(spot)]))
+}
+
+const at = (name: string) => placed({ x: name }).x!
+
+describe('spotName', () => {
+  it('names a spot by its column letter and its row', () => {
+    expect(spotName({ column: 1, row: 1 })).toBe('A1')
+    expect(spotName({ column: 6, row: 18 })).toBe('F18')
+  })
+})
+
+describe('drop', () => {
+  it('moves a game to an empty spot', () => {
+    expect(spotsAfter(drop(ROOM, placed({ A: 'B2' }), 'A', at('D7')))).toEqual({ A: 'D7' })
+  })
+
+  it('pushes the games in the way one step on, in the direction of the drag, up to the first empty spot', () => {
+    // A, B, C in a column with a space below C: drag A onto B, and B and C move down one.
+    const result = drop(ROOM, placed({ A: 'B2', B: 'B3', C: 'B4' }), 'A', at('B3'))
+    expect(spotsAfter(result)).toEqual({ A: 'B3', B: 'B4', C: 'B5' })
+    expect(result.kind === 'move' && result.pushed).toEqual(['B', 'C'])
+  })
+
+  it('pushes up, left and right as well as down', () => {
+    expect(spotsAfter(drop(ROOM, placed({ A: 'B9', B: 'B5', C: 'B4' }), 'A', at('B5')))).toEqual({ A: 'B5', B: 'B4', C: 'B3' })
+    expect(spotsAfter(drop(ROOM, placed({ A: 'A1', B: 'C1', C: 'D1' }), 'A', at('C1')))).toEqual({ A: 'C1', B: 'D1', C: 'E1' })
+    expect(spotsAfter(drop(ROOM, placed({ A: 'F1', B: 'C1' }), 'A', at('C1')))).toEqual({ A: 'C1', B: 'B1' })
+  })
+
+  it('pushes only the games in the way, and stops at the first empty spot', () => {
+    expect(spotsAfter(drop(ROOM, placed({ A: 'B2', B: 'B3', C: 'B5' }), 'A', at('B3')))).toEqual({ A: 'B3', B: 'B4', C: 'B5' })
+  })
+
+  it('counts the dragged game’s own spot as empty', () => {
+    // A one step above B, dragged onto it: B moves down, into nothing of A's.
+    expect(spotsAfter(drop(ROOM, placed({ A: 'B2', B: 'B3' }), 'A', at('B3')))).toEqual({ A: 'B3', B: 'B4' })
+  })
+
+  it('pushes along the drag’s main direction when it is diagonal, and along the rows when it is exactly so', () => {
+    // Three columns right and one row down: mostly rightward.
+    expect(spotsAfter(drop(ROOM, placed({ A: 'A2', B: 'D3' }), 'A', at('D3')))).toEqual({ A: 'D3', B: 'E3' })
+    // One across, three down: mostly downward.
+    expect(spotsAfter(drop(ROOM, placed({ A: 'A2', B: 'B5' }), 'A', at('B5')))).toEqual({ A: 'B5', B: 'B6' })
+    // As far across as down: down the rows.
+    expect(spotsAfter(drop(ROOM, placed({ A: 'A2', B: 'C4' }), 'A', at('C4')))).toEqual({ A: 'C4', B: 'C5' })
+  })
+
+  it('refuses a push that reaches the wall with no empty spot, naming the game against it', () => {
+    expect(drop(ROOM, placed({ A: 'B15', B: 'B16', C: 'B17', D: 'B18' }), 'A', at('B16'))).toEqual({
+      kind: 'refused',
+      against: 'D',
+    })
+    expect(drop(ROOM, placed({ A: 'D1', B: 'E1', C: 'F1' }), 'A', at('F1'))).toEqual({ kind: 'refused', against: 'C' })
+  })
+
+  it('tries no other direction when the wall is reached', () => {
+    // B18 is the bottom row; B17 above it, and A beside B. Plenty of room sideways, none down.
+    expect(drop(ROOM, placed({ A: 'B17', B: 'B18' }), 'A', at('B18'))).toEqual({ kind: 'refused', against: 'B' })
+  })
+
+  it('does nothing for a game let go where it stands', () => {
+    expect(drop(ROOM, placed({ A: 'B2' }), 'A', at('B2'))).toEqual({ kind: 'nothing' })
+  })
+
+  it('leaves the layout it was given as it was', () => {
+    const before = placed({ A: 'B2', B: 'B3' })
+    const copy = structuredClone(before)
+    drop(ROOM, before, 'A', at('B3'))
+    expect(before).toEqual(copy)
+  })
+})
+
+describe('putAt and takeOff', () => {
+  it('puts a game not on the map in an empty spot', () => {
+    expect(putAt(placed({ A: 'B2' }), 'N', at('C4'))).toEqual(placed({ A: 'B2', N: 'C4' }))
+  })
+
+  it('moves a game already on the map to the spot', () => {
+    expect(putAt(placed({ A: 'B2' }), 'A', at('C4'))).toEqual(placed({ A: 'C4' }))
+  })
+
+  it('takes a game off the map', () => {
+    expect(takeOff(placed({ A: 'B2', B: 'B3' }), 'A')).toEqual(placed({ B: 'B3' }))
+  })
+})
+
+describe('changes', () => {
+  it('lists each game that moved, was put on the map or taken off it, in the order of the spots they end at', () => {
+    const saved = placed({ A: 'B2', B: 'B3', C: 'C9', D: 'A1' })
+    const draft = placed({ A: 'B3', B: 'B4', N: 'A2', D: 'A1' })
+    expect(changes(saved, draft)).toEqual([
+      { asset_id: 'N', kind: 'placed', to: at('A2') },
+      { asset_id: 'A', kind: 'moved', from: at('B2'), to: at('B3') },
+      { asset_id: 'B', kind: 'moved', from: at('B3'), to: at('B4') },
+      { asset_id: 'C', kind: 'taken_off', from: at('C9') },
+    ])
+  })
+
+  it('is empty when the draft is the layout saved, however it got there', () => {
+    expect(changes(placed({ A: 'B2' }), takeOff(putAt(placed({ A: 'B2' }), 'N', at('C1')), 'N'))).toEqual([])
+  })
+})
+
+describe('placedFrom and placesToSave', () => {
+  it('reads the places off the map, and gives them back as a save carries them', () => {
+    const map: FloorMap = {
+      columns: 6,
+      rows: 18,
+      places: [{ asset_id: 'M1', column: 2, row: 3, name: 'Godzilla', short_name: null }],
+      version: 'v1',
+      unplaced: [],
+    }
+    expect(placedFrom(map)).toEqual({ M1: { column: 2, row: 3 } })
+    expect(placesToSave(placedFrom(map))).toEqual([{ asset_id: 'M1', column: 2, row: 3 }])
+  })
+})
+
+describe('spotUnderPointer', () => {
+  // A 2 × 3 room drawn 100 px across and 150 down, 10 px between spots: spots
+  // are 45 px across and about 43 down.
+  const grid = { left: 20, top: 200, width: 100, height: 150 }
+  const room = { columns: 2, rows: 3 }
+
+  it('is the spot the pointer is over, from where the map is on the screen', () => {
+    expect(spotUnderPointer(grid, room, 10, 25, 210)).toEqual({ column: 1, row: 1 })
+    expect(spotUnderPointer(grid, room, 10, 119, 349)).toEqual({ column: 2, row: 3 })
+  })
+
+  it('counts the gap after a spot as part of it, so the pointer never falls between two', () => {
+    expect(spotUnderPointer(grid, room, 10, 66, 210)).toEqual({ column: 1, row: 1 })
+  })
+
+  it('is no spot off the map', () => {
+    expect(spotUnderPointer(grid, room, 10, 19, 210)).toBeNull()
+    expect(spotUnderPointer(grid, room, 10, 120, 210)).toBeNull()
+    expect(spotUnderPointer(grid, room, 10, 25, 199)).toBeNull()
+    expect(spotUnderPointer(grid, room, 10, 25, 350)).toBeNull()
+  })
+
+  it('follows the map as the page scrolls under a pointer held still', () => {
+    // The same pointer, the map 100 px further up the screen: a spot further down the room.
+    expect(spotUnderPointer({ ...grid, top: 100 }, room, 10, 25, 210)).toEqual({ column: 1, row: 3 })
+  })
+})
+
+describe('scrollStep', () => {
+  // The part of the screen the map scrolls in: below the header, above the bars.
+  const view = { top: 56, bottom: 700 }
+
+  it('is still away from the edges', () => {
+    expect(scrollStep(view, 400)).toBe(0)
+  })
+
+  it('scrolls up near the top edge and down near the bottom, faster the nearer', () => {
+    expect(scrollStep(view, 100)).toBeLessThan(0)
+    expect(scrollStep(view, 650)).toBeGreaterThan(0)
+    expect(scrollStep(view, 690)).toBeGreaterThan(scrollStep(view, 650))
+    expect(scrollStep(view, 60)).toBeLessThan(scrollStep(view, 100))
+  })
+
+  it('goes at full speed past an edge, over the header or the bars', () => {
+    expect(scrollStep(view, 20)).toBe(-scrollStep(view, 840))
+    expect(scrollStep(view, 840)).toBe(scrollStep(view, 701))
+  })
+})
+
+describe('changeWhere', () => {
+  it('says where a game went, from where', () => {
+    expect(changeWhere({ asset_id: 'A', kind: 'moved', from: at('B2'), to: at('B3') })).toBe('B2 → B3')
+    expect(changeWhere({ asset_id: 'A', kind: 'placed', to: at('C4') })).toBe('off the map → C4')
+    expect(changeWhere({ asset_id: 'A', kind: 'taken_off', from: at('A1') })).toBe('A1 → off the map')
+  })
+})
+
+describe('everyGame', () => {
+  it('is every FlipFix game, on the map or not, by name, then asset tag for a game with none', () => {
+    const map: FloorMap = {
+      columns: 2,
+      rows: 2,
+      places: [
+        { asset_id: 'M2', column: 1, row: 1, name: 'Godzilla (Premium)', short_name: 'Godzilla' },
+        { asset_id: 'M9', column: 2, row: 1, name: null, short_name: null },
+      ],
+      version: 'v1',
+      unplaced: [{ asset_id: 'M1', name: 'The Addams Family', short_name: null }],
+    }
+    expect(everyGame(map)).toEqual([
+      { asset_id: 'M2', name: 'Godzilla (Premium)', short_name: 'Godzilla' },
+      { asset_id: 'M9', name: null, short_name: null },
+      { asset_id: 'M1', name: 'The Addams Family', short_name: null },
+    ])
+  })
+})

@@ -94,7 +94,8 @@ and the screen the public lands on. Top to bottom, on a phone:
 
 1. **Header.** "juice", a search field, and the sign-in state: **Sign in** for
    a visitor; once signed in, a gear button opening a menu with the person's
-   name at the top and **Sign out** as its last item. A session that
+   name at the top, **Edit floor map** for someone who can control power,
+   and **Sign out** as its last item. A session that
    has *ended* (as opposed to a visitor who never signed in) gets a banner
    with a one-tap "Sign in again", because a silently expired session looks
    like broken buttons (`user_needs.md` §4.7).
@@ -258,6 +259,19 @@ noise) and their history. Public. One level only.
 What The Flip is, what juice does, what the colours mean, and links out. The
 public's starting point for "what am I looking at?". Staff will rarely visit;
 it costs them nothing to have it at the bottom of the hub.
+
+### Edit floor map (`/floor-map/edit`) — where the games stand
+
+Rare, and only for someone who can control power, so it is reached from the
+gear menu and not the bottom bar. The room as on the hub, without status
+colours, every row full height and every spot a target, the columns lettered
+and the rows numbered. Drag a game to move it; games in the way are pushed
+along, or the drop is refused at the wall. Tap an empty spot to put any
+FlipFix game there (one on the map moves), and a game to take it off.
+Changes are a draft, with an orange dot on each changed tile, Undo, Discard,
+and a Review listing each before Save. Leaving with a draft asks first.
+Decisions and their reasons are in `floor_map.md`, "Editing the map".
+Signed out, or without power control, it says so and shows no map.
 
 ---
 

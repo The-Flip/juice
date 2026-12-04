@@ -1,0 +1,199 @@
+// Editing the floor map (docs/app-v2/floor_map.md, "Editing the map"), as
+// plain functions: where each game stands in a draft, what a drop does to it,
+// what changed since the layout saved, and the geometry a drag needs.
+import type { FloorMap, PlaceEdit, UnplacedGame } from '@/api/schema'
+
+/** A place in the room: column from the left, row from the top, both from 1. */
+export interface Spot {
+  column: number
+  row: number
+}
+
+export interface Room {
+  columns: number
+  rows: number
+}
+
+/** Where each game on the map stands, by asset id. */
+export type Placed = Readonly<Record<string, Spot>>
+
+const COLUMN_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+/** "B13": the column's letter and the row. Only the editor shows a spot's name. */
+export function spotName(spot: Spot): string {
+  return `${COLUMN_LETTERS.charAt(spot.column - 1)}${spot.row}`
+}
+
+export function placedFrom(map: FloorMap): Placed {
+  return Object.fromEntries(map.places.map((place) => [place.asset_id, { column: place.column, row: place.row }]))
+}
+
+/** The places as a save sends them (`PUT /api/v2/floor-map`), in reading order. */
+export function placesToSave(placed: Placed): PlaceEdit[] {
+  return Object.entries(placed)
+    .map(([asset_id, spot]) => ({ asset_id, column: spot.column, row: spot.row }))
+    .sort(inReadingOrder)
+}
+
+/** The game standing at a spot, if any. */
+export function gameAt(placed: Placed, spot: Spot): string | null {
+  for (const [assetId, at] of Object.entries(placed)) if (sameSpot(at, spot)) return assetId
+  return null
+}
+
+/**
+ * What letting a dragged game go at `to` does. Games in the way are pushed one
+ * step each in the direction of the drag, up to the first empty spot, the
+ * dragged game's own spot counting as empty. A drag that is diagonal pushes
+ * along its main direction, and down or up the rows when it is exactly
+ * diagonal. A line that reaches the wall before an empty spot refuses the
+ * drop, naming the game against it; no other direction is tried.
+ */
+export type Drop =
+  | { kind: 'move'; placed: Placed; pushed: string[] }
+  | { kind: 'refused'; against: string }
+  | { kind: 'nothing' }
+
+export function drop(room: Room, placed: Placed, assetId: string, to: Spot): Drop {
+  const from = placed[assetId]
+  if (!from || sameSpot(from, to)) return { kind: 'nothing' }
+  const step = pushDirection(from, to)
+  const inTheWay: string[] = []
+  let at = to
+  for (;;) {
+    const there = gameAt(placed, at)
+    if (there === null || there === assetId) break
+    inTheWay.push(there)
+    at = { column: at.column + step.column, row: at.row + step.row }
+    if (!inRoom(room, at)) return { kind: 'refused', against: there }
+  }
+  const next: Record<string, Spot> = { ...placed, [assetId]: to }
+  for (const pushed of inTheWay) {
+    const was = placed[pushed]!
+    next[pushed] = { column: was.column + step.column, row: was.row + step.row }
+  }
+  return { kind: 'move', placed: next, pushed: inTheWay }
+}
+
+/** A game put at an empty spot from the list of every game: placed, or moved there if it was on the map. */
+export function putAt(placed: Placed, assetId: string, spot: Spot): Placed {
+  return { ...placed, [assetId]: spot }
+}
+
+export function takeOff(placed: Placed, assetId: string): Placed {
+  const next = { ...placed }
+  delete next[assetId]
+  return next
+}
+
+/** One game's change between the layout saved and the draft. */
+export type Change =
+  | { asset_id: string; kind: 'moved'; from: Spot; to: Spot }
+  | { asset_id: string; kind: 'placed'; to: Spot }
+  | { asset_id: string; kind: 'taken_off'; from: Spot }
+
+/** Every game the draft changes, in the room's reading order of where each ends up (or left). */
+export function changes(saved: Placed, draft: Placed): Change[] {
+  const out: Change[] = []
+  for (const assetId of new Set([...Object.keys(saved), ...Object.keys(draft)])) {
+    const from = saved[assetId]
+    const to = draft[assetId]
+    if (from && to && !sameSpot(from, to)) out.push({ asset_id: assetId, kind: 'moved', from, to })
+    else if (!from && to) out.push({ asset_id: assetId, kind: 'placed', to })
+    else if (from && !to) out.push({ asset_id: assetId, kind: 'taken_off', from })
+  }
+  const where = (change: Change) => (change.kind === 'taken_off' ? change.from : change.to)
+  return out.sort((a, b) => inReadingOrder(where(a), where(b)))
+}
+
+/** Where a change takes a game, in the review before saving: "B2 → B3". */
+export function changeWhere(change: Change): string {
+  switch (change.kind) {
+    case 'moved':
+      return `${spotName(change.from)} → ${spotName(change.to)}`
+    case 'placed':
+      return `off the map → ${spotName(change.to)}`
+    case 'taken_off':
+      return `${spotName(change.from)} → off the map`
+    default: {
+      const unknown: never = change
+      throw new Error(`unknown change: ${JSON.stringify(unknown)}`)
+    }
+  }
+}
+
+/** A game the editor can put on the map, named as FlipFix names it; null for one nobody has named. */
+export type EditorGame = Omit<UnplacedGame, 'name'> & { name: string | null }
+
+/**
+ * Every game the editor offers: FlipFix's, on the map or not, sorted by name,
+ * the asset tag standing in for a game with none.
+ */
+export function everyGame(map: FloorMap): EditorGame[] {
+  const games: EditorGame[] = [
+    ...map.places.map(({ asset_id, name, short_name }) => ({ asset_id, name, short_name })),
+    ...map.unplaced,
+  ]
+  return games.sort((a, b) => (a.name ?? a.asset_id).localeCompare(b.name ?? b.asset_id))
+}
+
+/** Where the map's grid of spots is on the screen, in px, as getBoundingClientRect gives it. */
+export interface Box {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/**
+ * The spot under the pointer, from where the map is drawn on the screen now:
+ * not from the element under the finger, so it stays right while the page
+ * scrolls under a finger held still. The gap after a spot counts as part of
+ * it, so the pointer is never between two. Null off the map.
+ */
+export function spotUnderPointer(grid: Box, room: Room, gap: number, x: number, y: number): Spot | null {
+  if (x < grid.left || x >= grid.left + grid.width || y < grid.top || y >= grid.top + grid.height) return null
+  const across = (grid.width - gap * (room.columns - 1)) / room.columns + gap
+  const down = (grid.height - gap * (room.rows - 1)) / room.rows + gap
+  return {
+    column: Math.min(room.columns, Math.floor((x - grid.left) / across) + 1),
+    row: Math.min(room.rows, Math.floor((y - grid.top) / down) + 1),
+  }
+}
+
+// How near an edge of the view a dragging pointer starts the page scrolling,
+// and the fastest it goes, in px per frame (about 1,400 px a second).
+const SCROLL_EDGE = 72
+const SCROLL_FASTEST = 24
+
+/**
+ * How far to scroll the page this frame while dragging, in px: up (negative)
+ * near the top of the part of the screen the map scrolls in, down near the
+ * bottom, faster the nearer, at full speed past the edge (over the header or
+ * the bars), and not at all in between.
+ */
+export function scrollStep(view: { top: number; bottom: number }, y: number): number {
+  const intoTop = (view.top + SCROLL_EDGE - y) / SCROLL_EDGE
+  if (intoTop > 0) return -Math.ceil(SCROLL_FASTEST * Math.min(1, intoTop))
+  const intoBottom = (y - (view.bottom - SCROLL_EDGE)) / SCROLL_EDGE
+  if (intoBottom > 0) return Math.ceil(SCROLL_FASTEST * Math.min(1, intoBottom))
+  return 0
+}
+
+function pushDirection(from: Spot, to: Spot): Spot {
+  const across = to.column - from.column
+  const down = to.row - from.row
+  return Math.abs(across) > Math.abs(down) ? { column: Math.sign(across), row: 0 } : { column: 0, row: Math.sign(down) }
+}
+
+function inRoom(room: Room, spot: Spot): boolean {
+  return spot.column >= 1 && spot.column <= room.columns && spot.row >= 1 && spot.row <= room.rows
+}
+
+function sameSpot(a: Spot, b: Spot): boolean {
+  return a.column === b.column && a.row === b.row
+}
+
+function inReadingOrder(a: Spot, b: Spot): number {
+  return a.row - b.row || a.column - b.column
+}

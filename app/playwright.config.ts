@@ -21,9 +21,11 @@ export default defineConfig({
     trace: 'on-first-retry',
   },
   projects: [
-    { name: 'phone', testIgnore: 'bulk.spec.ts', use: PHONE },
+    { name: 'phone', testIgnore: ['bulk.spec.ts', 'editor.spec.ts'], use: PHONE },
     // All on and All off switch the whole floor: after everything else is done with it.
     { name: 'bulk', testMatch: 'bulk.spec.ts', dependencies: ['phone'], use: PHONE },
+    // The editor saves the one layout every map reads: last of all, and it puts it back.
+    { name: 'editor', testMatch: 'editor.spec.ts', dependencies: ['bulk'], use: PHONE },
   ],
   webServer: [
     {
