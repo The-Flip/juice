@@ -36,7 +36,7 @@ export function renderAt(path: string) {
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
-  ), { router })
+  ), { router, client })
 }
 
 /** A live stream the test writes frames into, and can cut. */

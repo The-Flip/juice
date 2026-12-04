@@ -38,6 +38,22 @@ describe('the shell', () => {
     expect(items.at(-1)).toHaveAttribute('href', '/logout?next=%2Fsomewhere%2Fdeep')
   })
 
+  it('offers Edit floor map in the gear menu to someone who can control power, and to no one else', async () => {
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'd@x' })))
+    const { unmount } = renderAt('/somewhere/deep')
+    await userEvent.click(await screen.findByRole('button', { name: /^Settings/ }))
+    expect(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Edit floor map' })).toHaveAttribute(
+      'href',
+      '/floor-map/edit',
+    )
+    unmount()
+
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'authenticated', capabilities: [], name: 'Viewer', email: 'v@x' })))
+    renderAt('/somewhere/deep')
+    await userEvent.click(await screen.findByRole('button', { name: /^Settings/ }))
+    expect(within(await screen.findByRole('menu')).queryByRole('menuitem', { name: 'Edit floor map' })).not.toBeInTheDocument()
+  })
+
   it('forgets this browser was signed in when Sign out is chosen', async () => {
     stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'd@x' })),
     )

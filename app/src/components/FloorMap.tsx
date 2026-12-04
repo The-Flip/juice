@@ -1,33 +1,12 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentProps,
-  type CSSProperties,
-  type RefObject,
-} from 'react'
+import { useEffect, useMemo, useRef, type ComponentProps, type CSSProperties } from 'react'
 import { Lock } from 'lucide-react'
 import type { FloorMap as Layout } from '@/api/schema'
-import { fitName, gameName, rowSizes, textSizes, tileNames, tileStatusText, type TextSize, type Tile } from '@/domain/floorMap'
+import { fitName, gameName, rowSizes, tileNames, tileStatusText, type Tile } from '@/domain/floorMap'
 import type { Game } from '@/domain/games'
 import { statusColour, statusTextColour } from '@/domain/status'
 import { useGameNow } from '@/floor/store'
 import { GAP, mapSize } from '@/components/mapSize'
-
-// The tile's padding and border on each side, and the gap between tiles, in
-// px. Every tile has the border, transparent on juice's, so all have the same room.
-const TILE_PADDING = 2
-const TILE_BORDER = 1
-// What CSS clips a tile's text to on one, two or three lines, should the
-// browser wrap a word differently than measured. A name wraps onto as many
-// lines as its row has room for, up to as many as there are here.
-const CLIP = ['truncate', 'line-clamp-2', 'line-clamp-3'] as const
-const MOST_LINES = CLIP.length
-// A name too long for its tile at the map's own size may take smaller text
-// down to this: whole in 10 px reads better than "Cent…ede" in 12. Below it
-// a name is shortened in the middle instead.
-const SMALLEST_TEXT = 10
+import { CLIP, TILE_TEXT, useTileRoom, type TileRoom } from '@/components/tileRoom'
 
 /**
  * The room as a grid, every game in the place it stands: juice's games in
@@ -92,7 +71,7 @@ export function FloorMap({
 // That is the map's own size; a name that doesn't fit it takes smaller text
 // on its own tile (SMALLEST_TEXT).
 const TILE =
-  'text-[clamp(0.75rem,min(3cqw,calc((var(--game-row)-6px)/2.2)),1.125rem)] flex size-full items-center justify-center overflow-hidden rounded-sm border px-0.5 text-center outline-offset-1 focus-visible:outline-2 focus-visible:outline-ring'
+  `${TILE_TEXT} flex size-full items-center justify-center overflow-hidden rounded-sm border px-0.5 text-center outline-offset-1 focus-visible:outline-2 focus-visible:outline-ring`
 // The open game, picked out while its sheet is up.
 const OPEN = 'outline-3 outline-foreground'
 
@@ -222,65 +201,19 @@ function TileText({ spoken, shown, lines, px, after }: TileTextProps) {
   )
 }
 
-/** A size a tile's text may be, in px: the map's own first, then smaller ones, down to SMALLEST_TEXT. */
-interface TileTextSize extends TextSize {
-  px: number
-}
-type TileRoom = readonly [TileTextSize, ...TileTextSize[]]
-
 /**
- * The sizes a tile's text may be, and the room each leaves, measured in the
- * map's own font: again whenever the map changes size, and once the web font
- * has loaded, since text measured in the fallback font is narrower. Null where
- * nothing can be measured (a test's DOM): names are then clipped at the end
- * by CSS instead.
+ * A name on a tile in the floor map editor, fitted as the hub's tiles fit
+ * theirs: whole, in smaller text on its own tile where it needs it, else
+ * shortened in the middle. Hidden from a screen reader, which hears the
+ * tile's own label.
  */
-function useTileRoom(list: RefObject<HTMLUListElement | null>, columns: number): TileRoom | null {
-  // A tile's room in px, and the map's own text: its size, line height as a share of it, and font.
-  const [room, setRoom] = useState<{ width: number; height: number; size: number; leading: number; weight: string; family: string } | null>(null)
-
-  useEffect(() => {
-    const element = list.current
-    if (!element || typeof ResizeObserver === 'undefined') return
-    let gone = false
-    const measure = () => {
-      if (gone) return
-      const css = getComputedStyle(element)
-      // clientWidth is inside the walls but takes in the floor's edge.
-      const inside = element.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
-      const width = (inside - GAP * (columns - 1)) / columns - 2 * (TILE_PADDING + TILE_BORDER)
-      // The tile sets its own font, from the map's width.
-      const tile = element.querySelector('button')
-      const text = tile ? getComputedStyle(tile) : css
-      // clientHeight is inside the border already.
-      const height = tile?.clientHeight ?? 0
-      const size = parseFloat(text.fontSize)
-      setRoom({ width, height, size, leading: parseFloat(text.lineHeight) / size, weight: text.fontWeight, family: text.fontFamily })
-    }
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    document.fonts?.ready.then(measure, (error: unknown) => console.warn('juice: web font did not load', error))
-    return () => {
-      gone = true
-      observer.disconnect()
-    }
-  }, [list, columns])
-
-  return useMemo(() => {
-    if (!room) return null
-    // Measured at each size, not scaled from one: the browser rounds a glyph's
-    // width differently at each, enough to wrap or clip a name at its edge.
-    const sizeAt = (px: number): TileTextSize | null => {
-      const context = document.createElement('canvas').getContext('2d')
-      if (!context) return null
-      context.font = `${room.weight} ${px}px ${room.family}`
-      // `normal` has no number in it: then one line, rather than none.
-      const fit = Math.floor(room.height / (px * room.leading))
-      const lines = Number.isFinite(fit) ? Math.min(MOST_LINES, Math.max(1, fit)) : 1
-      return { px, lines, fitsOnALine: (text: string) => context.measureText(text).width <= room.width }
-    }
-    const [own, ...smaller] = textSizes(room.size, SMALLEST_TEXT).map(sizeAt)
-    if (!own) return null
-    return [own, ...smaller.filter((size) => size !== null)] as const
-  }, [room])
+export function FittedName({ name, room }: { name: string; room: TileRoom | null }) {
+  const fitted = useMemo(() => (room ? fitName(name, room) : null), [name, room])
+  const clip = CLIP[(fitted?.size.lines ?? 1) - 1]
+  const px = fitted && fitted.size !== room?.[0] ? fitted.size.px : null
+  return (
+    <span aria-hidden className={`pointer-events-none ${clip}`} style={px === null ? undefined : { fontSize: `${px}px` }}>
+      {fitted?.shown ?? name}
+    </span>
+  )
 }

@@ -1,4 +1,5 @@
-import { LogIn, LogOut, Settings } from 'lucide-react'
+import { LogIn, LogOut, Map as MapIcon, Settings } from 'lucide-react'
+import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -46,6 +47,18 @@ function SignInState({ session, signInHref, signOutHref, onSignOut }: Props & { 
           <DropdownMenuContent align="end">
             <DropdownMenuLabel className="break-words">{session.name}</DropdownMenuLabel>
             <DropdownMenuSeparator />
+            {/* Rare, and only for those who can change the floor: here rather than on a screen of its own. */}
+            {session.canControlPower && (
+              <>
+                <DropdownMenuItem asChild>
+                  <Link to="/floor-map/edit">
+                    <MapIcon aria-hidden />
+                    Edit floor map
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
             {/* Sign out stays the last item as the menu grows. */}
             <DropdownMenuItem asChild>
               <a href={signOutHref} onClick={onSignOut}>

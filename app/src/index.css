@@ -55,6 +55,9 @@
 
   /* The room on the floor map, behind its tiles, inside its dark walls. */
   --floor: #e6e7eb;
+  /* The dot on a tile the floor map editor has moved and not yet saved. Its
+     tiles carry no status, so this orange can't be read as No draw. */
+  --changed: #ff9500;
 }
 
 @theme inline {
@@ -66,6 +69,7 @@
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-floor: var(--floor);
+  --color-changed: var(--changed);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --color-input: var(--input);

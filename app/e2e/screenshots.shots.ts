@@ -1,6 +1,6 @@
 // Not a test: a camera. Each screen in each sign-in state, saved for a person
 // (or an agent) to look at. Add a screen here when you build one.
-import { test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { signIn } from './fixtures.ts'
 
 const SCREENS = [
@@ -13,6 +13,7 @@ const SCREENS = [
   { name: 'game-abandoned', path: '/app/m/M0003' },
   { name: 'game-unreachable', path: '/app/m/M0008' },
   { name: 'game-unknown', path: '/app/m/NOPE' },
+  { name: 'floor-map-edit', path: '/app/floor-map/edit' },
   { name: 'not-found', path: '/app/no-such-screen' },
   { name: 'states', path: '/app/_states' },
 ]
@@ -24,6 +25,8 @@ for (const screen of SCREENS) {
     // viewport's bottom) would be drawn across the middle of a long page.
     // Making the viewport as tall as the page puts it at the real bottom.
     const shot = async (state: string) => {
+      // Not while a read is still on its way: the screen as it is once loaded.
+      await expect(page.getByText(/^Loading /)).toHaveCount(0)
       const viewport = page.viewportSize()
       if (!viewport) throw new Error('screenshots need a fixed viewport')
       const height = await page.evaluate(() => document.documentElement.scrollHeight)
