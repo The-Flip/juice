@@ -4,7 +4,6 @@ import type { Game } from '@/domain/games'
 import { useGames } from '@/api/games'
 import { LoadError } from '@/components/LoadError'
 import { SearchField, SearchResults } from '@/components/GameSearch'
-import { OpenAndClose } from '@/components/OpenAndClose'
 import { useLiveStatuses } from '@/floor/store'
 import { gamePath, gameSortFrom, gamesSorted, type GameSort } from '@/domain/games'
 import { gamesListPath, gamesMatching, theOnlyMatch } from '@/domain/search'
@@ -103,7 +102,6 @@ export function Games() {
       <h1 className="mb-3 px-4 text-2xl font-semibold">Games</h1>
       <SearchField query={query} fieldRef={field} onChange={search} onClear={clear} onSubmit={enter} />
       <Listing games={games} matching={matching} query={query} sort={sort} onSort={sortBy} onClear={clear} />
-      <OpenAndClose />
     </main>
   )
 }

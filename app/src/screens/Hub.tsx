@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useFloorMap } from '@/api/floorMap'
 import type { FloorMap as Layout } from '@/api/schema'
 import type { Game } from '@/domain/games'
@@ -9,10 +9,11 @@ import { mapSize } from '@/components/mapSize'
 import { GameSheet, type Column } from '@/components/GameSheet'
 import { LoadError } from '@/components/LoadError'
 import { NeedsAttention } from '@/components/NeedsAttention'
+import { OpenAndClose } from '@/components/OpenAndClose'
 import { floorTiles, openTile, type Tile } from '@/domain/floorMap'
 import { useOpenGame, type OpenGame } from '@/lib/useOpenGame'
 
-/** The hub (`/`), IA §3: needs attention, then the floor map with its counts and key. */
+/** The hub (`/`), IA §3: needs attention, the floor map with its counts and key, then open and close. */
 export function Hub() {
   return (
     <main className="py-2 md:px-4">
@@ -34,7 +35,20 @@ function TheFloorNow() {
   const sheet = useOpenGame()
   const failed = map.isError ? map : games.isError ? games : null
   const error = failed && <LoadError error={failed.error} retrying={failed.isFetching} />
-  if (!games.data) return error ?? <p className="px-4 text-muted-foreground">Loading the floor…</p>
+  // Last on the page; on a wide screen, last in the column beside the map. It
+  // waits on neither read: the museum still opens and closes without them.
+  const openAndClose = (
+    <div className="wide:col-start-2 wide:row-start-3">
+      <OpenAndClose />
+    </div>
+  )
+  if (!games.data)
+    return (
+      <>
+        {error ?? <p className="px-4 text-muted-foreground">Loading the floor…</p>}
+        {openAndClose}
+      </>
+    )
   const tiles = map.data ? floorTiles(map.data, games.data) : []
   // A read that failed after one that worked (a reconnect's re-read): what was
   // read stays, as it last was, with the error above it. The tablet is left
@@ -49,7 +63,7 @@ function TheFloorNow() {
           the map as wide as its limit allows, the column beside it what is
           left (20rem at least, 36rem at most), the two centred together. */}
       <div
-        className="wide:mx-auto wide:grid wide:max-w-[calc(var(--map-width)+1.5rem+36rem)] wide:grid-cols-[minmax(0,var(--map-width))_minmax(20rem,1fr)] wide:grid-rows-[auto_1fr] wide:items-start wide:gap-x-6"
+        className="wide:mx-auto wide:grid wide:max-w-[calc(var(--map-width)+1.5rem+36rem)] wide:grid-cols-[minmax(0,var(--map-width))_minmax(20rem,1fr)] wide:grid-rows-[auto_auto_1fr] wide:items-start wide:gap-x-6"
         // The map's size, for laying out its column. FloorMap sets the same on
         // itself, from the same layout, so it can stand alone (/_states).
         style={map.data ? mapSize(map.data) : undefined}
@@ -64,11 +78,19 @@ function TheFloorNow() {
           />
         </div>
         {!map.data ? (
-          !error && <p className="px-4 text-muted-foreground wide:col-start-1 wide:row-start-1">Loading the floor…</p>
+          <>
+            {!error && <p className="px-4 text-muted-foreground wide:col-start-1 wide:row-start-1">Loading the floor…</p>}
+            {openAndClose}
+          </>
         ) : map.data.places.length === 0 ? (
-          <p className="px-4 text-muted-foreground wide:col-start-1 wide:row-start-1">No floor layout yet.</p>
+          <>
+            <p className="px-4 text-muted-foreground wide:col-start-1 wide:row-start-1">No floor layout yet.</p>
+            {openAndClose}
+          </>
         ) : (
-          <TheMap layout={map.data} tiles={tiles} games={games.data} readAt={games.dataUpdatedAt} sheet={sheet} />
+          <TheMap layout={map.data} tiles={tiles} games={games.data} readAt={games.dataUpdatedAt} sheet={sheet}>
+            {openAndClose}
+          </TheMap>
         )}
       </div>
     </>
@@ -81,12 +103,15 @@ function TheMap({
   games,
   readAt,
   sheet,
+  children,
 }: {
   layout: Layout
   tiles: readonly Tile[]
   games: readonly Game[]
   readAt: number
   sheet: OpenGame
+  /** What follows the counts and key: above the room left for the sheet, so it too can scroll clear of one. */
+  children: ReactNode
 }) {
   const open = openTile(tiles, sheet.game)
   // An address naming a game that isn't on the map (gone from it, or never
@@ -126,12 +151,13 @@ function TheMap({
   }, [held])
   return (
     <>
-      <div ref={cell} className="wide:col-start-1 wide:row-span-2 wide:row-start-1">
+      <div ref={cell} className="wide:col-start-1 wide:row-span-3 wide:row-start-1">
         <FloorMap layout={layout} tiles={tiles} open={open?.place.asset_id ?? null} clearance={clearance} onOpen={sheet.open} />
       </div>
       <div className="wide:col-start-2 wide:row-start-2">
         <CountsAndKey games={games} readAt={readAt} />
       </div>
+      {children}
       <div ref={spacer} aria-hidden className="wide:col-span-full" style={{ height: room }} />
       {/* Under the map's own column, so a finger goes straight down from a tile to its buttons. */}
       <GameSheet tile={open} readAt={readAt} onClose={sheet.close} onHeight={onHeight} column={column} />

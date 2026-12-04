@@ -118,8 +118,23 @@ and the screen the public lands on. Top to bottom, on a phone:
      expandable. They are not problems, but the next person needs to know
      they are deliberate.
 
-3. **Open and close.** The museum's daily power control: **Turn all on** and
-   **Turn all off**. Rules that come from the constraints:
+3. **The floor now.** A map of the room: every game in the place it stands,
+   coloured by status, including the FlipFix games juice doesn't control (in a
+   neutral colour). Tapping a tile opens a half-screen sheet with the game's
+   status, strip and outlet, and its On, Off and Reboot; the name in the sheet
+   leads to the game's page. Headline counts (on, playing, problems) and a
+   colour key sit below the map. On the tablet this is the bulk of the screen
+   and must be readable from three feet away. The decisions behind it, and the
+   room's layout, are in `floor_map.md`.
+
+4. **Spokes.** A list of the six spokes, each with a one-line live summary
+   ("Activity · Dana rebooted Godzilla 3 min ago", "Environment · 71°F, CO₂
+   640 ppm"), so the hub hints at what is inside before you tap.
+
+5. **Open and close.** The museum's daily power control, at the bottom of the
+   hub for staff who can switch games: **Turn all on** and **Turn all off**.
+   On a wide screen it ends the column beside the map. Rules that come from
+   the constraints:
    - **Neither runs on one tap.** Each opens a confirmation sheet that says
      what will happen: "Turns on 31 games, one at a time, oldest
      first. Skips 2 locked off." (Figures illustrative.) For all-off it lists the games currently
@@ -138,19 +153,6 @@ and the screen the public lands on. Top to bottom, on a phone:
      strip merely took the command. The summary shows only on the device that
      started the run (other devices see the progress, then the buttons again),
      and stays there through other runs and a reload until dismissed.
-
-4. **The floor now.** A map of the room: every game in the place it stands,
-   coloured by status, including the FlipFix games juice doesn't control (in a
-   neutral colour). Tapping a tile opens a half-screen sheet with the game's
-   status, strip and outlet, and its On, Off and Reboot; the name in the sheet
-   leads to the game's page. Headline counts (on, playing, problems) and a
-   colour key sit below the map. On the tablet this is the bulk of the screen
-   and must be readable from three feet away. The decisions behind it, and the
-   room's layout, are in `floor_map.md`.
-
-5. **Spokes.** A list of the six spokes, each with a one-line live summary
-   ("Activity · Dana rebooted Godzilla 3 min ago", "Environment · 71°F, CO₂
-   640 ppm"), so the hub hints at what is inside before you tap.
 
 ---
 
@@ -176,10 +178,6 @@ a fourth sort.
 
 A filter row narrows by status (playing, off, locked, problems). Every row
 leads to the game.
-
-At the bottom, for staff who can switch games, **Open and close**: Turn all
-on and Turn all off, their progress and their summary, as described for the
-hub (§3 item 3). It is built here first; the hub gets the same section.
 
 ### Game (`/m/:asset_id`) — one game, now
 
