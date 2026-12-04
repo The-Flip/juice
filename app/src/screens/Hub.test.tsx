@@ -77,11 +77,11 @@ async function floorMap() {
   return screen.findByRole('list', { name: 'Floor map' })
 }
 
-/** The tile whose whole text, as a screen reader hears it, is `text`. */
-function tileSaying(map: HTMLElement, text: string) {
+/** The tile of the game a screen reader hears as `name`. */
+function tileNamed(map: HTMLElement, name: string) {
   return within(map)
     .getAllByRole('listitem')
-    .find((tile) => tile.textContent === text)
+    .find((tile) => within(tile).queryByRole('button', { name }))
 }
 
 afterEach(() => {
@@ -99,30 +99,28 @@ describe('the floor map on the hub', () => {
   it('shows every game in reading order, juice games with their status', async () => {
     serve()
     renderAt('/')
-    const tiles = within(await floorMap()).getAllByRole('listitem')
-    expect(tiles.map((tile) => tile.textContent)).toEqual([
-      'Blackout, No draw',
-      'The Sports Zone, not monitored by juice',
-      'Godzilla, Playing',
-    ])
+    // As a screen reader hears them: each game's whole name and its status.
+    const spoken = ['Blackout, No draw', 'The Sports Zone, not monitored by juice', 'Godzilla (Premium), Playing']
+    const buttons = within(await floorMap()).getAllByRole('button')
+    expect(buttons).toHaveLength(spoken.length)
+    buttons.forEach((button, i) => expect(button).toHaveAccessibleName(spoken[i]))
   })
 
   it('stands each game in its column and row', async () => {
     serve()
     renderAt('/')
-    const godzilla = tileSaying(await floorMap(), 'Godzilla, Playing')
+    const godzilla = tileNamed(await floorMap(), 'Godzilla (Premium), Playing')
     expect(godzilla).toHaveStyle({ gridColumn: '2', gridRow: '3' })
   })
 
-  it('makes every game a button, named as its tile reads', async () => {
+  it('makes every game a button: the tile shows the shorter name, a screen reader hears the whole one', async () => {
     serve()
     renderAt('/')
     const map = await floorMap()
-    expect(within(map).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'Blackout, No draw',
-      'The Sports Zone, not monitored by juice',
-      'Godzilla, Playing',
-    ])
+    expect(within(map).getAllByRole('button')).toHaveLength(3)
+    // FlipFix's short name, and a name without its leading "The".
+    expect(within(map).getByRole('button', { name: 'Godzilla (Premium), Playing' })).toHaveTextContent(/^Godzilla(?! \()/)
+    expect(within(map).getByRole('button', { name: 'The Sports Zone, not monitored by juice' })).toHaveTextContent(/^Sports Zone/)
     expect(within(map).queryAllByRole('link')).toEqual([])
   })
 
@@ -147,7 +145,7 @@ describe('the floor map on the hub', () => {
         ],
       }),
     )
-    expect(tileSaying(map, 'Godzilla, Off')).toBeDefined()
+    expect(tileNamed(map, 'Godzilla (Premium), Off')).toBeDefined()
   })
 
   it('says so when the room has no layout', async () => {
