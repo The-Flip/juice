@@ -345,7 +345,7 @@ async def _run(
             state.overload_mode = "shadow"
             tap_control = TapControl()
             tap_devices = roster_projection(state, store, tap_control)
-            tap_live = LiveProjector(state, store)
+            tap_live = LiveProjector(state, store, reported=tap_control.reported_devices)
             ticker = asyncio.create_task(live_loop(tap_live))
         runner = await start_server(
             state,

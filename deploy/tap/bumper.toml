@@ -8,7 +8,9 @@
 # while a pinned one stays and reads OFFLINE. On a box meant to run unattended
 # for months, a dead strip should be a visible row, not an absence — the live-
 # gap measurements caught one dark for 387 s that nothing had reported.
-# Roster as swept on 2026-09-13; add a line when a strip is added.
+# Roster as swept on 2026-09-13; add a line when a strip is added, and take
+# it out when one is removed. Power Strip_06F1 (.45) and Power Strip_0DFD
+# (.94), dead since May, were taken off the floor in December 2026.
 
 [tap]
 id = "bumper"
@@ -46,15 +48,7 @@ host = "192.168.2.31"           # HS300 "Power Strip_0BA5"
 family = "iot"
 
 [[device]]
-host = "192.168.2.45"           # HS300 "Power Strip_06F1" — refuses :9999 since May; kept so it shows OFFLINE
-family = "iot"
-
-[[device]]
 host = "192.168.2.46"           # HS300 "Power Strip_099B"
-family = "iot"
-
-[[device]]
-host = "192.168.2.94"           # HS300 "Power Strip_0DFD" — refuses :9999 since May; kept so it shows OFFLINE
 family = "iot"
 
 [[device]]

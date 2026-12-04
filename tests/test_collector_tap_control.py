@@ -157,6 +157,34 @@ class TestRouting:
         control.note_devices("tap-b", {OTHER})
         assert control.owner_of(OTHER) == "tap-b"
 
+    async def test_what_the_taps_report_is_unknown_until_one_sends_its_roster(self) -> None:
+        """Nothing is not the same as an empty roster: until a tap has said
+        which strips it has, juice can't tell a removed strip from one it
+        hasn't heard about yet."""
+        control = TapControl(now=lambda: NOW)
+        assert control.reported_devices() is None
+        a = Sender()
+        control.connect("tap-a", a)
+        assert control.reported_devices() is None
+        control.note_devices("tap-a", set())
+        assert control.reported_devices() == set()
+
+    async def test_what_the_taps_report_is_every_connected_tap_s_roster(self) -> None:
+        control = TapControl(now=lambda: NOW)
+        a, b = Sender(), Sender()
+        control.connect("tap-a", a)
+        control.connect("tap-b", b)
+        control.note_devices("tap-a", {DEV})
+        control.note_devices("tap-b", {OTHER})
+        assert control.reported_devices() == {DEV, OTHER}
+
+        control.note_devices("tap-a", set())
+        assert control.reported_devices() == {OTHER}
+
+        control.disconnect("tap-b", b)
+        control.disconnect("tap-a", a)
+        assert control.reported_devices() is None
+
     async def test_a_reconnecting_tap_replaces_its_old_session(self) -> None:
         control = TapControl(now=lambda: NOW)
         old, new = Sender(), Sender()
