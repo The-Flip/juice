@@ -321,6 +321,29 @@ class TestAbsenceIsOffline:
 
         assert OTHER in state.offline_since
 
+    async def test_a_game_that_moved_on_does_not_keep_its_old_plug_unreachable(
+        self, state, store
+    ) -> None:
+        """Star Trip moved from a plug of its own to a strip's outlet in May,
+        and the old plug's assignment was never closed: nothing closes one
+        whose device tap no longer reports. The game is on an outlet tap does
+        report, so the old plug is just gone, not a game to go and look at."""
+        old = _plug(state, store, "", device=OTHER)
+        new = _plug(state, store, "A")
+        state.assignments[old] = ("Star Trip", "M0009", 1979)
+        state.assignments[new] = ("Star Trip", "M0009", 1979)
+        clock = [NOW]
+        projector = LiveProjector(state, store, now=lambda: clock[0], reported=lambda: {DEV})
+
+        # Long enough for silence to count, with the new outlet still reading.
+        clock[0] = NOW + timedelta(seconds=LIVE_STALE_S + 1)
+        await projector([_row("A", ts=clock[0])])
+        await projector.settle()
+        projector.sweep()
+
+        assert DEV not in state.offline_since
+        assert OTHER not in state.offline_since
+
     async def test_until_tap_has_sent_its_roster_every_known_strip_is_watched(
         self, state, store
     ) -> None:

@@ -400,9 +400,11 @@ for `LIVE_STALE_S` (15 s) juice marks it offline (`LiveProjector.sweep`), logs o
 line per offline/recovery transition naming the strip and the machines it darkens,
 and its machines render as **OFFLINE** tiles on the dashboard instead of vanishing.
 Which devices are watched is tap's roster (`TapControl.reported_devices`), plus
-any device with a machine assigned to one of its outlets: a strip taken out of
-tap's roster (unplugged, and removed from `deploy/tap/bumper.toml`) with no
-machines on it is forgotten rather than unreachable for good. Until a tap has
+any device holding a machine that is on no outlet tap reports: a strip taken
+out of tap's roster (unplugged, and removed from `deploy/tap/bumper.toml`) is
+forgotten rather than unreachable for good, and so is an old outlet whose
+machine moved on (its assignment is never closed, since tap never reports the
+old outlet again). Until a tap has
 sent its roster, every device in the store is watched.
 The dashboard also shows a banner built from `/api/v2/floor`'s `infrastructure`
 array (`juice/web/infrabanner.js`), and `counts.unreachable` carries the number —

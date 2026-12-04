@@ -806,19 +806,29 @@ class LiveProjector:
     def _watched(self) -> set[str]:
         """The strips whose silence means unreachable. Every one juice knows
         until tap has sent its roster; after that, the ones tap reports, and
-        any with a game on it. A strip out of the roster with no game is one
-        that was taken away: its outlets stay in the store, and would
-        otherwise be unreachable for good, restarts included. One with a game
-        stays, so that game reads unreachable rather than as it last was."""
+        any with a game on it that is on no outlet tap reports. A strip out of
+        the roster otherwise is one that was taken away: its outlets stay in
+        the store, and would be unreachable for good, restarts included. One
+        holding a game that is nowhere else stays, so that game reads
+        unreachable rather than as it last was. A game that moved on keeps
+        its old outlet's assignment -- nothing closes one whose device tap no
+        longer reports -- and must not hold the old outlet on the list."""
         state = self._state
         known = {info[0] for info in state.plugs.values()} | set(self.last_seen)
         reported = self._reported()
         if reported is None:
             return known
-        with_games = {
-            info[0] for plug_id, info in state.plugs.items() if plug_id in state.assignments
+        placed = {
+            state.assignments[plug_id][1]
+            for plug_id, info in state.plugs.items()
+            if plug_id in state.assignments and info[0] in reported
         }
-        return reported | with_games
+        stranded = {
+            info[0]
+            for plug_id, info in state.plugs.items()
+            if plug_id in state.assignments and state.assignments[plug_id][1] not in placed
+        }
+        return reported | stranded
 
     def sweep(self, now: datetime | None = None) -> bool:
         """Take devices unseen for `LIVE_STALE_S` offline. True if any changed."""
