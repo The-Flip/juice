@@ -442,6 +442,64 @@ class TestCheckOverload:
         assert [e["mode"] for e in events if e["type"] == "lock_change"] == ["off"]
 
     @pytest.mark.asyncio
+    async def test_an_unsaved_lock_outlasts_the_minutes_reread_until_it_is_saved(
+        self, store: Store, monkeypatch
+    ) -> None:
+        """Housekeeping re-reads the locks from the store every minute. A lock
+        the store refused must not vanish then: it is tried again, and held
+        over what the store says until it takes."""
+        from juice.locks import reread_locks
+
+        state, plug_id, _fake = self._setup(store)
+        working = store.record_lock
+
+        def refuse(*_args, **_kwargs):
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr(store, "record_lock", refuse)
+        await self._feed(state, store, plug_id, 175.0)
+
+        reread_locks(state, store)  # the store still refuses
+        assert state.lock_modes["M0003"] == "off"
+        assert state.lock_notes["M0003"].by == "system"
+        assert store.get_lock_modes() == {}
+
+        monkeypatch.setattr(store, "record_lock", working)
+        reread_locks(state, store)  # now it takes
+        assert store.get_lock_modes() == {"M0003": "off"}
+        assert store.get_lock_notes()["M0003"].by == "system"
+        assert state.unsaved_locks == {}
+        assert state.lock_modes["M0003"] == "off"
+
+    @pytest.mark.asyncio
+    async def test_an_unlock_ends_an_unsaved_lock(self, store: Store, monkeypatch) -> None:
+        from juice.locks import reread_locks, set_lock
+
+        state, plug_id, _fake = self._setup(store)
+        working = store.record_lock
+
+        def refuse(*_args, **_kwargs):
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr(store, "record_lock", refuse)
+        await self._feed(state, store, plug_id, 175.0)
+        monkeypatch.setattr(store, "record_lock", working)
+        set_lock(
+            state,
+            store,
+            plug_id=plug_id,
+            asset_id="M0003",
+            name="Trade Winds",
+            mode=None,
+            actor="dana",
+            source="individual",
+            ts=self.BASE_TS,
+        )
+        reread_locks(state, store)
+        assert state.unsaved_locks == {}
+        assert "M0003" not in state.lock_modes
+
+    @pytest.mark.asyncio
     async def test_normal_play_does_not_shut_down(self, store: Store) -> None:
         state, plug_id, fake = self._setup(store)
         await self._feed(state, store, plug_id, 45.0)

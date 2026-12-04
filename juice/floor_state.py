@@ -23,7 +23,7 @@ from datetime import datetime
 from juice.commands import CommandRegistry
 from juice.control import Controllable
 from juice.flipfix import MachineInfo
-from juice.locks import LockNote
+from juice.locks import LockNote, UnsavedLock
 from juice.overload import OverloadWindow
 from juice.readings import PlugReading
 from juice.state import Calibration
@@ -104,6 +104,10 @@ class FloorState:
     # when (asset_id -> LockNote). Set and cleared with the mode, by
     # juice.locks.set_lock.
     lock_notes: dict[str, LockNote] = field(default_factory=dict)
+    # Locks juice holds although the store refused them (an overload shutdown's,
+    # when the write failed): tried again, and held over the store's, by
+    # juice.locks.reread_locks until one takes.
+    unsaved_locks: dict[str, UnsavedLock] = field(default_factory=dict)
     # Overload detection. Per-machine "normal" sustained power (asset_id -> watts,
     # absent until enough history) and a trailing-window watt accumulator per plug.
     power_baselines: dict[str, float] = field(default_factory=dict)

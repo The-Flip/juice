@@ -25,12 +25,14 @@ async def handle_lock(request: web.Request) -> web.Response:
     """PUT — {"mode": "on"|"off", "message": "…"?}."""
     from juice.server import _actor
 
+    # The body first: from here to the write there is no await, so the outlet
+    # resolved is the one locked, whatever the roster did while it was read.
+    body = await body_of(request)
     resolution, failure = resolve(request)
     if failure is not None:
         return failure
     assert resolution is not None and resolution.plug_id is not None
 
-    body = await body_of(request)
     mode = body.get("mode")
     if mode not in ("on", "off"):
         return errors.error(400, errors.BAD_REQUEST, '\'mode\' must be "on" or "off"')

@@ -226,6 +226,30 @@ class TestRefusals:
         assert body.error.detail.command.actor == "lee@example.org"
 
     @pytest.mark.asyncio
+    async def test_a_game_moved_while_the_request_was_read_is_not_locked_in_its_place(
+        self, store: Store, monkeypatch
+    ) -> None:
+        """The outlet changed hands while the body was on its way: the lock is
+        for the game asked for, so it must not land on the new one."""
+        from juice.api.v2 import lock as lock_route
+        from juice.api.v2.writes import body_of
+
+        state = _state(relay_on=False)
+
+        async def slow_body(request):
+            body = await body_of(request)
+            state.assignments[1] = ("Gorgar", "M0006", 1979)
+            return body
+
+        monkeypatch.setattr(lock_route, "body_of", slow_body)
+        async with _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.put(LOCK, json={"mode": "off"})
+            assert resp.status == 404
+            assert (await _error(resp)).error.code == "unknown_machine"
+        assert state.lock_modes == {}
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "body",
         [

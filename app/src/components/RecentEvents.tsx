@@ -36,7 +36,8 @@ export function RecentList({ entries, now }: { entries: RecentEntry[]; now: numb
     <ul className="divide-y">
       {entries.map((entry) => (
         <li key={entry.key} className="flex items-baseline justify-between gap-3 py-2">
-          <span className={cn(entry.tone === 'problem' && 'font-medium text-destructive')}>{entry.text}</span>
+          {/* min-w-0 and break-words: a lock's message may have nowhere to wrap, and must not push the time off the row. */}
+          <span className={cn('min-w-0 break-words', entry.tone === 'problem' && 'font-medium text-destructive')}>{entry.text}</span>
           <span className="shrink-0 text-sm text-muted-foreground">{whenText(entry.at, now)}</span>
         </li>
       ))}

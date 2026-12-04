@@ -430,11 +430,13 @@ function eventExamples(now: number): PowerEvent[] {
       message: 'Left flipper coil out, parts ordered from Marco, due Friday. Please leave it off until then and tell the front desk if anyone asks about it; the playfield glass is also off.',
     },
     { action: 'lock', lock_mode: 'on', actor: 'dana@example.org' },
+    // A message with nowhere to wrap: it must still break, not push the time off the row.
+    { action: 'lock', lock_mode: 'off', actor: 'lee@example.org', message: 'https://flipfix.theflip.museum/problems/' + 'x'.repeat(158) },
     { action: 'unlock' },
     { action: 'lock', lock_mode: 'off', source: 'overload', actor: 'system', message: 'Drew too much power: 812 W sustained against a 140 W baseline' },
     { source: 'overload', actor: 'system', error: '812W sustained vs 140W baseline' },
   ]
-  const ago = [2, 40, 40, 75, 60 * 6, 60 * 30, 60 * 50, 60 * 50, 60 * 24 * 9, 60 * 24 * 9, 60 * 24 * 400, 5, 60, 90, 60 * 30, 60 * 30]
+  const ago = [2, 40, 40, 75, 60 * 6, 60 * 30, 60 * 50, 60 * 50, 60 * 24 * 9, 60 * 24 * 9, 60 * 24 * 400, 5, 60, 75, 90, 60 * 30, 60 * 30]
   return rows.map((row, i) => ({
     event_id: 100 - i,
     ts: minutesAgo(now, ago[i] ?? 0),
