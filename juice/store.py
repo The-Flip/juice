@@ -1736,7 +1736,7 @@ class Store:
         """Lock or unlock a machine and write its audit row, as one change: a lock
         the log doesn't show, or a log row for a lock that didn't take, would
         each mislead the next person reading the game's recent actions."""
-        with self._tx(self._conn):
+        with self._tx(self._require_conn(None)):
             self.set_machine_lock_mode(machine_id, mode, message=message, by=by, at=at)
             self.record_power_event(
                 at,

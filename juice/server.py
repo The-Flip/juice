@@ -753,9 +753,9 @@ async def handle_lock(request: web.Request) -> web.Response:
 
     # Lock pins the current outlet state; unlock clears it. Keys on the relay
     # (not measured watts) so locking an energized-but-idle outlet pins it 'on'.
-    mode = ("on" if _relay_on(state, plug_id) else "off") if locked else None
+    from juice.locks import LockMode, set_lock
 
-    from juice.locks import set_lock
+    mode: LockMode | None = ("on" if _relay_on(state, plug_id) else "off") if locked else None
 
     set_lock(
         state,
