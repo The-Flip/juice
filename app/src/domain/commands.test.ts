@@ -1,20 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import type { Machine } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import { ApiError } from '@/api/client'
 import type { Session } from './session'
 import {
+  isBeingSwitched,
   askFirstText,
   asksFirst,
   commandLine,
   currentCommand,
   lockText,
-  machineActions,
+  gameActions,
   refusalText,
+  pressNotice,
+  isSending,
+  type Press,
   shownLine,
   type TrackedCommand,
 } from './commands'
 
-const machine: Machine = {
+const game: Game = {
   asset_id: 'M0021',
   name: 'Whirlwind',
   year: 1990,
@@ -43,38 +47,38 @@ function command(over: Partial<TrackedCommand> = {}): TrackedCommand {
   }
 }
 
-describe('machineActions', () => {
+describe('gameActions', () => {
   it('shows nothing to a visitor, or once a session has ended', () => {
-    expect(machineActions(machine, null, { kind: 'visitor' })).toEqual({ kind: 'hidden' })
-    expect(machineActions(machine, null, { kind: 'ended' })).toEqual({ kind: 'hidden' })
+    expect(gameActions(game, null, { kind: 'visitor' })).toEqual({ kind: 'hidden' })
+    expect(gameActions(game, null, { kind: 'ended' })).toEqual({ kind: 'hidden' })
   })
 
   it('says so to someone signed in without power control', () => {
     const sam: Session = { kind: 'signed_in', name: 'Sam', actor: 's@x', canControlPower: false }
-    expect(machineActions(machine, null, sam)).toEqual({ kind: 'not_allowed' })
+    expect(gameActions(game, null, sam)).toEqual({ kind: 'not_allowed' })
   })
 
-  it('says which way a locked machine is locked, with no buttons', () => {
-    expect(machineActions({ ...machine, lock_mode: 'on' }, null, operator)).toEqual({ kind: 'locked', mode: 'on' })
-    expect(machineActions({ ...machine, lock_mode: 'off' }, null, operator)).toEqual({ kind: 'locked', mode: 'off' })
+  it('says which way a locked game is locked, with no buttons', () => {
+    expect(gameActions({ ...game, lock_mode: 'on' }, null, operator)).toEqual({ kind: 'locked', mode: 'on' })
+    expect(gameActions({ ...game, lock_mode: 'off' }, null, operator)).toEqual({ kind: 'locked', mode: 'off' })
   })
 
   it('greys out On while the outlet is on', () => {
-    expect(machineActions(machine, null, operator)).toEqual({
+    expect(gameActions(game, null, operator)).toEqual({
       kind: 'buttons',
       enabled: { turn_on: false, turn_off: true, reboot: true },
     })
   })
 
   it('greys out Off and Reboot while the outlet is off', () => {
-    expect(machineActions({ ...machine, relay: 'off' }, null, operator)).toEqual({
+    expect(gameActions({ ...game, relay: 'off' }, null, operator)).toEqual({
       kind: 'buttons',
       enabled: { turn_on: true, turn_off: false, reboot: false },
     })
   })
 
   it('leaves all three to try when juice can’t tell whether the outlet is on', () => {
-    expect(machineActions({ ...machine, relay: null }, null, operator)).toEqual({
+    expect(gameActions({ ...game, relay: null }, null, operator)).toEqual({
       kind: 'buttons',
       enabled: { turn_on: true, turn_off: true, reboot: true },
     })
@@ -83,26 +87,41 @@ describe('machineActions', () => {
   it('greys out all three while a command is under way, and not once it has ended', () => {
     const none = { turn_on: false, turn_off: false, reboot: false }
     for (const phase of ['accepted', 'dispatching', 'retrying', 'awaiting_relay'] as const) {
-      expect(machineActions(machine, command({ phase }), operator)).toEqual({ kind: 'buttons', enabled: none })
+      expect(gameActions(game, command({ phase }), operator)).toEqual({ kind: 'buttons', enabled: none })
     }
-    expect(machineActions(machine, command({ phase: 'failed' }), operator)).toEqual({
+    expect(gameActions(game, command({ phase: 'failed' }), operator)).toEqual({
       kind: 'buttons',
       enabled: { turn_on: false, turn_off: true, reboot: true },
     })
   })
 })
 
+describe('isBeingSwitched', () => {
+  it('is a command still under way', () => {
+    for (const phase of ['accepted', 'dispatching', 'retrying', 'awaiting_relay'] as const) {
+      expect(isBeingSwitched(command({ phase }))).toBe(true)
+    }
+  })
+
+  it('is not one that has ended, however it did, nor no command at all', () => {
+    for (const phase of ['confirmed', 'failed', 'timed_out', 'refused', 'superseded', 'lost'] as const) {
+      expect(isBeingSwitched(command({ phase }))).toBe(false)
+    }
+    expect(isBeingSwitched(null)).toBe(false)
+  })
+})
+
 describe('asksFirst', () => {
-  it('asks before turning off or rebooting a machine being played', () => {
-    const playing = { ...machine, status: 'playing', activity: 'playing' } as const
+  it('asks before turning off or rebooting a game being played', () => {
+    const playing = { ...game, status: 'playing', activity: 'playing' } as const
     expect(asksFirst(playing, 'turn_off')).toBe(true)
     expect(asksFirst(playing, 'reboot')).toBe(true)
     expect(asksFirst(playing, 'turn_on')).toBe(false)
   })
 
   it('doesn’t ask otherwise', () => {
-    expect(asksFirst(machine, 'turn_off')).toBe(false)
-    expect(asksFirst({ ...machine, status: 'abandoned' }, 'reboot')).toBe(false)
+    expect(asksFirst(game, 'turn_off')).toBe(false)
+    expect(asksFirst({ ...game, status: 'abandoned' }, 'reboot')).toBe(false)
   })
 })
 
@@ -148,7 +167,7 @@ describe('commandLine', () => {
     })
   })
 
-  it('names whoever else is switching the machine', () => {
+  it('names whoever else is switching the game', () => {
     const sam = command({ actor: 'sam@example.org', kind: 'reboot' })
     expect(commandLine(sam, me)).toEqual({ tone: 'progress', text: 'Sam is rebooting this…' })
     expect(commandLine({ ...sam, phase: 'retrying', attempt: 2 }, me)).toEqual({
@@ -182,49 +201,49 @@ describe('currentCommand', () => {
 
   it('is what the stream said, when it said it after the read', () => {
     const heard = command({ phase: 'awaiting_relay', heardAt: 2_000 })
-    expect(currentCommand({ ...machine, pending_command: null }, 1_000, seen(heard))).toBe(heard)
+    expect(currentCommand({ ...game, pending_command: null }, 1_000, seen(heard))).toBe(heard)
   })
 
   it('is what the read says is in flight, when nothing was heard since', () => {
-    expect(currentCommand({ ...machine, pending_command: pending }, 1_000, null)).toEqual(
+    expect(currentCommand({ ...game, pending_command: pending }, 1_000, null)).toEqual(
       command({ phase: 'accepted', heardAt: 1_000 }),
     )
   })
 
   it('drops a command the stream left under way once a later read says nothing is', () => {
     const stuck = command({ phase: 'awaiting_relay', heardAt: 1_000 })
-    expect(currentCommand(machine, 2_000, seen(stuck))).toBeNull()
+    expect(currentCommand(game, 2_000, seen(stuck))).toBeNull()
   })
 
   it('keeps how a command ended, even after a later read', () => {
     const failed = command({ phase: 'failed', error: 'boom', heardAt: 1_000 })
-    expect(currentCommand(machine, 2_000, seen(failed))).toBe(failed)
+    expect(currentCommand(game, 2_000, seen(failed))).toBe(failed)
   })
 
   it('keeps the stream’s fuller word on the command a later read still has in flight', () => {
     const retrying = command({ phase: 'retrying', attempt: 3, heardAt: 1_000 })
-    expect(currentCommand({ ...machine, pending_command: pending }, 2_000, seen(retrying))).toBe(retrying)
+    expect(currentCommand({ ...game, pending_command: pending }, 2_000, seen(retrying))).toBe(retrying)
   })
 
   it('shows nothing once dismissed, even what an older read had in flight', () => {
-    expect(currentCommand({ ...machine, pending_command: pending }, 1_000, { seen: 'dismissed', at: 2_000 })).toBeNull()
+    expect(currentCommand({ ...game, pending_command: pending }, 1_000, { seen: 'dismissed', at: 2_000 })).toBeNull()
   })
 
   it('shows what a read after a dismissal has in flight', () => {
-    expect(currentCommand({ ...machine, pending_command: pending }, 3_000, { seen: 'dismissed', at: 2_000 })).toEqual(
+    expect(currentCommand({ ...game, pending_command: pending }, 3_000, { seen: 'dismissed', at: 2_000 })).toEqual(
       command({ heardAt: 3_000 }),
     )
   })
 
   it('drops lost track of a command once a read after its last word says nothing is in flight', () => {
     const lost = command({ phase: 'lost', heardAt: 1_000 })
-    expect(currentCommand(machine, 2_000, seen(lost))).toBeNull()
-    expect(currentCommand(machine, 500, seen(lost))).toBe(lost)
+    expect(currentCommand(game, 2_000, seen(lost))).toBeNull()
+    expect(currentCommand(game, 500, seen(lost))).toBe(lost)
   })
 
   it('takes a different command a later read has in flight', () => {
     const old = command({ command_id: 'c0', phase: 'confirmed', heardAt: 1_000 })
-    expect(currentCommand({ ...machine, pending_command: pending }, 2_000, seen(old))).toEqual(command({ heardAt: 2_000 }))
+    expect(currentCommand({ ...game, pending_command: pending }, 2_000, seen(old))).toEqual(command({ heardAt: 2_000 }))
   })
 })
 
@@ -246,12 +265,12 @@ describe('shownLine', () => {
 describe('refusalText', () => {
   it('says the session ended on a 401', () => {
     expect(refusalText(new ApiError(401, 'unauthenticated', 'x'), 'turn_off')).toBe(
-      'Your session ended. Sign in again to switch machines.',
+      'Your session ended. Sign in again to switch games.',
     )
   })
 
   it('says the account can’t on a 403', () => {
-    expect(refusalText(new ApiError(403, 'forbidden', 'x'), 'turn_off')).toBe('Your account can’t switch machines.')
+    expect(refusalText(new ApiError(403, 'forbidden', 'x'), 'turn_off')).toBe('Your account can’t switch games.')
   })
 
   it('gives the server’s reason for anything else it refused', () => {
@@ -269,7 +288,7 @@ describe('refusalText', () => {
     })
     expect(refusalText(busy, 'turn_off')).toBe('Sam is rebooting this.')
     expect(refusalText(new ApiError(409, 'command_in_flight', 'busy'), 'turn_off')).toBe(
-      'Someone else is switching this machine.',
+      'Someone else is switching this game.',
     )
   })
 
@@ -297,5 +316,39 @@ describe('askFirstText', () => {
   it('asks, and names the button that goes ahead', () => {
     expect(askFirstText('turn_off')).toEqual({ question: 'Turn it off anyway?', confirm: 'Turn off' })
     expect(askFirstText('reboot')).toEqual({ question: 'Reboot it anyway?', confirm: 'Reboot' })
+  })
+})
+
+describe('pressNotice', () => {
+  const at = 1_000
+  const now = at + 5_000
+
+  it('is nothing before any press, while one waits, or once a command is accepted: the command speaks for it', () => {
+    expect(pressNotice(null, now)).toBeNull()
+    expect(pressNotice({ kind: 'turn_off', at, answer: 'waiting' }, now)).toBeNull()
+    expect(pressNotice({ kind: 'turn_off', at, answer: 'accepted' }, now)).toBeNull()
+  })
+
+  it('says a game was already that way', () => {
+    expect(pressNotice({ kind: 'turn_on', at, answer: 'already' }, now)).toEqual({ text: 'Already on.', tone: 'done', at })
+  })
+
+  it('gives a refusal its reason', () => {
+    const press: Press = { kind: 'turn_off', at, answer: 'refused', error: new ApiError(403, 'forbidden', 'x') }
+    expect(pressNotice(press, now)).toEqual({ text: 'Your account can’t switch games.', tone: 'problem', at })
+  })
+
+  it('stops saying it after a minute: by then the status above says what is true', () => {
+    const press: Press = { kind: 'turn_on', at, answer: 'already' }
+    expect(pressNotice(press, at + 60_000)).not.toBeNull()
+    expect(pressNotice(press, at + 60_001)).toBeNull()
+  })
+})
+
+describe('isSending', () => {
+  it('is a press still waiting for its answer, and nothing else', () => {
+    expect(isSending({ kind: 'reboot', at: 1, answer: 'waiting' })).toBe(true)
+    expect(isSending({ kind: 'reboot', at: 1, answer: 'accepted' })).toBe(false)
+    expect(isSending(null)).toBe(false)
   })
 })

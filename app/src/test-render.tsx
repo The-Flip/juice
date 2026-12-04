@@ -13,11 +13,13 @@ export function json(body: unknown, status = 200) {
 
 /**
  * Stubs `fetch` with `answer` for every request but the live stream, which
- * connects and then says nothing until it is aborted, as a quiet one would.
+ * connects and then says nothing until it is aborted, as a quiet one would,
+ * and what juice can't reach, which every connection re-reads: nothing.
  * Tests about the stream itself stub it in full (src/floor/live.test.tsx).
  */
 export function stubServer(answer: typeof fetch) {
   const server = vi.fn<typeof fetch>((input, init) => {
+    if (String(input) === '/api/v2/infrastructure') return Promise.resolve(json({ infrastructure: [] }))
     if (String(input) !== '/api/v2/stream') return answer(input, init)
     return new Promise((_, reject) =>
       init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))),
@@ -30,11 +32,11 @@ export function stubServer(answer: typeof fetch) {
 export function renderAt(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createMemoryRouter(routes, { initialEntries: [path] })
-  return render(
+  return Object.assign(render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
-  )
+  ), { router })
 }
 
 /** A live stream the test writes frames into, and can cut. */

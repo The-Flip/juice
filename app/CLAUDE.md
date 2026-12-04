@@ -11,9 +11,10 @@ Read before building a screen:
 - `docs/app-v2/information_architecture.md`: the screens, their URLs and the
   navigation rules.
 - `docs/app-v2/technology.md`: why this stack, and the setup decisions below.
+- `docs/app-v2/floor_map.md`: the hub's floor map, its decisions and the room's layout.
 - `api_v2.md`: the wire contract. The app may use **nothing** that is not in
   it. If a screen needs something the API lacks, say so; don't work around it.
-- `status_vocabulary.md`: what a machine's status can be.
+- `status_vocabulary.md`: what a game's status can be.
 
 ## Stack
 
@@ -69,8 +70,8 @@ show the plan and wait for agreement before building.
   own step and say why.
 - **Every state, not just the happy one.** For each screen, test: loading;
   empty; error; logged out; a session that ended; the stream dropped and
-  recovered; a command pending, confirmed, failed and refused; a machine
-  unreachable; a machine locked. The fixture server's `--with-problems` and
+  recovered; a command pending, confirmed, failed and refused; a game
+  unreachable; a game locked. The fixture server's `--with-problems` and
   `--interactive` give you most of these for real.
 - **Query by role and label** (`getByRole('button', { name: 'Reboot' })`),
   never by class or test id. That is how a screen reader sees the page, so a
@@ -96,8 +97,8 @@ than working around them. The e2e tests and screenshots are still yours to run.
 **Look at the screenshots.** Don't judge a screen from its source. Compare
 against the IA doc's description of that screen, at 390 × 844 first. Check:
 can you tell every status apart at a glance, is every tap target big enough,
-does anything overflow? In lists a long machine name clips to keep rows one
-line; on a machine's own page it must be shown in full.
+does anything overflow? In lists a long game name clips to keep rows one
+line; on a game's own page it must be shown in full.
 
 ### 4. Independent review
 
@@ -125,15 +126,19 @@ obvious, and keep it out of components.
   reasons, what a logged-out viewer may see, durations and watts as text. Every
   function there has Vitest tests.
 - **Components render; the domain decides.** If a component contains an `if`
-  about what something *means* ("is this machine a problem?", "can this be
+  about what something *means* ("is this game a problem?", "can this be
   rebooted?"), that decision belongs in `src/domain/` with a test, and the
   component calls it.
 - **One word per concept, the same everywhere:** code, UI text, tests and
   docs. Use the words in `domain_model.md` and `status_vocabulary.md`:
-  machine, strip, outlet, circuit, command, operation, status, relay, draw,
+  game, strip, outlet, circuit, command, operation, status, relay, draw,
   activity, lock. Not "device" in the UI (it's a strip), not "plug" (outlet),
   not "state" (status, or activity). API keys keep their names (`device_id`,
-  `plug_id`); the words around them don't follow.
+  `plug_id`); the words around them don't follow. **Game, not machine**, as
+  the museum says it: the server and its documents say machine, and so do the
+  API's own names (`/api/v2/machines`, the schema's `Machine`, which the app
+  takes as `Game` in `src/domain/games.ts`). The server's messages are shown
+  as it sends them (`e2e/words.spec.ts` checks the screens).
 - **Make illegal states unrepresentable.** Model each thing that can be in
   several states as a discriminated union, not a set of booleans. A command is
   `pending | confirmed | failed | refused`, never `isPending && !isFailed`.
@@ -141,7 +146,7 @@ obvious, and keep it out of components.
   `never` check, so adding a value to the API fails the type check everywhere
   it needs handling.
 - **Name things for what they are in the museum**, not for how they are built:
-  `abandonedGames(floor)`, not `filterMachinesByStatus(machines, 'abandoned')`.
+  `abandonedGames(floor)`, not `filterGamesByStatus(games, 'abandoned')`.
   Read aloud, domain code should make sense to the front desk.
 - **Small and boring beats clever.** No abstraction until the third use, no
   generic helpers for one caller, no layer that only forwards calls.
@@ -150,7 +155,7 @@ obvious, and keep it out of components.
 
 A dev-only route, `/_states`, renders every component in every state side by
 side: each of the seven statuses, a command in each phase, locked on and off,
-logged out, a long machine name, an empty list. It is screenshotted with the
+logged out, a long game name, an empty list. It is screenshotted with the
 rest, so a visual change to any state shows up without having to arrange that
 state on a live server.
 
@@ -203,8 +208,8 @@ state on a live server.
 - The app is served at `/app/` while v1 holds `/`. Write routes without the
   prefix (`/m/:asset_id`); the router's base path adds it. Never hard-code
   `/app/` in a link.
-- Machines are addressed by `asset_id` (`/m/M0021`), never `plug_id`.
-- A machine's name, wherever it appears, links to its page.
+- Games are addressed by `asset_id` (`/m/M0021`), never `plug_id`.
+- A game's name, wherever it appears, links to its page.
 - Every screen has a URL, the bottom navigation bar with Home in it, and search.
 
 ### Public vs signed in

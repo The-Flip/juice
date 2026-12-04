@@ -15,6 +15,13 @@ from zoneinfo import ZoneInfo
 
 import duckdb
 
+from juice.floor_layout import (
+    DECEMBER_2026,
+    SEED_MIGRATION,
+    FloorLayout,
+    FloorPlace,
+    in_reading_order,
+)
 from juice.state import Activity, Calibration, classify
 
 log = logging.getLogger(__name__)
@@ -257,6 +264,22 @@ CREATE TABLE IF NOT EXISTS applied_migrations (
 CREATE TABLE IF NOT EXISTS raw_prune_mark (
     id            INTEGER   PRIMARY KEY,
     pruned_before TIMESTAMP NOT NULL
+);
+
+-- Where every game stands in the room (juice/floor_layout.py). Keyed by
+-- FlipFix asset id, not machine_id: the map includes games juice has no outlet
+-- for, which have no `machines` row. One spot, one game.
+CREATE TABLE IF NOT EXISTS floor_room (
+    id      INTEGER  PRIMARY KEY,
+    columns SMALLINT NOT NULL,
+    rows    SMALLINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS floor_places (
+    asset_id  VARCHAR  PRIMARY KEY,
+    column_no SMALLINT NOT NULL,
+    row_no    SMALLINT NOT NULL,
+    UNIQUE (column_no, row_no)
 );
 """
 
@@ -634,6 +657,9 @@ class Store:
         self._configure(self._conn)
         self._conn.execute(_SCHEMA)
         _migrate(self._conn)
+        if not self.has_migration(SEED_MIGRATION):
+            self.set_floor_layout(DECEMBER_2026)
+            self.mark_migration(SEED_MIGRATION)
         # Seed assignment cache from existing open assignments
         rows = self._conn.execute(
             "SELECT plug_id, machine_id FROM assignments WHERE assigned_until IS NULL"
@@ -680,6 +706,36 @@ class Store:
             self._conn.execute(f'COPY FROM DATABASE "{name_ident}" TO _backup')
         finally:
             self._conn.execute("DETACH _backup")
+
+    def floor_layout(self) -> FloorLayout:
+        """The room and where every game stands in it."""
+        room = self._conn.execute("SELECT columns, rows FROM floor_room").fetchall()
+        places = self._conn.execute(
+            "SELECT asset_id, column_no, row_no FROM floor_places"
+        ).fetchall()
+        columns, rows = room[0] if room else (0, 0)
+        return FloorLayout(
+            columns=columns,
+            rows=rows,
+            places=in_reading_order([FloorPlace(a, c, r) for a, c, r in places]),
+        )
+
+    def set_floor_layout(self, layout: FloorLayout) -> None:
+        """Replace the whole layout, or raise ValueError and change nothing."""
+        layout.check()
+        c = self._require_conn(None)
+        with self._tx(c):
+            c.execute("DELETE FROM floor_places")
+            c.execute("DELETE FROM floor_room")
+            c.execute(
+                "INSERT INTO floor_room (id, columns, rows) VALUES (1, ?, ?)",
+                [layout.columns, layout.rows],
+            )
+            if layout.places:
+                c.executemany(
+                    "INSERT INTO floor_places (asset_id, column_no, row_no) VALUES (?, ?, ?)",
+                    [[p.asset_id, p.column, p.row] for p in layout.places],
+                )
 
     def ensure_plug(
         self,

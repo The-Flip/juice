@@ -8,6 +8,10 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+// A page that reads nothing of its own, for tests whose fetch answers only as
+// /me: the shell's reads are then the only ones. The hub reads the floor.
+const SHELL_ONLY = '/no-such-screen'
+
 describe('the shell', () => {
   it('offers Sign in to a visitor, with no banner', async () => {
     stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
@@ -59,7 +63,7 @@ describe('the shell', () => {
     rememberSignedIn(true)
     stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
     renderAt('/')
-    expect(await screen.findByText(/your session ended/i)).toBeInTheDocument()
+    expect(await screen.findByText('Your session ended. Sign in again to control games.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Sign in again' })).toBeInTheDocument()
   })
 
@@ -69,7 +73,7 @@ describe('the shell', () => {
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
       .mockResolvedValueOnce(json({ audience: 'anonymous', capabilities: [] }))
     stubServer(fetchMe)
-    renderAt('/')
+    renderAt(SHELL_ONLY)
 
     expect(await screen.findByText(/can.t reach juice/i)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
@@ -84,7 +88,7 @@ describe('the shell', () => {
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
       .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
     stubServer(fetchMe)
-    renderAt('/')
+    renderAt(SHELL_ONLY)
 
     await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
     expect(await screen.findByRole('button', { name: 'Retrying…' })).toBeDisabled()
@@ -101,7 +105,7 @@ describe('the shell', () => {
         .mockResolvedValueOnce(json({ audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'd@x' }))
         .mockResolvedValue(json({ audience: 'anonymous', capabilities: [] }))
       stubServer(fetchMe)
-      renderAt('/')
+      renderAt(SHELL_ONLY)
       expect(await screen.findByRole('button', { name: /^Settings/ })).toBeInTheDocument()
 
       await vi.advanceTimersByTimeAsync(5 * 60_000)
@@ -114,9 +118,16 @@ describe('the shell', () => {
   it('shows the server’s error when juice answers with one', async () => {
     stubServer(vi.fn<typeof fetch>(async () => json({ error: { code: 'internal', message: 'database is locked' } }, 500)),
     )
-    renderAt('/')
+    renderAt(SHELL_ONLY)
     expect(await screen.findByText(/database is locked/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
+
+  it('takes an old /machines address, a bookmark on the tablet, to /games with its search and sort', async () => {
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
+    const { router } = renderAt('/machines?q=mars&sort=year')
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/games'))
+    expect(router.state.location.search).toBe('?q=mars&sort=year')
   })
 
   it('says so for an unknown page', async () => {

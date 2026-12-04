@@ -8,7 +8,7 @@ import './index.css'
 
 // One quick retry, so a blip doesn't put an error on screen, but a dead server
 // is reported within a couple of seconds rather than TanStack's default ~7.
-// juice's own answers (4xx: "no such machine") won't change on a retry.
+// juice's own answers (4xx: "no machine with asset id …") won't change on a retry.
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: { retry: (failures, error) => failures < 1 && !isJuiceAnswer(error) },

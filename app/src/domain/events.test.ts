@@ -26,7 +26,7 @@ function event(over: Partial<PowerEvent>): PowerEvent {
 const texts = (events: PowerEvent[], me: string | null = 'dana@example.org') => recentEntries(events, me).map((e) => e.text)
 
 describe('recentEntries', () => {
-  it('says who switched the machine, and you when it was you', () => {
+  it('says who switched the game, and you when it was you', () => {
     expect(
       texts([event({ actor: 'dana@example.org', action: 'turn_on' }), event({ actor: 'sam@example.org' })]),
     ).toEqual(['You turned this on', 'Sam turned this off'])
@@ -70,7 +70,7 @@ describe('recentEntries', () => {
     expect(entries[0]?.at).toBe(Date.parse(at(1)))
   })
 
-  it('says when a reboot left the machine off', () => {
+  it('says when a reboot left the game off', () => {
     expect(
       texts([
         event({ source: 'reboot', action: 'turn_on', result: 'refused', error: 'machine was locked during reboot' }),

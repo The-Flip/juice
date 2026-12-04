@@ -97,6 +97,33 @@ class MachineList(Wire):
     machines: list[Machine]
 
 
+# --- GET /api/v2/floor-map -------------------------------------------------
+
+
+class Place(Wire):
+    """Where one game stands: a FlipFix game, whether or not juice has an
+    outlet for it. Whether juice controls it is not said here: that changes
+    whenever an outlet is relabelled, and the floor (the stream) says it live."""
+
+    asset_id: str
+    # From 1, column from the left and row from the top.
+    column: int
+    row: int
+    # FlipFix's name; juice's own for a game on an outlet before FlipFix has
+    # answered; null for a game neither knows.
+    name: str | None
+    # FlipFix's shorter name, when it has one.
+    short_name: str | None
+
+
+class FloorMap(Wire):
+    """The room as a grid, and every game's place in it, in reading order."""
+
+    columns: int
+    rows: int
+    places: list[Place]
+
+
 # --- Bulk operations: /operations/*, the hello and the operation frame (§6) ---
 
 
@@ -160,7 +187,28 @@ class OperationPlan(Wire):
 #
 # Each frame names its kind in `type` and carries the connection's dense `seq`.
 # Anonymous subscribers get hello, reading_tick and resync_required; command
-# frames name people and go to signed-in subscribers only.
+# frames name people, and infrastructure frames name strips, so both go to
+# signed-in subscribers only.
+
+
+class Unreachable(Wire):
+    """Something on the floor juice can't reach (§4, `infrastructure`): a strip,
+    or the collector itself, with the machines it darkens."""
+
+    # Null for the collector.
+    device_id: str | None
+    name: str
+    kind: Literal["unreachable_device", "collector_offline", "collector_silent"]
+    # When juice marked it; null for a collector that hasn't connected since boot.
+    since: str | None
+    affects: list[str]
+
+
+class InfrastructureList(Wire):
+    """`GET /api/v2/infrastructure`: what juice can't reach, as it stands.
+    Empty for anonymous callers."""
+
+    infrastructure: list[Unreachable]
 
 
 class StreamHello(Wire, tag_field="type", tag="hello"):
@@ -171,6 +219,17 @@ class StreamHello(Wire, tag_field="type", tag="hello"):
     # The bulk operation running when the subscriber joined; always null for
     # anonymous subscribers.
     current_operation: BulkOperation | None
+    # What juice can't reach as the subscriber joined; always empty for
+    # anonymous subscribers. An `infrastructure` frame follows each change.
+    infrastructure: list[Unreachable]
+
+
+class InfrastructureFrame(Wire, tag_field="type", tag="infrastructure"):
+    """The whole list of what juice can't reach, each time it changes.
+    Signed-in subscribers only: strip names are operational detail."""
+
+    seq: int
+    infrastructure: list[Unreachable]
 
 
 class TickMachine(Wire):
@@ -230,7 +289,9 @@ class ResyncRequired(Wire, tag_field="type", tag="resync_required"):
     seq: int
 
 
-StreamFrame = StreamHello | ReadingTick | CommandEvent | OperationFrame | ResyncRequired
+StreamFrame = (
+    StreamHello | ReadingTick | CommandEvent | OperationFrame | ResyncRequired | InfrastructureFrame
+)
 
 
 # --- POST /machines/{asset_id}/power and /reboot (§6) -------------------------
@@ -341,6 +402,8 @@ RESPONSES: dict[str, Any] = {
     "GET /api/v2/me": Me,
     "GET /api/v2/machines": MachineList,
     "GET /api/v2/machines/{asset_id}": Machine,
+    "GET /api/v2/floor-map": FloorMap,
+    "GET /api/v2/infrastructure": InfrastructureList,
     "GET /api/v2/stream": StreamFrame,
     # 202; a 200 is `AlreadyThere` (below), told apart by the status.
     "POST /api/v2/machines/{asset_id}/power": CommandAccepted,

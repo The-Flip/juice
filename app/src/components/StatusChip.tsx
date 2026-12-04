@@ -4,7 +4,7 @@ import { statusColour, statusLabel, type Status } from '@/domain/status'
 /**
  * A status as everywhere in juice: its name and, so colour is never the only
  * signal but is the one you scan, its colour last, on the right edge.
- * `large` is a machine's own page, where the status is the headline.
+ * `large` is a game's own page, where the status is the headline.
  */
 export function StatusChip({ status, large = false }: { status: Status; large?: boolean }) {
   return (

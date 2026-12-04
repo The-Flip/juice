@@ -1,12 +1,12 @@
-// Who did what to a machine recently (IA §4 "Machine" item 3), from the audit
+// Who did what to a game recently (IA §4 "Game" item 3), from the audit
 // log (api_v2.md §7 power-events): one line per thing done, newest first, so
-// two people converging on one machine can see what has been tried.
+// two people converging on one game can see what has been tried.
 import type { PowerEvent } from '@/api/schema'
-import { ApiError } from '@/api/client'
+import { requestProblem } from '@/api/client'
 import { clockText } from './clock'
 import { who } from './commands'
 
-/** How many entries the machine page shows. */
+/** How many entries the game page shows. */
 export const RECENT_ENTRIES = 5
 
 export interface RecentEntry {
@@ -38,7 +38,7 @@ export function recentEntries(events: readonly PowerEvent[], me: string | null):
  * Whether `on` is the second half of the reboot `off` began, given they are
  * next to each other. No limit on the time between: the on half waits out
  * the hold and both halves' retries, and nothing else can be done to the
- * machine while a reboot is under way.
+ * game while a reboot is under way.
  */
 function areOneReboot(on: PowerEvent, off: PowerEvent): boolean {
   return (
@@ -127,7 +127,20 @@ function daysBetween(from: number, to: number): number {
 /** Why the list isn't there. Quiet: the rest of the page is unaffected, and the list is read again on reconnecting. */
 export function recentLoadProblem(error: unknown): string {
   const lead = 'Couldn’t load who did what recently'
-  if (error instanceof ApiError) return `${lead}: ${error.message}`
-  if (error instanceof TypeError) return `${lead}: juice can’t be reached`
-  return `${lead}.`
+  const problem = requestProblem(error)
+  switch (problem.kind) {
+    case 'session_ended':
+    case 'not_allowed':
+    case 'answered':
+      return `${lead}: ${problem.error.message}`
+    case 'unreachable':
+      return `${lead}: juice can’t be reached`
+    case 'no_answer':
+    case 'unknown':
+      return `${lead}.`
+    default: {
+      const unknown: never = problem
+      throw new Error(`unknown problem: ${JSON.stringify(unknown)}`)
+    }
+  }
 }

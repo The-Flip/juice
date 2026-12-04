@@ -1,7 +1,7 @@
 import { devices, expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { expectNoAxeViolations, signIn } from './fixtures.ts'
 
-// Turn all on / Turn all off at the bottom of Machines (IA §3 item 3). These
+// Turn all on / Turn all off at the bottom of Games (IA §3 item 3). These
 // switch the whole floor, so they run in their own project, after every other
 // spec has finished with it (playwright.config.ts), and one at a time.
 test.describe.configure({ mode: 'serial' })
@@ -23,15 +23,15 @@ function openAndClose(page: Page) {
 }
 
 test('a visitor sees no way to switch the whole floor', async ({ page }) => {
-  await page.goto('/app/machines')
-  await expect(page.getByRole('list', { name: 'Machines' }).getByRole('listitem')).toHaveCount(31)
+  await page.goto('/app/games')
+  await expect(page.getByRole('list', { name: 'Games' }).getByRole('listitem')).toHaveCount(31)
   await expect(openAndClose(page)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Turn all off' })).toHaveCount(0)
 })
 
 test('turning all off asks first, says what it will skip, and can be cancelled', async ({ page, browser }) => {
   test.setTimeout(120_000)
-  await page.goto('/app/machines')
+  await page.goto('/app/games')
   await signIn(page)
   const section = openAndClose(page)
   await expect(section.getByRole('button', { name: 'Turn all on' })).toBeVisible()
@@ -39,8 +39,8 @@ test('turning all off asks first, says what it will skip, and can be cancelled',
 
   // Asking changes nothing.
   await section.getByRole('button', { name: 'Turn all off' }).click()
-  const ask = page.getByRole('alertdialog', { name: 'Turn all machines off?' })
-  await expect(ask).toContainText(/\d+ machines?, one at a time, oldest first/)
+  const ask = page.getByRole('alertdialog', { name: 'Turn all games off?' })
+  await expect(ask).toContainText(/\d+ games?, one at a time, oldest first/)
   await expectNoAxeViolations(page)
   await ask.getByRole('button', { name: 'Cancel' }).click()
   await expect(ask).toHaveCount(0)
@@ -73,7 +73,7 @@ test('turning all off asks first, says what it will skip, and can be cancelled',
   // Another device, signed in, sees the run go.
   const elsewhere = await browser.newContext({ ...PHONE_CONTEXT, baseURL: test.info().project.use.baseURL })
   const other = await elsewhere.newPage()
-  await other.goto('/app/machines')
+  await other.goto('/app/games')
   await signIn(other)
   await expect(openAndClose(other)).toContainText(/Turning off · \d+ of \d+/)
 
@@ -95,11 +95,11 @@ test('turning all off asks first, says what it will skip, and can be cancelled',
 
 test('turning all on runs to the end and leaves a summary', async ({ page }) => {
   test.setTimeout(120_000)
-  await page.goto('/app/machines')
+  await page.goto('/app/games')
   await signIn(page)
   const section = openAndClose(page)
   await section.getByRole('button', { name: 'Turn all on' }).click()
-  const ask = page.getByRole('alertdialog', { name: 'Turn all machines on?' })
+  const ask = page.getByRole('alertdialog', { name: 'Turn all games on?' })
   await expect(ask).toContainText(/Turns on \d+/)
   await ask.getByRole('button', { name: 'Turn all on' }).click()
 

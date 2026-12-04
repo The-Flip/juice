@@ -1,7 +1,7 @@
 import { ChevronDown, Search, X } from 'lucide-react'
 import type { FormEvent, Ref } from 'react'
-import type { Machine } from '@/api/schema'
-import { MachineRow } from '@/components/MachineRow'
+import type { Game } from '@/domain/games'
+import { GameRow } from '@/components/GameRow'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -10,11 +10,11 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { MACHINE_SORTS, machineSortFrom, sortLabel, type MachineSort } from '@/domain/machines'
-import { machinesListPath, nothingMatches, searchSummary } from '@/domain/search'
+import { GAME_SORTS, gameSortFrom, sortLabel, type GameSort } from '@/domain/games'
+import { gamesListPath, nothingMatches, searchSummary } from '@/domain/search'
 import { cn } from '@/lib/utils'
 
-/** The search field on Machines (IA §4): name or asset tag, with its own clear button. */
+/** The search field on Games (IA §4): name or asset tag, with its own clear button. */
 export function SearchField({
   query,
   fieldRef,
@@ -39,7 +39,7 @@ export function SearchField({
         <input
           ref={fieldRef}
           type="search"
-          aria-label="Search machines"
+          aria-label="Search games"
           placeholder="Name or asset tag"
           value={query}
           onChange={(event) => onChange(event.target.value)}
@@ -66,8 +66,8 @@ export function SearchField({
 }
 
 /**
- * What a search found: a line saying how many, then the machines; or that
- * nothing matched, with Clear. `total` is how many machines there are.
+ * What a search found: a line saying how many, then the games; or that
+ * nothing matched, with Clear. `total` is how many games there are.
  * `matching` comes in the order `sort` asks for; the menu beside the count
  * changes it.
  */
@@ -80,10 +80,10 @@ export function SearchResults({
   onClear,
 }: {
   query: string
-  matching: readonly Machine[]
+  matching: readonly Game[]
   total: number
-  sort: MachineSort
-  onSort: (sort: MachineSort) => void
+  sort: GameSort
+  onSort: (sort: GameSort) => void
   onClear: () => void
 }) {
   const none = nothingMatches(query, matching)
@@ -103,9 +103,9 @@ export function SearchResults({
         )}
       </div>
       {!none && (
-        <ul aria-label="Machines" className="divide-y border-y sm:rounded-md sm:border-x">
-          {matching.map((machine) => (
-            <MachineRow key={machine.asset_id} machine={machine} backTo={machinesListPath(query, sort)} />
+        <ul aria-label="Games" className="divide-y border-y sm:rounded-md sm:border-x">
+          {matching.map((game) => (
+            <GameRow key={game.asset_id} game={game} backTo={gamesListPath(query, sort)} />
           ))}
         </ul>
       )}
@@ -114,7 +114,7 @@ export function SearchResults({
 }
 
 /** How the list is sorted, and a menu to change it. `open` is for /_states, to draw it open. */
-export function SortMenu({ sort, onSort, open }: { sort: MachineSort; onSort: (sort: MachineSort) => void; open?: boolean }) {
+export function SortMenu({ sort, onSort, open }: { sort: GameSort; onSort: (sort: GameSort) => void; open?: boolean }) {
   return (
     <DropdownMenu open={open} modal={open === undefined}>
       <DropdownMenuTrigger asChild>
@@ -124,8 +124,8 @@ export function SortMenu({ sort, onSort, open }: { sort: MachineSort; onSort: (s
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-40">
-        <DropdownMenuRadioGroup value={sort} onValueChange={(value) => onSort(machineSortFrom(value))}>
-          {MACHINE_SORTS.map((option) => (
+        <DropdownMenuRadioGroup value={sort} onValueChange={(value) => onSort(gameSortFrom(value))}>
+          {GAME_SORTS.map((option) => (
             <DropdownMenuRadioItem key={option} value={option}>
               {sortLabel(option)}
             </DropdownMenuRadioItem>

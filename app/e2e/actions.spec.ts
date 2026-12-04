@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { expectNoAxeViolations, signIn } from './fixtures.ts'
 
-// Junk Yard (S0001) is this file's machine: it has no meter, so it reads
+// Junk Yard (S0001) is this file's game: it has no meter, so it reads
 // Powered while on and is never Playing (which would ask first), and nothing
 // else switches it. One test at a time, as in live.spec.ts.
 const JUNK_YARD = 'S0001'
@@ -25,7 +25,7 @@ function latest(page: Page) {
   return page.getByRole('region', { name: 'Recently' }).getByRole('listitem').first()
 }
 
-test('an operator turns a machine off and on, and sees each confirmed', async ({ page }) => {
+test('an operator turns a game off and on, and sees each confirmed', async ({ page }) => {
   await page.goto(`/app/m/${JUNK_YARD}`)
   await signIn(page)
   await expect(status(page)).toContainText('Powered')
@@ -58,7 +58,7 @@ test('a reboot goes off and comes back on', async ({ page }) => {
   await expect(status(page)).toContainText('Powered')
 })
 
-test('a visitor sees what a machine is doing, and no way to switch it', async ({ page }) => {
+test('a visitor sees what a game is doing, and no way to switch it', async ({ page }) => {
   await page.goto(`/app/m/${JUNK_YARD}`)
   await expect(status(page)).toContainText('Powered')
   await expect(page.getByRole('region', { name: 'Actions' })).toHaveCount(0)

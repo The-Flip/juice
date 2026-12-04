@@ -1,12 +1,16 @@
 import type { ReactNode } from 'react'
 import { ApiError } from '@/api/client'
-import type { BulkOperation, Machine, OperationPlan, PowerEvent } from '@/api/schema'
+import type { BulkOperation, FloorMap as Layout, OperationPlan, PowerEvent } from '@/api/schema'
+import type { Game } from '@/domain/games'
+import { FloorMap } from '@/components/FloorMap'
+import { GameSheetBody } from '@/components/GameSheet'
+import { Sheet } from '@/components/ui/sheet'
 import { Header } from '@/components/Header'
 import { LoadError } from '@/components/LoadError'
-import { ActionsPanel } from '@/components/MachineActions'
-import { MachineRow } from '@/components/MachineRow'
-import { SearchField, SearchResults, SortMenu } from '@/components/MachineSearch'
-import { MachineStatus } from '@/components/MachineStatus'
+import { ActionsPanel } from '@/components/GameActions'
+import { GameRow } from '@/components/GameRow'
+import { SearchField, SearchResults, SortMenu } from '@/components/GameSearch'
+import { GameStatus } from '@/components/GameStatus'
 import { OpenAndClosePanel, PlanDetails } from '@/components/OpenAndClose'
 import { RecentList, Recently } from '@/components/RecentEvents'
 import { NotLiveBanner } from '@/components/NotLiveBanner'
@@ -15,7 +19,8 @@ import { SessionEndedBanner } from '@/components/SessionEndedBanner'
 import { recentEntries, recentLoadProblem } from '@/domain/events'
 import { planText, startRefusalText, type HeardOperation, type OpenAndClose, type StopButton } from '@/domain/operations'
 import { commandLine, hasEnded, refusalText, type Kind, type Phase, type TrackedCommand } from '@/domain/commands'
-import { STATUSES, type Status } from '@/domain/status'
+import { STATUSES, statusLabel, type Status } from '@/domain/status'
+import { floorTiles, type Tile } from '@/domain/floorMap'
 import { useNow } from '@/lib/useNow'
 
 /**
@@ -61,22 +66,68 @@ export function States() {
           </ul>
         </Example>
       </Section>
-      <Section title="Machine row">
+      <Section title="Floor map">
+        <Example label="every status; not monitored; a long name, shortened in the middle; a game nobody has named; an empty row at half height">
+          <FloorMap layout={MAP_EXAMPLE} tiles={floorTiles(MAP_EXAMPLE, MAP_GAMES)} open={null} clearance={null} onOpen={ignore} />
+        </Example>
+        <Example label="one game open: outlined">
+          <FloorMap layout={MAP_EXAMPLE} tiles={floorTiles(MAP_EXAMPLE, MAP_GAMES)} open="M0028" clearance={null} onOpen={ignore} />
+        </Example>
+      </Section>
+      <Section title="Game sheet">
+        <Example label="signed in: strip and outlet">
+          <SheetExample
+            tile={{
+              kind: 'monitored',
+              place: MAP_PLACE,
+              game: example({ name: 'Godzilla (Premium)', status: 'playing', activity: 'playing', status_since: minutesAgo(now, 12), strip: 'Strip 4', outlet: 3 }),
+            }}
+          />
+        </Example>
+        <Example label="a visitor: no strip or outlet">
+          <SheetExample
+            tile={{ kind: 'monitored', place: MAP_PLACE, game: example({ name: 'Comet', status: 'abandoned', activity: 'abandoned', status_since: minutesAgo(now, 40) }) }}
+          />
+        </Example>
+        <Example label="a long name, locked off, signed in">
+          <SheetExample
+            tile={{
+              kind: 'monitored',
+              place: MAP_PLACE,
+              game: example({
+                name: 'Indiana Jones: The Pinball Adventure (Williams, 1993)',
+                status: 'off',
+                activity: null,
+                relay: 'off',
+                draw_watts: 0,
+                lock_mode: 'off',
+                status_since: minutesAgo(now, 60 * 26),
+                strip: 'Strip 2',
+                outlet: 6,
+              }),
+            }}
+          />
+        </Example>
+        <Example label="not monitored by juice">
+          <SheetExample tile={{ kind: 'not_monitored', place: { ...MAP_PLACE, name: 'The Sports Zone' } }} />
+        </Example>
+      </Section>
+      <Section title="Game row">
         <Example label="plain, long name, locked off, locked on, long name and locked">
           <ul className="divide-y">
-            <MachineRow machine={example({ name: 'Godzilla' })} />
-            <MachineRow
-              machine={example({ name: 'The Getaway: High Speed II (Limited Edition, Left Bank)', status: 'abandoned', activity: 'abandoned' })}
+            <GameRow game={example({ name: 'Godzilla' })} />
+            <GameRow
+              game={example({ name: 'The Getaway: High Speed II (Limited Edition, Left Bank)', status: 'abandoned', activity: 'abandoned' })}
             />
-            <MachineRow machine={example({ name: 'Medieval Madness', status: 'off', activity: null, relay: 'off', lock_mode: 'off' })} />
-            <MachineRow machine={example({ name: 'Twilight Zone', lock_mode: 'on' })} />
-            <MachineRow
-              machine={example({ name: 'Medieval Madness (Limited Edition, Royal Edition)', lock_mode: 'on' })}
+            <GameRow game={example({ name: 'Medieval Madness', status: 'off', activity: null, relay: 'off', lock_mode: 'off' })} />
+            <GameRow game={example({ name: 'Twilight Zone', lock_mode: 'on' })} />
+            <GameRow
+              game={example({ name: 'Medieval Madness (Limited Edition, Royal Edition)', lock_mode: 'on' })}
             />
           </ul>
         </Example>
       </Section>
-      <Section title="Machine search">
+      <Section title="Game search">
         <Example label="searched, two of five match">
           <div className="py-3">
             <SearchField query="mars" onChange={ignore} onClear={ignore} onSubmit={ignore} />
@@ -96,7 +147,7 @@ export function States() {
         <Example label="sorted by status, the menu open">
           {/* Room below for the menu, which opens over the list. */}
           <div className="flex min-h-56 items-start justify-between gap-3 px-4 py-3">
-            <span className="text-muted-foreground">31 machines</span>
+            <span className="text-muted-foreground">31 games</span>
             <SortMenu sort="status" onSort={ignore} open />
           </div>
         </Example>
@@ -119,18 +170,18 @@ export function States() {
           </div>
         </Example>
       </Section>
-      <Section title="Machine status">
+      <Section title="Game status">
         {STATUSES.map((status) => (
           <Example key={status} label={`${status}, not live (as of)`}>
-            <MachineStatus machine={statusExamples(now)[status]} now={now} asOf={now} />
+            <GameStatus game={statusExamples(now)[status]} now={now} asOf={now} />
           </Example>
         ))}
         <Example label="attract, live (no “as of”)">
-          <MachineStatus machine={statusExamples(now).attract} now={now} asOf={null} />
+          <GameStatus game={statusExamples(now).attract} now={now} asOf={null} />
         </Example>
         <Example label="powered, uncalibrated">
-          <MachineStatus
-            machine={example({
+          <GameStatus
+            game={example({
               status: 'powered',
               activity: null,
               activity_unknown_because: 'uncalibrated',
@@ -141,20 +192,20 @@ export function States() {
           />
         </Example>
         <Example label="locked off, a day off">
-          <MachineStatus
-            machine={example({ status: 'off', activity: null, relay: 'off', draw_watts: 0, lock_mode: 'off', status_since: minutesAgo(now, 60 * 26) })}
+          <GameStatus
+            game={example({ status: 'off', activity: null, relay: 'off', draw_watts: 0, lock_mode: 'off', status_since: minutesAgo(now, 60 * 26) })}
             now={now}
             asOf={now}
           />
         </Example>
       </Section>
-      <Section title="Machine actions">
+      <Section title="Game actions">
         <ActionsExample label="on, nothing under way">
-          <ActionsPanel machine={example({})} actions={buttons({ turn_on: false })} line={null} sending={false} onPress={ignore} />
+          <ActionsPanel game={example({})} actions={buttons({ turn_on: false })} line={null} sending={false} onPress={ignore} />
         </ActionsExample>
         <ActionsExample label="off, nothing under way">
           <ActionsPanel
-            machine={example({ status: 'off', relay: 'off' })}
+            game={example({ status: 'off', relay: 'off' })}
             actions={buttons({ turn_off: false, reboot: false })}
             line={null}
             sending={false}
@@ -164,7 +215,7 @@ export function States() {
         {COMMAND_EXAMPLES.map(([label, phase, over]) => (
           <ActionsExample key={label} label={label}>
             <ActionsPanel
-              machine={example({})}
+              game={example({})}
               actions={hasEnded(phase) ? buttons({ turn_on: false }) : busy}
               line={commandLine(trackedExample(phase, over), 'dana@example.org')}
               sending={false}
@@ -174,7 +225,7 @@ export function States() {
         ))}
         <ActionsExample label="refused: someone else holds it">
           <ActionsPanel
-            machine={example({})}
+            game={example({})}
             actions={buttons({ turn_on: false })}
             line={{
               tone: 'problem',
@@ -191,7 +242,7 @@ export function States() {
         </ActionsExample>
         <ActionsExample label="refused: the collector is offline">
           <ActionsPanel
-            machine={example({})}
+            game={example({})}
             actions={buttons({ turn_on: false })}
             line={{
               tone: 'problem',
@@ -206,7 +257,7 @@ export function States() {
         </ActionsExample>
         <ActionsExample label="no answer from juice">
           <ActionsPanel
-            machine={example({})}
+            game={example({})}
             actions={buttons({ turn_on: false })}
             line={{ tone: 'problem', text: refusalText(new TypeError('Failed to fetch'), 'turn_off') }}
             sending={false}
@@ -214,11 +265,11 @@ export function States() {
           />
         </ActionsExample>
         <ActionsExample label="locked on, locked off">
-          <ActionsPanel machine={example({})} actions={{ kind: 'locked', mode: 'on' }} line={null} sending={false} onPress={ignore} />
-          <ActionsPanel machine={example({})} actions={{ kind: 'locked', mode: 'off' }} line={null} sending={false} onPress={ignore} />
+          <ActionsPanel game={example({})} actions={{ kind: 'locked', mode: 'on' }} line={null} sending={false} onPress={ignore} />
+          <ActionsPanel game={example({})} actions={{ kind: 'locked', mode: 'off' }} line={null} sending={false} onPress={ignore} />
         </ActionsExample>
         <ActionsExample label="signed in without power control">
-          <ActionsPanel machine={example({})} actions={{ kind: 'not_allowed' }} line={null} sending={false} onPress={ignore} />
+          <ActionsPanel game={example({})} actions={{ kind: 'not_allowed' }} line={null} sending={false} onPress={ignore} />
         </ActionsExample>
       </Section>
       <Section title="Open and close">
@@ -275,7 +326,44 @@ export function States() {
   )
 }
 
-function example(fields: Partial<Machine>): Machine {
+// Four across: the seven statuses, then the games that aren't juice's, with
+// row 3 left empty.
+const MAP_EXAMPLE: Layout = {
+  columns: 4,
+  rows: 4,
+  places: [
+    ...STATUSES.map((status, i) => ({
+      asset_id: `S${i}`,
+      column: (i % 4) + 1,
+      row: Math.floor(i / 4) + 1,
+      name: statusLabel(status),
+      short_name: null,
+    })),
+    { asset_id: 'M0028', column: 4, row: 2, name: 'Indiana Jones: The Pinball Adventure', short_name: null },
+    { asset_id: 'M0025', column: 1, row: 4, name: 'The Sports Zone', short_name: null },
+    { asset_id: 'M0099', column: 2, row: 4, name: null, short_name: null },
+  ],
+}
+
+const MAP_PLACE = { asset_id: 'M0018', column: 1, row: 1, name: 'Godzilla (Premium)', short_name: 'Godzilla' }
+
+/** A sheet's body as the sheet draws it, in place: an open root gives its title and description the dialog they belong to. */
+function SheetExample({ tile }: { tile: Tile }) {
+  return (
+    <div className="relative flex max-w-md flex-col gap-3 rounded-t-lg border border-b-0 p-4">
+      <Sheet open>
+        <GameSheetBody tile={tile} readAt={0} />
+      </Sheet>
+    </div>
+  )
+}
+
+const MAP_GAMES: Game[] = [
+  ...STATUSES.map((status, i) => example({ asset_id: `S${i}`, name: statusLabel(status), status })),
+  example({ asset_id: 'M0028', name: 'Indiana Jones: The Pinball Adventure', status: 'playing', activity: 'playing' }),
+]
+
+function example(fields: Partial<Game>): Game {
   return {
     asset_id: 'M0000',
     name: 'Example',
@@ -350,8 +438,8 @@ function minutesAgo(now: number, minutes: number): string {
   return new Date(now - minutes * 60_000).toISOString()
 }
 
-/** One machine in each status, as the server would send it, for twelve minutes. */
-function statusExamples(now: number): Record<Status, Machine> {
+/** One game in each status, as the server would send it, for twelve minutes. */
+function statusExamples(now: number): Record<Status, Game> {
   const since = minutesAgo(now, 12)
   return {
     unreachable: example({
@@ -373,7 +461,7 @@ function statusExamples(now: number): Record<Status, Machine> {
 
 const PLAN_EXAMPLES: [string, OperationPlan][] = [
   [
-    'confirming all off: outlets, machines, games in play',
+    'confirming all off: empty outlets, games, some in play',
     {
       kind: 'all_off',
       targets: [{ asset_id: null, name: 'Spare 3' }, ...['Gorgar', 'Comet', 'Firepower'].map((name) => ({ asset_id: 'M0000', name }))],
@@ -389,14 +477,14 @@ const PLAN_EXAMPLES: [string, OperationPlan][] = [
 ]
 
 function operationExample(now: number, over: Partial<BulkOperation>): BulkOperation {
-  const machines = ['Gorgar', 'Comet', 'Firepower', 'Whirlwind'].map((name, i) => ({ asset_id: `M000${i}`, name }))
+  const games = ['Gorgar', 'Comet', 'Firepower', 'Whirlwind'].map((name, i) => ({ asset_id: `M000${i}`, name }))
   return {
     operation_id: 'op1',
     kind: 'all_off',
     state: 'running',
     started_at: new Date(now - 2 * 60_000).toISOString(),
     started_by: 'lee@example.org',
-    targets: [{ asset_id: null, name: 'Spare 3' }, ...machines],
+    targets: [{ asset_id: null, name: 'Spare 3' }, ...games],
     current: null,
     switched: [],
     failed: [],
@@ -428,7 +516,7 @@ function openAndCloseExamples(now: number): [string, OpenAndClose, { text: strin
     ['starting', shown(buttons), { text: 'Starting…', tone: 'progress' }],
     ['refused: someone else’s run', shown(buttons), { text: refusal, tone: 'problem' }],
     ['running', shown(running('offered', { current: all[3] ?? null })), null],
-    ['stopping: juice stops between machines', shown(running('asked')), null],
+    ['stopping: juice stops between games', shown(running('asked')), null],
     ['running, seen without power control', shown(running('not_allowed')), null],
     ['finished', shown(buttons, ended({ state: 'complete', switched: all })), null],
     [

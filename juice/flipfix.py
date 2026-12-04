@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import logging
 from dataclasses import dataclass
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 import aiohttp
 
@@ -22,12 +22,15 @@ _REPORT_TIMEOUT = aiohttp.ClientTimeout(total=5)
 class MachineInfo(TypedDict):
     name: str
     year: int | None
+    # FlipFix's own shorter name ("Godzilla" for "Godzilla (Premium)"), when it
+    # has one. Not required so a roster built by hand (tests) can leave it out.
+    short_name: NotRequired[str | None]
 
 
 async def get_machines(api_url: str, api_key: str) -> dict[str, MachineInfo]:
     """Fetch all machines from FlipFix.
 
-    Returns {asset_id: {"name": str, "year": int | None}}, empty dict on error.
+    Returns {asset_id: {"name", "year", "short_name"}}, empty dict on error.
     """
     try:
         async with aiohttp.ClientSession() as session:
@@ -41,6 +44,7 @@ async def get_machines(api_url: str, api_key: str) -> dict[str, MachineInfo]:
                 m["asset_id"]: {
                     "name": m["name"],
                     "year": m.get("model", {}).get("year") if m.get("model") else None,
+                    "short_name": m.get("short_name") or None,
                 }
                 for m in data["machines"]
             }

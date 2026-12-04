@@ -37,6 +37,7 @@ class TestGetMachines:
                     {
                         "asset_id": "M0013",
                         "name": "Blackout",
+                        "short_name": "Black",
                         "slug": "blackout",
                         "model": {"name": "Blackout", "manufacturer": "Williams", "year": 1980},
                     },
@@ -45,8 +46,8 @@ class TestGetMachines:
         )
         result = await get_machines(API_URL, API_KEY)
         assert result == {
-            "M0001": {"name": "Medieval Madness", "year": 1997},
-            "M0013": {"name": "Blackout", "year": 1980},
+            "M0001": {"name": "Medieval Madness", "year": 1997, "short_name": None},
+            "M0013": {"name": "Blackout", "year": 1980, "short_name": "Black"},
         }
 
     @pytest.mark.asyncio
@@ -65,7 +66,7 @@ class TestGetMachines:
             },
         )
         result = await get_machines(API_URL, API_KEY)
-        assert result == {"M0001": {"name": "Mystery Machine", "year": None}}
+        assert result == {"M0001": {"name": "Mystery Machine", "year": None, "short_name": None}}
 
     @pytest.mark.asyncio
     async def test_missing_model(self, mock_api) -> None:
@@ -78,7 +79,7 @@ class TestGetMachines:
             },
         )
         result = await get_machines(API_URL, API_KEY)
-        assert result == {"M0001": {"name": "Old Machine", "year": None}}
+        assert result == {"M0001": {"name": "Old Machine", "year": None, "short_name": None}}
 
     @pytest.mark.asyncio
     async def test_empty_list(self, mock_api) -> None:

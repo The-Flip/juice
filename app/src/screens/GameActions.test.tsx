@@ -1,16 +1,17 @@
-// On, Off and Reboot on a machine's page (IA §4 "Machine" item 2), through the
+// On, Off and Reboot on a game's page (IA §4 "Game" item 2), through the
 // real page: the POST, then the command's lifecycle from the stream.
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { CommandAccepted, CommandEvent, Machine, Me } from '@/api/schema'
+import type { CommandAccepted, CommandEvent, Me } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import { controlledStream, json, renderAt } from '@/test-render'
 
 const operator: Me = { audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'dana@example.org' }
 const viewer: Me = { audience: 'authenticated', capabilities: [], name: 'Sam', email: 'sam@example.org' }
 const visitor: Me = { audience: 'anonymous', capabilities: [] }
 
-const whirlwind: Machine = {
+const whirlwind: Game = {
   asset_id: 'M0021',
   name: 'Whirlwind',
   year: 1990,
@@ -58,21 +59,21 @@ function frame(over: Partial<CommandEvent>): CommandEvent {
 }
 
 /**
- * /me as `me` (then `meLater`, if given), the machine (`machine`, then
- * `machineLater` on every read after the first), two streams the test drives
+ * /me as `me` (then `meLater`, if given), the game (`game`, then
+ * `gameLater` on every read after the first), two streams the test drives
  * one connection at a time, and POSTs answered by `answer`.
  */
 function serve({
   me = operator,
   meLater,
-  machine = whirlwind,
-  machineLater = machine,
+  game = whirlwind,
+  gameLater = game,
   answer = async () => json(accepted, 202),
 }: {
   me?: Me
   meLater?: Me
-  machine?: Machine
-  machineLater?: Machine
+  game?: Game
+  gameLater?: Game
   answer?: () => Promise<Response>
 } = {}) {
   seq = 1
@@ -80,7 +81,7 @@ function serve({
   const second = controlledStream()
   const streams = [stream, second]
   const posts: { url: string; body: unknown }[] = []
-  let machineReads = 0
+  let gameReads = 0
   let meReads = 0
   vi.stubGlobal(
     'fetch',
@@ -95,21 +96,21 @@ function serve({
         return json(meReads > 1 && meLater ? meLater : me)
       }
       if (url === '/api/v2/machines/M0021') {
-        machineReads += 1
-        return json(machineReads > 1 ? machineLater : machine)
+        gameReads += 1
+        return json(gameReads > 1 ? gameLater : game)
       }
       if (url.startsWith('/api/v2/power-events')) return json({ events: [], next_before: null })
       if (url === '/api/v2/stream') return streams.shift()?.response ?? new Promise<Response>(() => {})
       throw new Error(`unexpected fetch: ${url}`)
     }),
   )
-  return { stream, second, posts, machineReads: () => machineReads }
+  return { stream, second, posts, gameReads: () => gameReads }
 }
 
 async function openPage(stream: ReturnType<typeof controlledStream>) {
   renderAt('/m/M0021')
   await screen.findByRole('heading', { level: 1, name: 'Whirlwind' })
-  act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null }))
+  act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null, infrastructure: [] }))
 }
 
 function actions() {
@@ -129,8 +130,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('Machine actions', () => {
-  it('shows a visitor no way to switch the machine', async () => {
+describe('Game actions', () => {
+  it('shows a visitor no way to switch the game', async () => {
     const { stream } = serve({ me: visitor })
     await openPage(stream)
     expect(screen.queryByRole('region', { name: 'Actions' })).not.toBeInTheDocument()
@@ -140,7 +141,7 @@ describe('Machine actions', () => {
   it('tells someone signed in without power control that they can’t', async () => {
     const { stream } = serve({ me: viewer })
     await openPage(stream)
-    expect(await screen.findByRole('region', { name: 'Actions' })).toHaveTextContent('Your account can’t switch machines.')
+    expect(await screen.findByRole('region', { name: 'Actions' })).toHaveTextContent('Your account can’t switch games.')
     expect(actions().queryByRole('button')).not.toBeInTheDocument()
   })
 
@@ -155,7 +156,7 @@ describe('Machine actions', () => {
   })
 
   it('replaces the buttons with what a lock forbids', async () => {
-    const { stream } = serve({ machine: { ...whirlwind, lock_mode: 'on' } })
+    const { stream } = serve({ game: { ...whirlwind, lock_mode: 'on' } })
     await openPage(stream)
     expect(await screen.findByRole('region', { name: 'Actions' })).toHaveTextContent(
       'Locked on: it can’t be turned off or rebooted here.',
@@ -163,7 +164,7 @@ describe('Machine actions', () => {
     expect(actions().queryByRole('button')).not.toBeInTheDocument()
   })
 
-  it('turns a machine off, following the command until it is confirmed', async () => {
+  it('turns a game off, following the command until it is confirmed', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const { stream, posts } = serve()
     await openPage(stream)
@@ -205,8 +206,8 @@ describe('Machine actions', () => {
     await vi.waitFor(() => expect(line()).toHaveTextContent('Rebooted'))
   })
 
-  it('asks before turning off a machine someone is playing, and does nothing if told not to', async () => {
-    const { stream, posts } = serve({ machine: { ...whirlwind, status: 'playing', activity: 'playing' } })
+  it('asks before turning off a game someone is playing, and does nothing if told not to', async () => {
+    const { stream, posts } = serve({ game: { ...whirlwind, status: 'playing', activity: 'playing' } })
     await openPage(stream)
     await userEvent.click(await screen.findByRole('button', { name: 'Off' }))
     const dialog = await screen.findByRole('alertdialog', { name: 'Whirlwind is being played' })
@@ -253,7 +254,7 @@ describe('Machine actions', () => {
     // The confirmed frame is lost with the connection; the re-read finds nothing in flight.
     act(() => stream.cut())
     await act(() => vi.advanceTimersByTimeAsync(1_000))
-    act(() => second.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null }))
+    act(() => second.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null, infrastructure: [] }))
     // Re-reads are at least 5 s apart, and the page re-read when it first connected.
     await act(() => vi.advanceTimersByTimeAsync(5_000))
     await vi.waitFor(() => expect(line()).toBeEmptyDOMElement())
@@ -269,8 +270,8 @@ describe('Machine actions', () => {
     expect(button('Off')).toBeDisabled()
   })
 
-  it('closes the question when someone else’s command takes the machine first', async () => {
-    const { stream, posts } = serve({ machine: { ...whirlwind, status: 'playing', activity: 'playing' } })
+  it('closes the question when someone else’s command takes the game first', async () => {
+    const { stream, posts } = serve({ game: { ...whirlwind, status: 'playing', activity: 'playing' } })
     await openPage(stream)
     await userEvent.click(await screen.findByRole('button', { name: 'Off' }))
     await screen.findByRole('alertdialog')
@@ -281,26 +282,26 @@ describe('Machine actions', () => {
 
   it('re-reads once connected, so a command that ended before then isn’t left showing', async () => {
     const { stream } = serve({
-      machine: {
+      game: {
         ...whirlwind,
         pending_command: { command_id: 'c7', kind: 'turn_on', phase: 'awaiting_relay', attempt: 1, actor: 'sam@example.org' },
       },
-      machineLater: whirlwind,
+      gameLater: whirlwind,
     })
     renderAt('/m/M0021')
     expect(await screen.findByText('Sam is turning this on… waiting for the outlet to confirm')).toBeInTheDocument()
-    act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null }))
+    act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null, infrastructure: [] }))
     await vi.waitFor(() => expect(line()).toBeEmptyDOMElement())
     expect(button('Off')).toBeEnabled()
   })
 
-  it('names whoever else is switching the machine', async () => {
-    const { stream, machineReads } = serve()
+  it('names whoever else is switching the game', async () => {
+    const { stream, gameReads } = serve()
     await openPage(stream)
     await screen.findByRole('button', { name: 'Off' })
     // The re-read the hello asks for, landed: a read newer than the frame
     // would rightly say nothing is under way.
-    await vi.waitFor(() => expect(machineReads()).toBe(2))
+    await vi.waitFor(() => expect(gameReads()).toBe(2))
     await act(async () => {})
     act(() => stream.send(frame({ kind: 'reboot', actor: 'sam@example.org', phase: 'dispatching' })))
     await vi.waitFor(() => expect(line()).toHaveTextContent('Sam is rebooting this…'))
@@ -309,7 +310,7 @@ describe('Machine actions', () => {
 
   it('shows a command already in flight when the page opens', async () => {
     const { stream } = serve({
-      machine: {
+      game: {
         ...whirlwind,
         pending_command: { command_id: 'c7', kind: 'turn_on', phase: 'dispatching', attempt: 1, actor: 'sam@example.org' },
       },
@@ -348,7 +349,7 @@ describe('Machine actions', () => {
     expect(button('Off')).toBeEnabled()
   })
 
-  it('says when the machine was already that way', async () => {
+  it('says when the game was already that way', async () => {
     const { stream } = serve({ answer: async () => json({ ok: true, already: true }) })
     await openPage(stream)
     await userEvent.click(await screen.findByRole('button', { name: 'Off' }))

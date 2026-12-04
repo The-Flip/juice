@@ -43,6 +43,8 @@ class TestOpen:
                 "air_readings",
                 "applied_migrations",
                 "raw_prune_mark",
+                "floor_room",
+                "floor_places",
             }
 
 

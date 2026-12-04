@@ -1,9 +1,10 @@
-// Turn all on / Turn all off at the bottom of Machines (IA §3 item 3), through
+// Turn all on / Turn all off at the bottom of Games (IA §3 item 3), through
 // the real page: the preview, the start, the run from the stream, the summary.
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BulkOperation, Machine, Me, OperationPlan, StreamFrame } from '@/api/schema'
+import type { BulkOperation, Me, OperationPlan, StreamFrame } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import { useFloor } from '@/floor/store'
 import { controlledStream, json, renderAt } from '@/test-render'
 
@@ -11,7 +12,7 @@ const operator: Me = { audience: 'control_power', capabilities: ['control_power'
 const viewer: Me = { audience: 'authenticated', capabilities: [], name: 'Sam', email: 'sam@example.org' }
 const visitor: Me = { audience: 'anonymous', capabilities: [] }
 
-const whirlwind: Machine = {
+const whirlwind: Game = {
   asset_id: 'M0021',
   name: 'Whirlwind',
   year: 1990,
@@ -53,7 +54,7 @@ function operation(over: Partial<BulkOperation> = {}): BulkOperation {
 let seq = 1
 const hello = (current: BulkOperation | null = null): StreamFrame => {
   seq = 1
-  return { type: 'hello', seq, epoch: 'e1', current_operation: current }
+  return { type: 'hello', seq, epoch: 'e1', current_operation: current, infrastructure: [] }
 }
 const frame = (op: BulkOperation): StreamFrame => {
   seq += 1
@@ -91,7 +92,7 @@ const startable: Record<string, Answer> = {
 /** Turn all off from this device, through the confirmation. */
 async function startHere() {
   await userEvent.click(await section().findByRole('button', { name: 'Turn all off' }))
-  const ask = await screen.findByRole('alertdialog', { name: 'Turn all machines off?' })
+  const ask = await screen.findByRole('alertdialog', { name: 'Turn all games off?' })
   await userEvent.click(await within(ask).findByRole('button', { name: 'Turn all off' }))
   await section().findByText(/Turning off · 0 of 2/)
 }
@@ -103,19 +104,21 @@ function section() {
 beforeEach(() => useFloor.getState().reset())
 afterEach(() => vi.unstubAllGlobals())
 
-describe('Open and close, on Machines', () => {
+describe('Open and close, on Games', () => {
   it('asks first, saying what it will do and which games in play it leaves on, then starts', async () => {
     const stream = controlledStream()
     const server = serve(operator, [stream], {
       'GET /api/v2/operations/preview?kind=all_off': async () => json(allOffPlan),
       'POST /api/v2/operations': async () => json({ operation: operation() }, 202),
     })
-    renderAt('/machines')
+    renderAt('/games')
     await connect(stream)
+    // The first test in the file: under load, the page can still be rendering.
+    await screen.findByRole('region', { name: 'Open and close' })
     await userEvent.click(await section().findByRole('button', { name: 'Turn all off' }))
 
-    const ask = await screen.findByRole('alertdialog', { name: 'Turn all machines off?' })
-    expect(ask).toHaveTextContent('Turns off 2 machines, one at a time, oldest first.')
+    const ask = await screen.findByRole('alertdialog', { name: 'Turn all games off?' })
+    expect(ask).toHaveTextContent('Turns off 2 games, one at a time, oldest first.')
     expect(ask).toHaveTextContent('Skips 1 being played.')
     expect(within(ask).getByRole('list', { name: 'Being played, so left on' })).toHaveTextContent('Monopoly')
     await userEvent.click(within(ask).getByRole('button', { name: 'Turn all off' }))
@@ -135,10 +138,10 @@ describe('Open and close, on Machines', () => {
         'GET /api/v2/operations/preview?kind=all_off': async () => json(allOffPlan),
         'POST /api/v2/operations': async () => json({ operation: operation() }, 202),
       })
-      renderAt('/machines')
+      renderAt('/games')
       await connect(stream)
       await userEvent.click(await section().findByRole('button', { name: 'Turn all off' }))
-      const ask = await screen.findByRole('alertdialog', { name: 'Turn all machines off?' })
+      const ask = await screen.findByRole('alertdialog', { name: 'Turn all games off?' })
       await userEvent.click(await within(ask).findByRole('button', { name: 'Turn all off' }))
 
       const stop = await section().findByRole('button', { name: 'Stop' })
@@ -163,11 +166,11 @@ describe('Open and close, on Machines', () => {
     const server = serve(operator, [stream], {
       'GET /api/v2/operations/preview?kind=all_on': async () => json({ ...allOffPlan, kind: 'all_on', skipped: [] }),
     })
-    renderAt('/machines')
+    renderAt('/games')
     await connect(stream)
     await userEvent.click(await section().findByRole('button', { name: 'Turn all on' }))
-    const ask = await screen.findByRole('alertdialog', { name: 'Turn all machines on?' })
-    await within(ask).findByText(/Turns on 2 machines/)
+    const ask = await screen.findByRole('alertdialog', { name: 'Turn all games on?' })
+    await within(ask).findByText(/Turns on 2 games/)
     await userEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(server.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
@@ -179,7 +182,7 @@ describe('Open and close, on Machines', () => {
       'GET /api/v2/operations/preview?kind=all_on': async () =>
         json({ kind: 'all_on', targets: [], skipped: [{ asset_id: 'M0021', name: 'Whirlwind', reason: 'already_on' }] }),
     })
-    renderAt('/machines')
+    renderAt('/games')
     await connect(stream)
     await userEvent.click(await section().findByRole('button', { name: 'Turn all on' }))
     const ask = await screen.findByRole('alertdialog')
@@ -198,14 +201,14 @@ describe('Open and close, on Machines', () => {
         return json(allOffPlan)
       },
     })
-    renderAt('/machines')
+    renderAt('/games')
     await connect(stream)
     await userEvent.click(await section().findByRole('button', { name: 'Turn all off' }))
     const ask = await screen.findByRole('alertdialog')
     expect(await within(ask).findByText(/Can’t reach juice/)).toBeInTheDocument()
     expect(within(ask).queryByRole('button', { name: 'Turn all off' })).not.toBeInTheDocument()
     await userEvent.click(within(ask).getByRole('button', { name: 'Try again' }))
-    expect(await within(ask).findByText(/Turns off 2 machines/)).toBeInTheDocument()
+    expect(await within(ask).findByText(/Turns off 2 games/)).toBeInTheDocument()
   })
 
   it('shows a refusal, naming who is already running one', async () => {
@@ -224,7 +227,7 @@ describe('Open and close, on Machines', () => {
           409,
         ),
     })
-    renderAt('/machines')
+    renderAt('/games')
     await connect(stream)
     await userEvent.click(await section().findByRole('button', { name: 'Turn all off' }))
     const ask = await screen.findByRole('alertdialog')
@@ -238,7 +241,7 @@ describe('Open and close, on Machines', () => {
       ...startable,
       'POST /api/v2/operations/op1/cancel': async () => json({ operation: operation({ switched: [WHIRLWIND] }) }),
     })
-    renderAt('/machines')
+    renderAt('/games')
     await connect(stream)
     await startHere()
 
@@ -247,12 +250,12 @@ describe('Open and close, on Machines', () => {
 
     await userEvent.click(section().getByRole('button', { name: 'Stop' }))
     expect(server.mock.calls.some(([url, init]) => url === '/api/v2/operations/op1/cancel' && init?.method === 'POST')).toBe(true)
-    // juice stops between machines: until it has, the run says so and Stop can't be pressed twice.
-    expect(await section().findByText('Stopping after this machine…')).toBeInTheDocument()
+    // juice stops between games: until it has, the run says so and Stop can't be pressed twice.
+    expect(await section().findByText('Stopping after this game…')).toBeInTheDocument()
     expect(section().getByRole('button', { name: 'Stop' })).toBeDisabled()
     act(() => stream.send(frame(operation({ state: 'cancelled', switched: [WHIRLWIND] }))))
-    expect(await section().findByText('Stopped after 1 of 2. Turned off 1 machine.')).toBeInTheDocument()
-    // Skipped, and why, with the machine linked.
+    expect(await section().findByText('Stopped after 1 of 2. Turned off 1 game.')).toBeInTheDocument()
+    // Skipped, and why, with the game linked.
     expect(section().getByRole('link', { name: 'Monopoly' })).toHaveAttribute('href', '/m/M0003')
 
     await userEvent.click(section().getByRole('button', { name: 'Dismiss' }))
@@ -265,7 +268,7 @@ describe('Open and close, on Machines', () => {
       'POST /api/v2/operations/op1/cancel': async () =>
         json({ error: { code: 'unknown_operation', message: 'no running operation with id op1' } }, 404),
     })
-    renderAt('/machines')
+    renderAt('/games')
     await connect(stream, operation())
     await userEvent.click(await section().findByRole('button', { name: 'Stop' }))
     expect(await section().findByText('It had already finished.')).toBeInTheDocument()
@@ -277,11 +280,11 @@ describe('Open and close, on Machines', () => {
       'GET /api/v2/operations/preview?kind=all_off': async () => json(allOffPlan),
       'POST /api/v2/operations': async () => json({ error: { code: 'unauthenticated', message: 'sign in' } }, 401),
     })
-    renderAt('/machines')
+    renderAt('/games')
     await connect(stream)
     await userEvent.click(await section().findByRole('button', { name: 'Turn all off' }))
     await userEvent.click(await within(await screen.findByRole('alertdialog')).findByRole('button', { name: 'Turn all off' }))
-    expect(await section().findByText('Your session ended. Sign in again to switch machines.')).toBeInTheDocument()
+    expect(await section().findByText('Your session ended. Sign in again to switch games.')).toBeInTheDocument()
     expect(server.mock.calls.filter(([url]) => url === '/api/v2/me').length).toBeGreaterThan(1)
   })
 
@@ -290,18 +293,18 @@ describe('Open and close, on Machines', () => {
     const server = serve(operator, [stream], {
       'GET /api/v2/operations/preview?kind=all_on': async () => json({ error: { code: 'unauthenticated', message: 'sign in' } }, 401),
     })
-    renderAt('/machines')
+    renderAt('/games')
     await connect(stream)
     await userEvent.click(await section().findByRole('button', { name: 'Turn all on' }))
     const ask = await screen.findByRole('alertdialog')
-    expect(await within(ask).findByText('Your session ended. Sign in again to switch machines.')).toBeInTheDocument()
+    expect(await within(ask).findByText('Your session ended. Sign in again to switch games.')).toBeInTheDocument()
     await vi.waitFor(() => expect(server.mock.calls.filter(([url]) => url === '/api/v2/me').length).toBeGreaterThan(1))
   })
 
   it('doesn’t bring back a confirmation that someone else’s run closed', async () => {
     const stream = controlledStream()
     serve(operator, [stream], { 'GET /api/v2/operations/preview?kind=all_off': async () => json(allOffPlan) })
-    renderAt('/machines')
+    renderAt('/games')
     await connect(stream)
     await userEvent.click(await section().findByRole('button', { name: 'Turn all off' }))
     await screen.findByRole('alertdialog')
@@ -318,7 +321,7 @@ describe('Open and close, on Machines', () => {
   it('shows nothing of how someone else’s run ended: the buttons come back', async () => {
     const stream = controlledStream()
     serve(operator, [stream])
-    renderAt('/machines')
+    renderAt('/games')
     await connect(stream, operation({ started_by: 'lee@example.org' }))
     expect(await section().findByText(/started by Lee/)).toBeInTheDocument()
 
@@ -331,34 +334,34 @@ describe('Open and close, on Machines', () => {
   it('keeps its own summary through someone else’s run and a reload, until dismissed', async () => {
     const first = controlledStream()
     serve(operator, [first, controlledStream()], startable)
-    const page = renderAt('/machines')
+    const page = renderAt('/games')
     await connect(first)
     await startHere()
     act(() => first.send(frame(operation({ state: 'complete', switched: [WHIRLWIND, GORGAR] }))))
-    expect(await section().findByText('Turned off 2 machines.')).toBeInTheDocument()
+    expect(await section().findByText('Turned off 2 games.')).toBeInTheDocument()
 
     act(() => first.send(frame(operation({ operation_id: 'op2', kind: 'all_on', started_by: 'lee@example.org' }))))
     expect(await section().findByText(/Turning on · 0 of 2 · started by Lee/)).toBeInTheDocument()
-    expect(section().getByText('Turned off 2 machines.')).toBeInTheDocument()
+    expect(section().getByText('Turned off 2 games.')).toBeInTheDocument()
 
     // A reload: a new page, and a store that starts again.
     page.unmount()
     useFloor.getState().reset()
     const second = controlledStream()
     serve(operator, [second])
-    renderAt('/machines')
+    renderAt('/games')
     await connect(second)
-    expect(await section().findByText('Turned off 2 machines.')).toBeInTheDocument()
+    expect(await section().findByText('Turned off 2 games.')).toBeInTheDocument()
 
     await userEvent.click(section().getByRole('button', { name: 'Dismiss' }))
-    expect(section().queryByText('Turned off 2 machines.')).not.toBeInTheDocument()
+    expect(section().queryByText('Turned off 2 games.')).not.toBeInTheDocument()
     expect(section().getByRole('button', { name: 'Turn all off' })).toBeInTheDocument()
   })
 
   it('lists what failed when a run ends', async () => {
     const stream = controlledStream()
     serve(operator, [stream], startable)
-    renderAt('/machines')
+    renderAt('/games')
     await connect(stream)
     await startHere()
     act(() =>
@@ -372,7 +375,7 @@ describe('Open and close, on Machines', () => {
         ),
       ),
     )
-    expect(await section().findByText('Turned off 1 machine. 1 didn’t turn off.')).toBeInTheDocument()
+    expect(await section().findByText('Turned off 1 game. 1 didn’t turn off.')).toBeInTheDocument()
     expect(section().getByRole('list', { name: 'Didn’t turn off' })).toHaveTextContent('Whirlwind: strip did not answer')
   })
 
@@ -380,7 +383,7 @@ describe('Open and close, on Machines', () => {
     const first = controlledStream()
     const second = controlledStream()
     serve(operator, [first, second], startable)
-    renderAt('/machines')
+    renderAt('/games')
     await connect(first)
     await startHere()
     vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -394,12 +397,12 @@ describe('Open and close, on Machines', () => {
     expect(await section().findByText(/Lost track of turning off at 0 of 2/)).toBeInTheDocument()
   })
 
-  it('shows someone who can’t switch machines a run, but no buttons and no Stop', async () => {
+  it('shows someone who can’t switch games a run, but no buttons and no Stop', async () => {
     const stream = controlledStream()
     serve(viewer, [stream])
-    renderAt('/machines')
+    renderAt('/games')
     await connect(stream)
-    await screen.findByRole('list', { name: 'Machines' })
+    await screen.findByRole('list', { name: 'Games' })
     expect(screen.queryByRole('region', { name: 'Open and close' })).not.toBeInTheDocument()
 
     act(() => stream.send(frame(operation())))
@@ -413,7 +416,7 @@ describe('Open and close, on Machines', () => {
     useFloor.getState().reset()
     const stream = controlledStream()
     serve(operator, [stream])
-    renderAt('/machines')
+    renderAt('/games')
     await connect(stream)
     expect(await section().findByRole('button', { name: 'Turn all off' })).toBeInTheDocument()
     expect(section().queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
@@ -422,9 +425,9 @@ describe('Open and close, on Machines', () => {
   it('shows a visitor nothing', async () => {
     const stream = controlledStream()
     serve(visitor, [stream])
-    renderAt('/machines')
+    renderAt('/games')
     await connect(stream)
-    await screen.findByRole('list', { name: 'Machines' })
+    await screen.findByRole('list', { name: 'Games' })
     expect(screen.queryByRole('region', { name: 'Open and close' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Turn all/ })).not.toBeInTheDocument()
   })

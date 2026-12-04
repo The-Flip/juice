@@ -437,6 +437,75 @@
       "title": "EventMachine",
       "type": "object"
     },
+    "FloorMap": {
+      "additionalProperties": false,
+      "description": "The room as a grid, and every game's place in it, in reading order.",
+      "properties": {
+        "columns": {
+          "type": "integer"
+        },
+        "places": {
+          "items": {
+            "$ref": "#/$defs/Place"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "columns",
+        "rows",
+        "places"
+      ],
+      "title": "FloorMap",
+      "type": "object"
+    },
+    "InfrastructureFrame": {
+      "additionalProperties": false,
+      "description": "The whole list of what juice can't reach, each time it changes.\nSigned-in subscribers only: strip names are operational detail.",
+      "properties": {
+        "infrastructure": {
+          "items": {
+            "$ref": "#/$defs/Unreachable"
+          },
+          "type": "array"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "infrastructure"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "infrastructure"
+      ],
+      "title": "InfrastructureFrame",
+      "type": "object"
+    },
+    "InfrastructureList": {
+      "additionalProperties": false,
+      "description": "`GET /api/v2/infrastructure`: what juice can't reach, as it stands.\nEmpty for anonymous callers.",
+      "properties": {
+        "infrastructure": {
+          "items": {
+            "$ref": "#/$defs/Unreachable"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "infrastructure"
+      ],
+      "title": "InfrastructureList",
+      "type": "object"
+    },
     "Machine": {
       "additionalProperties": false,
       "description": "One machine, its status derived once, server-side (\u00a73).",
@@ -847,6 +916,50 @@
       "title": "PendingCommand",
       "type": "object"
     },
+    "Place": {
+      "additionalProperties": false,
+      "description": "Where one game stands: a FlipFix game, whether or not juice has an\noutlet for it. Whether juice controls it is not said here: that changes\nwhenever an outlet is relabelled, and the floor (the stream) says it live.",
+      "properties": {
+        "asset_id": {
+          "type": "string"
+        },
+        "column": {
+          "type": "integer"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "row": {
+          "type": "integer"
+        },
+        "short_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "asset_id",
+        "column",
+        "row",
+        "name",
+        "short_name"
+      ],
+      "title": "Place",
+      "type": "object"
+    },
     "PowerEvent": {
       "additionalProperties": false,
       "description": "One row of the audit log: who did what to an outlet, and how it went.",
@@ -1024,12 +1137,16 @@
         },
         {
           "$ref": "#/$defs/ResyncRequired"
+        },
+        {
+          "$ref": "#/$defs/InfrastructureFrame"
         }
       ],
       "discriminator": {
         "mapping": {
           "command": "#/$defs/CommandEvent",
           "hello": "#/$defs/StreamHello",
+          "infrastructure": "#/$defs/InfrastructureFrame",
           "operation": "#/$defs/OperationFrame",
           "reading_tick": "#/$defs/ReadingTick",
           "resync_required": "#/$defs/ResyncRequired"
@@ -1054,6 +1171,12 @@
         "epoch": {
           "type": "string"
         },
+        "infrastructure": {
+          "items": {
+            "$ref": "#/$defs/Unreachable"
+          },
+          "type": "array"
+        },
         "seq": {
           "type": "integer"
         },
@@ -1067,7 +1190,8 @@
         "type",
         "seq",
         "epoch",
-        "current_operation"
+        "current_operation",
+        "infrastructure"
       ],
       "title": "StreamHello",
       "type": "object"
@@ -1168,11 +1292,68 @@
       ],
       "title": "TickMachine",
       "type": "object"
+    },
+    "Unreachable": {
+      "additionalProperties": false,
+      "description": "Something on the floor juice can't reach (\u00a74, `infrastructure`): a strip,\nor the collector itself, with the machines it darkens.",
+      "properties": {
+        "affects": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "device_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "enum": [
+            "collector_offline",
+            "collector_silent",
+            "unreachable_device"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "device_id",
+        "name",
+        "kind",
+        "since",
+        "affects"
+      ],
+      "title": "Unreachable",
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Generated by `python -m juice.api.v2.schema` from juice/api/v2/wire.py. Do not edit.",
   "responses": {
+    "GET /api/v2/floor-map": {
+      "$ref": "#/$defs/FloorMap"
+    },
+    "GET /api/v2/infrastructure": {
+      "$ref": "#/$defs/InfrastructureList"
+    },
     "GET /api/v2/machines": {
       "$ref": "#/$defs/MachineList"
     },

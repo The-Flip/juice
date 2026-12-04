@@ -1,13 +1,13 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { expectNoAxeViolations } from './fixtures.ts'
 
-// Whirlwind (M0021) is this file's machine: nothing else switches it, and the
+// Whirlwind (M0021) is this file's game: nothing else switches it, and the
 // interactive fixture (`--interactive`) carries out power commands. One test
 // at a time, or one test's clean-up turns it back on under the other.
 const WHIRLWIND = 'M0021'
 test.describe.configure({ mode: 'serial' })
 
-/** Switch a machine as an operator would, from a session of its own. */
+/** Switch a game as an operator would, from a session of its own. */
 async function power(request: APIRequestContext, on: boolean) {
   await request.get('/login')
   const response = await request.post(`/api/v2/machines/${WHIRLWIND}/power`, { data: { on } })
@@ -18,7 +18,7 @@ test.afterEach(async ({ request }) => {
   await power(request, true)
 })
 
-test('a machine switched off elsewhere changes on screen without a reload', async ({ page, request }) => {
+test('a game switched off elsewhere changes on screen without a reload', async ({ page, request }) => {
   await page.goto(`/app/m/${WHIRLWIND}`)
   const status = page.getByRole('region', { name: 'Status' })
   await expect(status).not.toContainText('Off')
@@ -28,8 +28,8 @@ test('a machine switched off elsewhere changes on screen without a reload', asyn
   await power(request, false)
   await expect(status).toContainText(/Off for/)
 
-  await page.getByRole('main').getByRole('link', { name: 'Machines' }).click()
-  const row = page.getByRole('list', { name: 'Machines' }).getByRole('listitem').filter({ hasText: 'Whirlwind' })
+  await page.getByRole('main').getByRole('link', { name: 'Games' }).click()
+  const row = page.getByRole('list', { name: 'Games' }).getByRole('listitem').filter({ hasText: 'Whirlwind' })
   await expect(row).toContainText('Off')
   await power(request, true)
   await expect(row).not.toContainText('Off')

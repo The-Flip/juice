@@ -2,6 +2,16 @@
 @import 'tw-animate-css';
 @import '@fontsource-variable/geist';
 
+/* A screen bigger than any phone, held either way: at least 900 px across
+   and 500 px tall (a phone held sideways is 430 at most). The floor map is
+   held to a sensible size there, and never on a phone, where it uses the
+   full width. */
+@custom-variant roomy (@media (min-width: 56.25rem) and (min-height: 31.25rem));
+/* One of those held sideways (the front-desk tablet, a desktop): the hub puts
+   what needs attention, the counts and the key in a column beside the map
+   rather than above and below it. */
+@custom-variant wide (@media (orientation: landscape) and (min-width: 56.25rem) and (min-height: 31.25rem));
+
 /*
  * juice's theme. Light and high contrast: the floor is dim and the front-desk
  * tablet is read from three feet away. Colour carries status, so the chrome is
@@ -11,6 +21,9 @@
 
 :root {
   --radius: 0.5rem;
+  /* The bottom navigation bar's height (NavBar: min-h-14, its top border and
+     the phone's safe area), for what stands on it, such as a sheet. */
+  --nav-bar: calc(3.5rem + 1px + env(safe-area-inset-bottom));
   --background: #ffffff;
   --foreground: #111111;
   --muted: #f2f2f4;
@@ -39,6 +52,9 @@
   --status-normal: #007aff; /* Powered and Attract */
   --status-playing: #34c759;
   --status-abandoned: #f5c41a;
+
+  /* The room on the floor map, behind its tiles, inside its dark walls. */
+  --floor: #e6e7eb;
 }
 
 @theme inline {
@@ -49,6 +65,7 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
+  --color-floor: var(--floor);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --color-input: var(--input);

@@ -17,9 +17,9 @@ import {
 } from './operations'
 import type { Session } from './session'
 
-const machine = (name: string, asset_id = `M-${name}`): OperationTarget => ({ asset_id, name })
+const game = (name: string, asset_id = `M-${name}`): OperationTarget => ({ asset_id, name })
 const outlet = (name: string): OperationTarget => ({ asset_id: null, name })
-const skip = (name: string, reason: OperationSkip['reason']): OperationSkip => ({ ...machine(name), reason })
+const skip = (name: string, reason: OperationSkip['reason']): OperationSkip => ({ ...game(name), reason })
 
 function operation(over: Partial<BulkOperation> = {}): BulkOperation {
   return {
@@ -28,7 +28,7 @@ function operation(over: Partial<BulkOperation> = {}): BulkOperation {
     state: 'running',
     started_at: '2026-11-30T12:00:00+00:00',
     started_by: 'dana@example.org',
-    targets: [outlet('Spare'), machine('Gorgar'), machine('Comet'), machine('Whirlwind')],
+    targets: [outlet('Spare'), game('Gorgar'), game('Comet'), game('Whirlwind')],
     current: null,
     switched: [],
     failed: [],
@@ -40,23 +40,23 @@ function operation(over: Partial<BulkOperation> = {}): BulkOperation {
 describe('planText', () => {
   const plan = (over: Partial<OperationPlan>): OperationPlan => ({ kind: 'all_off', targets: [], skipped: [], ...over })
 
-  it('says how many machines it switches, and in what order', () => {
-    const text = planText(plan({ kind: 'all_on', targets: [machine('Gorgar'), machine('Comet')] }))
-    expect(text.title).toBe('Turn all machines on?')
-    expect(text.does).toBe('Turns on 2 machines, one at a time, oldest first.')
+  it('says how many games it switches, and in what order', () => {
+    const text = planText(plan({ kind: 'all_on', targets: [game('Gorgar'), game('Comet')] }))
+    expect(text.title).toBe('Turn all games on?')
+    expect(text.does).toBe('Turns on 2 games, one at a time, oldest first.')
     expect(text.confirm).toBe('Turn all on')
   })
 
-  it('counts empty outlets apart from machines: they go first, all at once', () => {
-    const text = planText(plan({ targets: [outlet('Spare 1'), outlet('Spare 2'), machine('Comet')] }))
-    expect(text.does).toBe('Turns off 2 empty outlets at once, then 1 machine, one at a time, oldest first.')
+  it('counts empty outlets apart from games: they go first, all at once', () => {
+    const text = planText(plan({ targets: [outlet('Spare 1'), outlet('Spare 2'), game('Comet')] }))
+    expect(text.does).toBe('Turns off 2 empty outlets at once, then 1 game, one at a time, oldest first.')
     expect(planText(plan({ kind: 'all_on', targets: [outlet('Spare')] })).does).toBe('Turns on 1 empty outlet.')
   })
 
   it('says what it leaves alone and why, and names the games in play', () => {
     const text = planText(
       plan({
-        targets: [machine('Comet')],
+        targets: [game('Comet')],
         skipped: [
           skip('Monopoly', 'playing'),
           skip('Star Trek', 'playing'),
@@ -80,7 +80,7 @@ describe('planText', () => {
 
 describe('progressOf', () => {
   it('counts what was switched or failed, against everything it will switch', () => {
-    const running = operation({ switched: [outlet('Spare')], failed: [{ ...machine('Comet'), error: 'boom' }] })
+    const running = operation({ switched: [outlet('Spare')], failed: [{ ...game('Comet'), error: 'boom' }] })
     expect(progressOf(running)).toEqual({ done: 2, total: 4 })
   })
 })
@@ -89,55 +89,55 @@ describe('progressText', () => {
   const now = Date.parse('2026-11-30T12:02:30+00:00')
 
   it('says how far it has got, who started it and when', () => {
-    const running = operation({ switched: [outlet('Spare'), machine('Gorgar')], failed: [{ ...machine('Comet'), error: 'boom' }] })
+    const running = operation({ switched: [outlet('Spare'), game('Gorgar')], failed: [{ ...game('Comet'), error: 'boom' }] })
     expect(progressText(running, 'sam@example.org', now)).toBe('Turning off · 3 of 4 · started by Dana 2 min ago')
     expect(progressText({ ...running, kind: 'all_on' }, 'dana@example.org', now)).toBe('Turning on · 3 of 4 · started by you 2 min ago')
   })
 })
 
 describe('summaryOf', () => {
-  it('says what was switched, machines apart from empty outlets', () => {
-    const done = operation({ state: 'complete', switched: [outlet('Spare'), machine('Gorgar'), machine('Comet'), machine('Whirlwind')] })
-    expect(summaryOf({ heard: 'live', operation: done }).headline).toBe('Turned off 3 machines and 1 empty outlet.')
-    expect(summaryOf({ heard: 'live', operation: { ...done, kind: 'all_on', switched: [machine('Gorgar')] } }).headline).toBe(
-      'Turned on 1 machine.',
+  it('says what was switched, games apart from empty outlets', () => {
+    const done = operation({ state: 'complete', switched: [outlet('Spare'), game('Gorgar'), game('Comet'), game('Whirlwind')] })
+    expect(summaryOf({ heard: 'live', operation: done }).headline).toBe('Turned off 3 games and 1 empty outlet.')
+    expect(summaryOf({ heard: 'live', operation: { ...done, kind: 'all_on', switched: [game('Gorgar')] } }).headline).toBe(
+      'Turned on 1 game.',
     )
   })
 
   it('lists what failed, with why', () => {
     const done = operation({
       state: 'complete',
-      switched: [outlet('Spare'), machine('Gorgar')],
-      failed: [{ ...machine('Comet'), error: 'strip did not answer' }],
+      switched: [outlet('Spare'), game('Gorgar')],
+      failed: [{ ...game('Comet'), error: 'strip did not answer' }],
     })
     const summary = summaryOf({ heard: 'live', operation: done })
-    expect(summary.headline).toBe('Turned off 1 machine and 1 empty outlet. 1 didn’t turn off.')
-    expect(summary.failed).toEqual([{ ...machine('Comet'), error: 'strip did not answer' }])
+    expect(summary.headline).toBe('Turned off 1 game and 1 empty outlet. 1 didn’t turn off.')
+    expect(summary.failed).toEqual([{ ...game('Comet'), error: 'strip did not answer' }])
     expect(summary.failedLabel).toBe('Didn’t turn off')
     expect(summary.tone).toBe('problem')
   })
 
-  it('groups what was skipped by why, naming the machines except those already that way', () => {
+  it('groups what was skipped by why, naming the games except those already that way', () => {
     const done = operation({
       state: 'complete',
-      switched: [machine('Gorgar')],
+      switched: [game('Gorgar')],
       skipped: [skip('Monopoly', 'playing'), skip('Blackout', 'already_off'), skip('Comet', 'already_off')],
     })
     expect(summaryOf({ heard: 'live', operation: done }).skipped).toEqual([
-      { why: 'Being played', count: 1, machines: [skip('Monopoly', 'playing')] },
-      { why: 'Already off', count: 2, machines: [] },
+      { why: 'Being played', count: 1, games: [skip('Monopoly', 'playing')] },
+      { why: 'Already off', count: 2, games: [] },
     ])
   })
 
   it('says how far a stopped run got', () => {
-    const stopped = operation({ state: 'cancelled', switched: [outlet('Spare'), machine('Gorgar')] })
-    expect(summaryOf({ heard: 'live', operation: stopped }).headline).toBe('Stopped after 2 of 4. Turned off 1 machine and 1 empty outlet.')
+    const stopped = operation({ state: 'cancelled', switched: [outlet('Spare'), game('Gorgar')] })
+    expect(summaryOf({ heard: 'live', operation: stopped }).headline).toBe('Stopped after 2 of 4. Turned off 1 game and 1 empty outlet.')
   })
 
   it('says when it lost track of a run, and how far it had heard', () => {
     const lost = operation({ switched: [outlet('Spare')] })
     const summary = summaryOf({ heard: 'lost', operation: lost })
-    expect(summary.headline).toBe('Lost track of turning off at 1 of 4: the connection dropped. Check the machines above.')
+    expect(summary.headline).toBe('Lost track of turning off at 1 of 4: the connection dropped. Check the games above.')
     expect(summary.tone).toBe('problem')
   })
 
@@ -152,7 +152,7 @@ describe('laterWord', () => {
 
   it('takes a new operation, and more progress on the same one', () => {
     expect(laterWord(null, running)).toBe(running)
-    const further = operation({ switched: [outlet('Spare'), machine('Gorgar')] })
+    const further = operation({ switched: [outlet('Spare'), game('Gorgar')] })
     expect(laterWord({ heard: 'live', operation: running }, further)).toBe(further)
     const next = operation({ operation_id: 'op2' })
     expect(laterWord({ heard: 'live', operation: running }, next)).toBe(next)
@@ -167,7 +167,7 @@ describe('laterWord', () => {
 
   it('takes a fuller word of how a run ended', () => {
     const ended = operation({ state: 'cancelled', switched: [outlet('Spare')] })
-    const fuller = operation({ state: 'cancelled', switched: [outlet('Spare'), machine('Gorgar')] })
+    const fuller = operation({ state: 'cancelled', switched: [outlet('Spare'), game('Gorgar')] })
     expect(laterWord({ heard: 'live', operation: ended }, fuller)).toBe(fuller)
     expect(laterWord({ heard: 'live', operation: fuller }, ended)).toBeNull()
   })
@@ -209,7 +209,7 @@ describe('openAndClosePanel', () => {
     expect(openAndClosePanel({ kind: 'ended' }, null, ended, null)).toEqual({ kind: 'hidden' })
   })
 
-  it('offers the buttons to someone who can switch machines, when nothing is running', () => {
+  it('offers the buttons to someone who can switch games, when nothing is running', () => {
     expect(openAndClosePanel(operator, null, null, null)).toEqual({ kind: 'shown', summary: null, now: buttons })
     expect(openAndClosePanel(viewer, null, null, null)).toEqual({ kind: 'hidden' })
   })
@@ -227,7 +227,7 @@ describe('openAndClosePanel', () => {
     })
   })
 
-  it('says a run is stopping once Stop was answered, until it ends: it stops between machines', () => {
+  it('says a run is stopping once Stop was answered, until it ends: it stops between games', () => {
     expect(openAndClosePanel(operator, running, running, 'op1')).toMatchObject({ now: { stop: 'asked' } })
     expect(openAndClosePanel(operator, running, running, 'an-earlier-run')).toMatchObject({ now: { stop: 'offered' } })
   })
@@ -269,9 +269,9 @@ describe('startRefusalText', () => {
   })
 
   it('says when the session ended or the account can’t, and when juice didn’t answer', () => {
-    expect(startRefusalText(new ApiError(401, 'unauthenticated', 'x'))).toBe('Your session ended. Sign in again to switch machines.')
-    expect(startRefusalText(new ApiError(403, 'forbidden', 'x'))).toBe('Your account can’t switch machines.')
-    expect(startRefusalText(new TypeError('Failed to fetch'))).toBe('Couldn’t reach juice, so it may not have started. Check the machines above.')
+    expect(startRefusalText(new ApiError(401, 'unauthenticated', 'x'))).toBe('Your session ended. Sign in again to switch games.')
+    expect(startRefusalText(new ApiError(403, 'forbidden', 'x'))).toBe('Your account can’t switch games.')
+    expect(startRefusalText(new TypeError('Failed to fetch'))).toBe('Couldn’t reach juice, so it may not have started. Check the games above.')
   })
 })
 
@@ -288,7 +288,7 @@ describe('stopRefusalText', () => {
 
 describe('previewProblem', () => {
   it('says the session ended, rather than to try again', () => {
-    expect(previewProblem(new ApiError(401, 'unauthenticated', 'x'))).toBe('Your session ended. Sign in again to switch machines.')
+    expect(previewProblem(new ApiError(401, 'unauthenticated', 'x'))).toBe('Your session ended. Sign in again to switch games.')
     expect(previewProblem(new TypeError('Failed to fetch'))).toMatch(/Can’t reach juice/)
   })
 })

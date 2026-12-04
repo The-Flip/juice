@@ -188,6 +188,17 @@ no live frame for 15 s (it suppresses them while catching up on backfill),
 `groups` follows the operator's strip ordering. Anonymous callers get a single
 unlabelled group so the ordering still matches what an operator sees.
 
+### `GET /api/v2/infrastructure` — what juice can't reach
+
+```json
+{"infrastructure": [ /* the same entries as /floor's `infrastructure` */ ]}
+```
+
+The same list `/floor` carries, on its own. The stream sends it in `hello` and
+whenever it changes (§5); this read is for a client that missed a frame (a
+`seq` gap, or `resync_required`) and must read it again. Anonymous callers get
+`[]`.
+
 ### `GET /api/v2/machines` and `/api/v2/machines/{asset_id}`
 
 A machine object:
@@ -212,6 +223,41 @@ A machine that has moved outlets appears **once**, on its live outlet. Two
 *online* outlets claiming one tag is a 409 `ambiguous_assignment` listing both —
 fix the Kasa label rather than guessing.
 
+### `GET /api/v2/floor-map` — where every game stands
+
+The room as a grid, and every game's place in it: the hub's floor map
+(`docs/app-v2/floor_map.md`). It includes FlipFix games juice has no outlet
+for, which no other route mentions. It changes only when the layout is edited,
+so read it once rather than on every resync.
+
+```json
+{
+  "columns": 6, "rows": 18,
+  "places": [
+    {"asset_id": "M0037", "column": 1, "row": 1,
+     "name": "Duck Locker (Claw Machine)", "short_name": "Duck Locker"},
+    {"asset_id": "M0025", "column": 1, "row": 2,
+     "name": "The Sports Zone", "short_name": null}
+  ]
+}
+```
+
+`column` and `row` count from 1, from the left and from the top; `places` is
+in that reading order, one game per spot. `name` and `short_name` are
+FlipFix's. Before juice has first reached FlipFix, a game on an outlet has
+juice's own name and the rest have `null`; so can a game FlipFix no longer
+knows. A game on an outlet but not placed is simply absent.
+
+**Whether juice controls a game is not in this payload.** Join a place to the
+machines (`GET /api/v2/machines`) by `asset_id`: a game there is a machine with
+a status, which the stream's ticks keep current; one that isn't is a game juice
+does not monitor. That changes whenever an outlet is relabelled. The stream
+says nothing of it, so a client learns of it by reading the machines again,
+as it does on every reconnect; it changes too rarely (a game moving) to need
+more, and a flag in this payload, read once, would never learn of it at all.
+
+The same for every caller: where a game stands is not sensitive.
+
 ---
 
 ## 5. The live stream
@@ -227,6 +273,9 @@ data: {"seq":2,"type":"reading_tick","machines":[…]}
 
 **`hello`** arrives first. `epoch` identifies the server process: a different
 epoch on reconnect means sequence numbers restarted and you should full-resync.
+It also carries `current_operation` and `infrastructure` (§4's list of what
+juice can't reach) as they stand when you join; both are empty for anonymous
+subscribers.
 
 **`reading_tick`** — one entry per machine:
 
@@ -250,6 +299,14 @@ below is the liveness signal, and a `seq` gap is the staleness signal.
 
 **`resync_required`** — you fell behind and events were dropped. Refetch
 `/api/v2/floor`.
+
+**`infrastructure`** — the whole of §4's `infrastructure` list, each time it
+changes: a strip goes quiet or comes back, the collector leaves, returns or
+falls silent. Replace what you hold; an empty list means everything is
+reachable. Juice looks once a second, so a change arrives within about a
+second of being marked. Signed-in subscribers only, like `/floor`'s list.
+With `hello`'s copy, a client can keep the list without ever reading `/floor`;
+after a gap, it reads `GET /api/v2/infrastructure` again (§4).
 
 **Comment frames** (`: ping`) arrive every 15 s while idle. `EventSource`
 ignores them; they exist so a proxy-killed connection stops looking merely quiet.
@@ -280,7 +337,8 @@ Show a visible "stale" indicator while resyncing, and back off on repeated
 resyncs — a client resyncing every second is what overflowed the queue.
 
 Anonymous subscribers receive `hello`, `reading_tick` and `resync_required`
-only. Command and operation traffic names people.
+only. Command and operation traffic names people, and `infrastructure` names
+strips.
 
 ---
 

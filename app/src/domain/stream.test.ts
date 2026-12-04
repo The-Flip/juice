@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { Machine, ReadingTick, StreamFrame, TickMachine } from '@/api/schema'
-import { applyTick, follow, NEW_LINK, reconnectDelay, resyncDelay, withLive } from './stream'
+import type { ReadingTick, StreamFrame, TickMachine } from '@/api/schema'
+import type { Game } from '@/domain/games'
+import { applyTick, follow, gamesNow, NEW_LINK, reconnectDelay, resyncDelay, withLive } from './stream'
 
-const hello = (seq: number, epoch = 'e1'): StreamFrame => ({ type: 'hello', seq, epoch, current_operation: null })
+const hello = (seq: number, epoch = 'e1'): StreamFrame => ({ type: 'hello', seq, epoch, current_operation: null, infrastructure: [] })
 const resync = (seq: number): StreamFrame => ({ type: 'resync_required', seq })
 
-function tickMachine(fields: Partial<TickMachine> = {}): TickMachine {
+function tickGame(fields: Partial<TickMachine> = {}): TickMachine {
   return {
     asset_id: 'M0021',
     status: 'attract',
@@ -17,7 +18,7 @@ function tickMachine(fields: Partial<TickMachine> = {}): TickMachine {
     ...fields,
   }
 }
-const tick = (seq: number, machines: TickMachine[] = [tickMachine()]): ReadingTick => ({ type: 'reading_tick', seq, machines })
+const tick = (seq: number, games: TickMachine[] = [tickGame()]): ReadingTick => ({ type: 'reading_tick', seq, machines: games })
 
 describe('follow: the stream contract (api_v2.md §5)', () => {
   it('needs nothing re-read on a first hello, then frames in order', () => {
@@ -87,22 +88,22 @@ describe('follow: the stream contract (api_v2.md §5)', () => {
 })
 
 describe('applyTick', () => {
-  it('takes each machine’s live fields by asset tag', () => {
-    const live = applyTick({}, tick(2, [tickMachine(), tickMachine({ asset_id: 'M0001', status: 'no_draw' })]))
+  it('takes each game’s live fields by asset tag', () => {
+    const live = applyTick({}, tick(2, [tickGame(), tickGame({ asset_id: 'M0001', status: 'no_draw' })]))
     expect(live['M0021']?.status).toBe('attract')
     expect(live['M0001']?.status).toBe('no_draw')
   })
 
-  it('keeps an unchanged machine’s entry, so only what changed redraws', () => {
-    const before = applyTick({}, tick(2, [tickMachine(), tickMachine({ asset_id: 'M0001' })]))
-    const after = applyTick(before, tick(3, [tickMachine(), tickMachine({ asset_id: 'M0001', draw_watts: 140 })]))
+  it('keeps an unchanged game’s entry, so only what changed redraws', () => {
+    const before = applyTick({}, tick(2, [tickGame(), tickGame({ asset_id: 'M0001' })]))
+    const after = applyTick(before, tick(3, [tickGame(), tickGame({ asset_id: 'M0001', draw_watts: 140 })]))
     expect(after['M0021']).toBe(before['M0021'])
     expect(after['M0001']).not.toBe(before['M0001'])
   })
 })
 
 describe('withLive', () => {
-  const machine: Machine = {
+  const game: Game = {
     asset_id: 'M0021',
     name: 'Whirlwind',
     year: 1990,
@@ -117,16 +118,42 @@ describe('withLive', () => {
   }
 
   it('lays a tick’s live fields over what was read, and keeps the rest', () => {
-    const merged = withLive(machine, tickMachine({ status: 'off', activity: null, relay: 'off', draw_watts: 0 }))
+    const merged = withLive(game, tickGame({ status: 'off', activity: null, relay: 'off', draw_watts: 0 }))
     expect(merged).toMatchObject({ name: 'Whirlwind', year: 1990, status: 'off', relay: 'off', draw_watts: 0 })
   })
 
   it('is what was read when no tick has come', () => {
-    expect(withLive(machine, undefined)).toBe(machine)
+    expect(withLive(game, undefined)).toBe(game)
   })
 
-  it('never brings an operator-only key from a tick into a visitor’s machine', () => {
-    expect(withLive(machine, tickMachine({ plug_id: 7 }))).not.toHaveProperty('plug_id')
+  it('never brings an operator-only key from a tick into a visitor’s game', () => {
+    expect(withLive(game, tickGame({ plug_id: 7 }))).not.toHaveProperty('plug_id')
+  })
+})
+
+describe('gamesNow', () => {
+  const read = (asset_id: string, status: Game['status']): Game => ({
+    asset_id,
+    name: asset_id,
+    year: null,
+    status,
+    activity: null,
+    activity_unknown_because: null,
+    relay: 'on',
+    draw_watts: 100,
+    status_since: null,
+    lock_mode: null,
+    pending_command: null,
+  })
+
+  it('is every game as the stream last said, in the order read, and as read where it has said nothing', () => {
+    const games = [read('A', 'attract'), read('B', 'attract')]
+    const now = gamesNow(games, { A: tickGame({ asset_id: 'A', status: 'playing' }) })
+    expect(now.map((game) => [game.asset_id, game.status])).toEqual([
+      ['A', 'playing'],
+      ['B', 'attract'],
+    ])
+    expect(now[1]).toBe(games[1])
   })
 })
 

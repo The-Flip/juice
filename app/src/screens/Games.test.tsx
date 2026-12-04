@@ -2,13 +2,13 @@ import { focusManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Machine } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import { useFloor } from '@/floor/store'
 import { json, renderAt, stubServer } from '@/test-render'
 
 const visitor = { audience: 'anonymous', capabilities: [] }
 
-function machine(fields: Partial<Machine> & Pick<Machine, 'asset_id' | 'name'>): Machine {
+function game(fields: Partial<Game> & Pick<Game, 'asset_id' | 'name'>): Game {
   return {
     year: null,
     status: 'attract',
@@ -23,19 +23,19 @@ function machine(fields: Partial<Machine> & Pick<Machine, 'asset_id' | 'name'>):
   }
 }
 
-/** A server that answers /me as a visitor, and /machines however the test says. */
-function serve(machines: () => Promise<Response>) {
+/** A server that answers /me as a visitor, and /api/v2/machines however the test says. */
+function serve(games: () => Promise<Response>) {
   const fetchStub = vi.fn<typeof fetch>(async (input) => {
     const url = String(input)
     if (url === '/api/v2/me') return json(visitor)
-    if (url === '/api/v2/machines') return machines()
+    if (url === '/api/v2/machines') return games()
     throw new Error(`unexpected fetch: ${url}`)
   })
   stubServer(fetchStub)
   return fetchStub
 }
 
-/** The machines in the list, in order, by which of `names` each row's link is named for. */
+/** The games in the list, in order, by which of `names` each row's link is named for. */
 function rowNames(list: HTMLElement, names: readonly string[]): (string | undefined)[] {
   return within(list)
     .getAllByRole('link')
@@ -47,25 +47,25 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('Machines', () => {
+describe('Games', () => {
   it('says it is loading until the list arrives', async () => {
     serve(() => new Promise(() => {}))
-    renderAt('/machines')
-    expect(await screen.findByText('Loading machines…')).toBeInTheDocument()
+    renderAt('/games')
+    expect(await screen.findByText('Loading games…')).toBeInTheDocument()
   })
 
-  it('lists machines A–Z, each with its status in words', async () => {
+  it('lists games A–Z, each with its status in words', async () => {
     serve(async () =>
       json({
         machines: [
-          machine({ asset_id: 'M0004', name: 'Monopoly', status: 'playing', activity: 'playing' }),
-          machine({ asset_id: 'M0008', name: 'The Addams Family', status: 'unreachable', activity: null }),
-          machine({ asset_id: 'M0001', name: 'Blackout', status: 'no_draw', activity: null }),
+          game({ asset_id: 'M0004', name: 'Monopoly', status: 'playing', activity: 'playing' }),
+          game({ asset_id: 'M0008', name: 'The Addams Family', status: 'unreachable', activity: null }),
+          game({ asset_id: 'M0001', name: 'Blackout', status: 'no_draw', activity: null }),
         ],
       }),
     )
-    renderAt('/machines')
-    const list = await screen.findByRole('list', { name: 'Machines' })
+    renderAt('/games')
+    const list = await screen.findByRole('list', { name: 'Games' })
     const rows = within(list).getAllByRole('listitem')
     expect(rows).toHaveLength(3)
     expect(within(rows[0]!).getByText('The Addams Family')).toBeInTheDocument()
@@ -74,22 +74,22 @@ describe('Machines', () => {
     expect(rows[1]).toHaveTextContent('No draw')
     expect(within(rows[2]!).getByText('Monopoly')).toBeInTheDocument()
     expect(rows[2]).toHaveTextContent('Playing')
-    expect(screen.getByText('3 machines')).toBeInTheDocument()
+    expect(screen.getByText('3 games')).toBeInTheDocument()
   })
 
   it('sorts by status from the menu, and re-sorts as statuses change on the stream', async () => {
     serve(async () =>
       json({
         machines: [
-          machine({ asset_id: 'M0004', name: 'Monopoly', status: 'off', activity: null }),
-          machine({ asset_id: 'M0003', name: 'Comet', status: 'attract' }),
-          machine({ asset_id: 'M0008', name: 'The Addams Family', status: 'unreachable', activity: null }),
-          machine({ asset_id: 'M0001', name: 'Blackout', status: 'off', activity: null }),
+          game({ asset_id: 'M0004', name: 'Monopoly', status: 'off', activity: null }),
+          game({ asset_id: 'M0003', name: 'Comet', status: 'attract' }),
+          game({ asset_id: 'M0008', name: 'The Addams Family', status: 'unreachable', activity: null }),
+          game({ asset_id: 'M0001', name: 'Blackout', status: 'off', activity: null }),
         ],
       }),
     )
-    renderAt('/machines')
-    const list = await screen.findByRole('list', { name: 'Machines' })
+    renderAt('/games')
+    const list = await screen.findByRole('list', { name: 'Games' })
     const names = () => rowNames(list, ['The Addams Family', 'Comet', 'Monopoly', 'Blackout'])
     expect(names()).toEqual(['The Addams Family', 'Blackout', 'Comet', 'Monopoly'])
 
@@ -123,14 +123,14 @@ describe('Machines', () => {
     serve(async () =>
       json({
         machines: [
-          machine({ asset_id: 'M0028', name: 'Pokemon (Premium)' }),
-          machine({ asset_id: 'M0001', name: 'Blackout', year: 1980 }),
-          machine({ asset_id: 'M0027', name: 'Asteroids (Arcade)', year: 1979 }),
+          game({ asset_id: 'M0028', name: 'Pokemon (Premium)' }),
+          game({ asset_id: 'M0001', name: 'Blackout', year: 1980 }),
+          game({ asset_id: 'M0027', name: 'Asteroids (Arcade)', year: 1979 }),
         ],
       }),
     )
-    renderAt('/machines?sort=year')
-    const list = await screen.findByRole('list', { name: 'Machines' })
+    renderAt('/games?sort=year')
+    const list = await screen.findByRole('list', { name: 'Games' })
     expect(rowNames(list, ['Asteroids (Arcade)', 'Blackout', 'Pokemon (Premium)'])).toEqual([
       'Asteroids (Arcade)',
       'Blackout',
@@ -140,33 +140,33 @@ describe('Machines', () => {
     expect(within(list).getAllByRole('link')[0]).toHaveAttribute('href', '/m/M0027')
   })
 
-  it('links each machine to its page by asset tag', async () => {
-    serve(async () => json({ machines: [machine({ asset_id: 'M0003', name: 'Comet' })] }))
-    renderAt('/machines')
-    const list = await screen.findByRole('list', { name: 'Machines' })
+  it('links each game to its page by asset tag', async () => {
+    serve(async () => json({ machines: [game({ asset_id: 'M0003', name: 'Comet' })] }))
+    renderAt('/games')
+    const list = await screen.findByRole('list', { name: 'Games' })
     expect(within(list).getByRole('link', { name: /Comet/ })).toHaveAttribute('href', '/m/M0003')
   })
 
-  it('says when a machine is locked, and which way', async () => {
+  it('says when a game is locked, and which way', async () => {
     serve(async () =>
-      json({ machines: [machine({ asset_id: 'M0009', name: 'Medieval Madness', status: 'off', relay: 'off', lock_mode: 'off' })] }),
+      json({ machines: [game({ asset_id: 'M0009', name: 'Medieval Madness', status: 'off', relay: 'off', lock_mode: 'off' })] }),
     )
-    renderAt('/machines')
-    const row = within(await screen.findByRole('list', { name: 'Machines' })).getByRole('listitem')
+    renderAt('/games')
+    const row = within(await screen.findByRole('list', { name: 'Games' })).getByRole('listitem')
     expect(row).toHaveTextContent('Off')
     expect(row).toHaveTextContent('Locked off')
   })
 
-  it('leaves out why juice cannot tell what a machine is doing: that is for its page', async () => {
+  it('leaves out why juice cannot tell what a game is doing: that is for its page', async () => {
     serve(async () =>
       json({
         machines: [
-          machine({ asset_id: 'S0002', name: 'No Good Gofers', status: 'powered', activity: null, activity_unknown_because: 'unmetered' }),
+          game({ asset_id: 'S0002', name: 'No Good Gofers', status: 'powered', activity: null, activity_unknown_because: 'unmetered' }),
         ],
       }),
     )
-    renderAt('/machines')
-    const row = within(await screen.findByRole('list', { name: 'Machines' })).getByRole('listitem')
+    renderAt('/games')
+    const row = within(await screen.findByRole('list', { name: 'Games' })).getByRole('listitem')
     expect(row).toHaveTextContent('Powered')
     expect(row).not.toHaveTextContent(/meter|measurable/i)
   })
@@ -175,7 +175,7 @@ describe('Machines', () => {
     serve(async () =>
       json({
         machines: [
-          machine({
+          game({
             asset_id: 'M0003',
             name: 'Comet',
             status: 'no_draw',
@@ -185,17 +185,17 @@ describe('Machines', () => {
         ],
       }),
     )
-    renderAt('/machines')
-    const row = within(await screen.findByRole('list', { name: 'Machines' })).getByRole('listitem')
+    renderAt('/games')
+    const row = within(await screen.findByRole('list', { name: 'Games' })).getByRole('listitem')
     expect(row).toHaveTextContent('No draw')
     expect(row).not.toHaveTextContent(/reboot/i)
   })
 
-  it('says so when there are no machines', async () => {
+  it('says so when there are no games', async () => {
     serve(async () => json({ machines: [] }))
-    renderAt('/machines')
-    expect(await screen.findByText('No machines are assigned yet.')).toBeInTheDocument()
-    expect(screen.queryByRole('list', { name: 'Machines' })).not.toBeInTheDocument()
+    renderAt('/games')
+    expect(await screen.findByText('No games are assigned yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Games' })).not.toBeInTheDocument()
   })
 
   it('says it could not load the list, and Retry tries again', async () => {
@@ -203,12 +203,12 @@ describe('Machines', () => {
     serve(async () => {
       calls += 1
       if (calls === 1) throw new TypeError('Failed to fetch')
-      return json({ machines: [machine({ asset_id: 'M0001', name: 'Blackout' })] })
+      return json({ machines: [game({ asset_id: 'M0001', name: 'Blackout' })] })
     })
-    renderAt('/machines')
+    renderAt('/games')
     expect(await screen.findByText(/can.t reach juice/i)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    expect(await screen.findByRole('list', { name: 'Machines' })).toBeInTheDocument()
+    expect(await screen.findByRole('list', { name: 'Games' })).toBeInTheDocument()
     expect(screen.queryByText(/can.t reach juice/i)).not.toBeInTheDocument()
   })
 
@@ -219,8 +219,8 @@ describe('Machines', () => {
       if (calls === 1) return json({ machines: [] })
       throw new TypeError('Failed to fetch')
     })
-    renderAt('/machines')
-    expect(await screen.findByText('No machines are assigned yet.')).toBeInTheDocument()
+    renderAt('/games')
+    expect(await screen.findByText('No games are assigned yet.')).toBeInTheDocument()
     // Leaving the tab and coming back.
     act(() => {
       focusManager.setFocused(false)
@@ -234,58 +234,58 @@ describe('Machines', () => {
     let up = false
     const fetchStub = vi.fn<typeof fetch>(async (input) => {
       if (!up) throw new TypeError('Failed to fetch')
-      return String(input) === '/api/v2/me' ? json(visitor) : json({ machines: [machine({ asset_id: 'M0001', name: 'Blackout' })] })
+      return String(input) === '/api/v2/me' ? json(visitor) : json({ machines: [game({ asset_id: 'M0001', name: 'Blackout' })] })
     })
     stubServer(fetchStub)
-    renderAt('/machines')
+    renderAt('/games')
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(2))
     up = true
     await userEvent.click(screen.getAllByRole('button', { name: 'Retry' })[0]!)
-    expect(await screen.findByRole('list', { name: 'Machines' })).toBeInTheDocument()
+    expect(await screen.findByRole('list', { name: 'Games' })).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: 'Sign in' })).toBeInTheDocument()
     expect(screen.queryByText(/can.t reach juice/i)).not.toBeInTheDocument()
   })
 
   it('is in the bottom bar, marked as the current screen', async () => {
     serve(async () => json({ machines: [] }))
-    renderAt('/machines')
+    renderAt('/games')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    expect(within(nav).getByRole('link', { name: 'Machines' })).toHaveAttribute('aria-current', 'page')
+    expect(within(nav).getByRole('link', { name: 'Games' })).toHaveAttribute('aria-current', 'page')
     expect(within(nav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
   })
 })
 
-describe('Searching Machines', () => {
+describe('Searching Games', () => {
   const three = async () =>
     json({
       machines: [
-        machine({ asset_id: 'M0011', name: 'Attack From Mars', status: 'playing', activity: 'playing' }),
-        machine({ asset_id: 'M0006', name: 'Revenge From Mars' }),
-        machine({ asset_id: 'M0021', name: 'Whirlwind' }),
+        game({ asset_id: 'M0011', name: 'Attack From Mars', status: 'playing', activity: 'playing' }),
+        game({ asset_id: 'M0006', name: 'Revenge From Mars' }),
+        game({ asset_id: 'M0021', name: 'Whirlwind' }),
       ],
     })
-  const field = () => screen.getByRole('searchbox', { name: 'Search machines' })
-  const rows = () => within(screen.getByRole('list', { name: 'Machines' })).getAllByRole('listitem')
+  const field = () => screen.getByRole('searchbox', { name: 'Search games' })
+  const rows = () => within(screen.getByRole('list', { name: 'Games' })).getAllByRole('listitem')
 
   it('narrows the list as you type, and says how many of all match', async () => {
     serve(three)
-    renderAt('/machines')
-    await screen.findByRole('list', { name: 'Machines' })
+    renderAt('/games')
+    await screen.findByRole('list', { name: 'Games' })
     await userEvent.type(field(), 'mars')
     expect(rows().map((r) => r.textContent)).toEqual(['Attack From MarsPlaying', 'Revenge From MarsAttract'])
-    expect(screen.getByText('2 of 3 machines')).toBeInTheDocument()
+    expect(screen.getByText('2 of 3 games')).toBeInTheDocument()
   })
 
   it('starts from the search in the address', async () => {
     serve(three)
-    renderAt('/machines?q=whirl')
-    await screen.findByRole('list', { name: 'Machines' })
+    renderAt('/games?q=whirl')
+    await screen.findByRole('list', { name: 'Games' })
     expect(field()).toHaveValue('whirl')
     expect(rows()).toHaveLength(1)
   })
 
   it('opens the one match on Enter', async () => {
-    const attack = machine({ asset_id: 'M0011', name: 'Attack From Mars', status: 'playing', activity: 'playing' })
+    const attack = game({ asset_id: 'M0011', name: 'Attack From Mars', status: 'playing', activity: 'playing' })
     stubServer(async (input) => {
       const url = String(input)
       if (url === '/api/v2/me') return json(visitor)
@@ -293,14 +293,14 @@ describe('Searching Machines', () => {
       if (url === '/api/v2/machines/M0011') return json(attack)
       throw new Error(`unexpected fetch: ${url}`)
     })
-    renderAt('/machines')
-    await screen.findByRole('list', { name: 'Machines' })
+    renderAt('/games')
+    await screen.findByRole('list', { name: 'Games' })
     await userEvent.type(field(), 'att mars{Enter}')
     expect(await screen.findByRole('heading', { level: 1, name: 'Attack From Mars' })).toBeInTheDocument()
   })
 
-  it('comes back up from a machine to the list as it was left', async () => {
-    const revenge = machine({ asset_id: 'M0006', name: 'Revenge From Mars' })
+  it('comes back up from a game to the list as it was left', async () => {
+    const revenge = game({ asset_id: 'M0006', name: 'Revenge From Mars' })
     stubServer(async (input) => {
       const url = String(input)
       if (url === '/api/v2/me') return json(visitor)
@@ -308,19 +308,19 @@ describe('Searching Machines', () => {
       if (url === '/api/v2/machines/M0006') return json(revenge)
       throw new Error(`unexpected fetch: ${url}`)
     })
-    renderAt('/machines')
-    await screen.findByRole('list', { name: 'Machines' })
+    renderAt('/games')
+    await screen.findByRole('list', { name: 'Games' })
     await userEvent.type(field(), 'mars')
     // At once, before the address has caught up with the typing.
     await userEvent.click(screen.getByRole('link', { name: /Revenge From Mars/ }))
     await screen.findByRole('heading', { level: 1, name: 'Revenge From Mars' })
-    await userEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Machines' }))
-    expect(await screen.findByRole('searchbox', { name: 'Search machines' })).toHaveValue('mars')
+    await userEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Games' }))
+    expect(await screen.findByRole('searchbox', { name: 'Search games' })).toHaveValue('mars')
     expect(rows()).toHaveLength(2)
   })
 
-  it('goes up to the whole list from a machine reached some other way', async () => {
-    const revenge = machine({ asset_id: 'M0006', name: 'Revenge From Mars' })
+  it('goes up to the whole list from a game reached some other way', async () => {
+    const revenge = game({ asset_id: 'M0006', name: 'Revenge From Mars' })
     stubServer(async (input) => {
       const url = String(input)
       if (url === '/api/v2/me') return json(visitor)
@@ -330,49 +330,49 @@ describe('Searching Machines', () => {
     })
     renderAt('/m/M0006')
     await screen.findByRole('heading', { level: 1, name: 'Revenge From Mars' })
-    await userEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Machines' }))
-    expect(await screen.findByRole('searchbox', { name: 'Search machines' })).toHaveValue('')
+    await userEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Games' }))
+    expect(await screen.findByRole('searchbox', { name: 'Search games' })).toHaveValue('')
     expect(rows()).toHaveLength(3)
   })
 
   it('puts the keyboard away on Enter with several matches, and stays', async () => {
     serve(three)
-    renderAt('/machines')
-    await screen.findByRole('list', { name: 'Machines' })
+    renderAt('/games')
+    await screen.findByRole('list', { name: 'Games' })
     await userEvent.type(field(), 'mars{Enter}')
     expect(field()).not.toHaveFocus()
-    expect(screen.getByRole('heading', { level: 1, name: 'Machines' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Games' })).toBeInTheDocument()
     expect(rows()).toHaveLength(2)
   })
 
-  it('shows every machine again from Machines in the bar', async () => {
+  it('shows every game again from Games in the bar', async () => {
     serve(three)
-    renderAt('/machines?q=mars')
-    await screen.findByRole('list', { name: 'Machines' })
+    renderAt('/games?q=mars')
+    await screen.findByRole('list', { name: 'Games' })
     expect(rows()).toHaveLength(2)
-    await userEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Machines' }))
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Games' }))
     expect(field()).toHaveValue('')
     expect(rows()).toHaveLength(3)
   })
 
   it('says when nothing matches, and Clear brings everything back', async () => {
     serve(three)
-    renderAt('/machines')
-    await screen.findByRole('list', { name: 'Machines' })
+    renderAt('/games')
+    await screen.findByRole('list', { name: 'Games' })
     await userEvent.type(field(), 'xyzzy')
-    expect(screen.getByText('No machine matches “xyzzy”.')).toBeInTheDocument()
-    expect(screen.queryByRole('list', { name: 'Machines' })).not.toBeInTheDocument()
+    expect(screen.getByText('No game matches “xyzzy”.')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Games' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
     expect(field()).toHaveValue('')
     expect(field()).toHaveFocus()
     expect(rows()).toHaveLength(3)
-    expect(screen.getByText('3 machines')).toBeInTheDocument()
+    expect(screen.getByText('3 games')).toBeInTheDocument()
   })
 
   it('clears from the field’s own button', async () => {
     serve(three)
-    renderAt('/machines?q=mars')
-    await screen.findByRole('list', { name: 'Machines' })
+    renderAt('/games?q=mars')
+    await screen.findByRole('list', { name: 'Games' })
     await userEvent.click(screen.getByRole('button', { name: 'Clear search' }))
     expect(field()).toHaveValue('')
     expect(field()).toHaveFocus()
@@ -381,16 +381,16 @@ describe('Searching Machines', () => {
 
   it('waits for a tap on a phone, where a keyboard would cover the list', async () => {
     serve(three)
-    renderAt('/machines')
-    await screen.findByRole('list', { name: 'Machines' })
+    renderAt('/games')
+    await screen.findByRole('list', { name: 'Games' })
     expect(field()).not.toHaveFocus()
   })
 
   it('is ready to type into on a wider screen', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(min-width: 768px)' }))
     serve(three)
-    renderAt('/machines')
-    await screen.findByRole('list', { name: 'Machines' })
+    renderAt('/games')
+    await screen.findByRole('list', { name: 'Games' })
     expect(field()).toHaveFocus()
   })
 })

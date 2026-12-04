@@ -21,7 +21,7 @@ const STEADY_MS = 10_000
  * whatever the screen shows, and rejects if it couldn't; the live fields are
  * cleared only after a re-read worked, so a stale tick never sits over a
  * fresh read, and a failed re-read leaves the latest the stream said.
- * `commandEnded` is told the machine whenever a command on one ends, so what
+ * `commandEnded` is told the game whenever a command on one ends, so what
  * the screen read about it (who did what) can be read again.
  */
 export function startFloorStream(resync: () => Promise<unknown>, commandEnded: (assetId: string) => void): () => void {
@@ -72,7 +72,9 @@ export function startFloorStream(resync: () => Promise<unknown>, commandEnded: (
       floor.setConnection('live')
       if (frame.current_operation) floor.takeOperation(frame.current_operation)
       else floor.noOperationRunning()
+      floor.takeUnreachable(frame.infrastructure)
     }
+    if (frame.type === 'infrastructure') floor.takeUnreachable(frame.infrastructure)
     if (frame.type === 'operation') floor.takeOperation(frame.operation)
     if (frame.type === 'reading_tick') floor.takeTick(frame)
     if (frame.type === 'command') {

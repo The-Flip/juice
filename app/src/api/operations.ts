@@ -21,7 +21,7 @@ export async function startOperation(kind: OperationKind): Promise<BulkOperation
   return ((await response.json()) as CurrentOperation).operation
 }
 
-/** Asks a run to stop; it does so between machines. */
+/** Asks a run to stop; it does so between games. */
 export async function stopOperation(operationId: string): Promise<BulkOperation | null> {
   const response = await postJson(`/api/v2/operations/${encodeURIComponent(operationId)}/cancel`)
   return ((await response.json()) as CurrentOperation).operation
