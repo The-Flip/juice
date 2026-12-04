@@ -271,7 +271,10 @@ FlipFix game there (one on the map moves), and a game to take it off.
 Changes are a draft, with an orange dot on each changed tile, Undo, Discard,
 and a Review listing each before Save. Leaving with a draft asks first.
 Decisions and their reasons are in `floor_map.md`, "Editing the map".
-Signed out, or without power control, it says so and shows no map.
+Opened signed out, or without power control, it says so and shows no map.
+A session that ends while it is open leaves it open, the draft with it,
+and the banner to sign in again; the draft is kept in the tab for after
+(or the screen says this browser won't keep it).
 
 ---
 

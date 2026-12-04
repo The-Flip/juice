@@ -23,6 +23,7 @@ import {
   changeWhere,
   drop,
   everyGame,
+  gameAt,
   keptDraft,
   movedSaid,
   placedFrom,
@@ -111,6 +112,17 @@ function storedDraft(actor: string | null): Draft | null {
   }
 }
 
+/** Whether this tab will keep a draft through a reload: some browsers block storage. */
+function tabKeepsDrafts(): boolean {
+  try {
+    sessionStorage.setItem(`${DRAFT_KEY}.check`, '1')
+    sessionStorage.removeItem(`${DRAFT_KEY}.check`)
+    return true
+  } catch {
+    return false
+  }
+}
+
 function keepDraft(draft: Draft | null, actor: string | null) {
   try {
     if (draft) sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ actor, base: draft.base, placed: draft.placed }))
@@ -127,6 +139,7 @@ function Editor({ actor }: { actor: string | null }) {
   const queryClient = useQueryClient()
   // Ended mid-edit: signing in again reloads the page, and the draft is kept for after.
   const sessionEnded = useSession().data?.kind === 'ended'
+  const [keeps] = useState(tabKeepsDrafts)
   // Null until the first change: until then the editor shows the map as read, and follows it.
   const [draft, setDraft] = useState<Draft | null>(() => storedDraft(actor))
   const [picked, setPicked] = useState<string | null>(null)
@@ -162,13 +175,13 @@ function Editor({ actor }: { actor: string | null }) {
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) => unsaved && currentLocation.pathname !== nextLocation.pathname)
   useEffect(() => {
-    // Not when signing in again: the draft is kept in this tab for after.
-    if (!unsaved || sessionEnded) return
+    // Not when signing in again, if the draft is kept in this tab for after.
+    if (!unsaved || (sessionEnded && keeps)) return
     // A reload or a closed tab: the browser asks, in its own words.
     const ask = (event: BeforeUnloadEvent) => event.preventDefault()
     window.addEventListener('beforeunload', ask)
     return () => window.removeEventListener('beforeunload', ask)
-  }, [unsaved, sessionEnded])
+  }, [unsaved, sessionEnded, keeps])
 
   if (!base) {
     return map.isError ? (
@@ -236,6 +249,16 @@ function Editor({ actor }: { actor: string | null }) {
 
   function put(game: EditorGame, spot: Spot) {
     setAskingFor(null)
+    // The list was opened on an empty spot; someone else's save may have filled it since.
+    const there = gameAt(placed, spot)
+    if (there === game.asset_id) {
+      setSaid(`${wholeName(there)} is at ${spotName(spot)} already.`)
+      return
+    }
+    if (there !== null) {
+      setSaid(`${spotName(spot)} is taken now, by ${wholeName(there)}.`)
+      return
+    }
     change(putAt(placed, game.asset_id, spot), movedSaid(wholeName, game.asset_id, placed[game.asset_id], spot, []))
   }
 
@@ -262,7 +285,12 @@ function Editor({ actor }: { actor: string | null }) {
     const savedSaid = saidSaved(pending.length)
     try {
       const response = await sendJson('PUT', '/api/v2/floor-map', { version: base.version, places: placesToSave(placed) })
-      queryClient.setQueryData(FLOOR_MAP_KEY, (await response.json()) as FloorMap)
+      const answer = (await response.json()) as FloorMap
+      // The map as saved, unless a newer one was read while the save was on
+      // its way (someone else saved after): then read again, for the latest.
+      const held = queryClient.getQueryData<FloorMap>(FLOOR_MAP_KEY)
+      if (!held || held.version === base.version) queryClient.setQueryData(FLOOR_MAP_KEY, answer)
+      else void queryClient.invalidateQueries({ queryKey: FLOOR_MAP_KEY })
       setDraft(null)
       setSaid(savedSaid)
     } catch (error) {
@@ -324,6 +352,12 @@ function Editor({ actor }: { actor: string | null }) {
           )}
         </div>
       )}
+      {unsaved && !keeps && (
+        // A status, so a screen reader hears it when the first change brings it up.
+        <output className="mx-4 mb-3 block rounded-md bg-notice px-3 py-2 text-sm text-notice-foreground md:mx-0">
+          This browser won’t keep these changes if the page reloads. Save them before signing in again or leaving.
+        </output>
+      )}
       <p className="mb-3 px-4 text-sm text-muted-foreground md:px-0">
         Drag a game to move it; games in the way move along. Tap an empty spot to put a game there, or a game to take it off.
       </p>
@@ -382,7 +416,8 @@ function Editor({ actor }: { actor: string | null }) {
         {askingFor && <Picker spot={askingFor} games={games} placed={placed} onChoose={(game) => put(game, askingFor)} />}
       </Sheet>
 
-      <Sheet open={reviewing} onOpenChange={setReviewing}>
+      {/* Held open while saving: the map stays still behind it, so nothing is changed that the answer would clear. */}
+      <Sheet open={reviewing} onOpenChange={(open) => saving || setReviewing(open)}>
         <SheetContent>
           <SheetTitle>
             Save {pending.length} change{pending.length === 1 ? '' : 's'}?
@@ -397,7 +432,7 @@ function Editor({ actor }: { actor: string | null }) {
             ))}
           </ul>
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setReviewing(false)}>
+            <Button variant="outline" onClick={() => setReviewing(false)} disabled={saving}>
               Keep editing
             </Button>
             <Button onClick={() => void save()} disabled={saving}>

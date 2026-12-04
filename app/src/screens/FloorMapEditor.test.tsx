@@ -62,6 +62,7 @@ async function putHulkAt(spot: string) {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   sessionStorage.clear()
   localStorage.clear()
@@ -121,6 +122,8 @@ describe('the floor map editor', () => {
 
     expect(tile(/^Blackout, C2, changed$/)).toBeInTheDocument()
     expect(within(editor()).getByRole('button', { name: 'Empty spot A1' })).toBeInTheDocument()
+    // This tab keeps drafts, so nothing warns that it won't.
+    expect(screen.queryByText(/won’t keep these changes/)).not.toBeInTheDocument()
     await putHulkAt('A1')
     expect(tile(/^The Incredible Hulk, A1, changed$/)).toHaveTextContent('Hulk')
     expect(screen.getByRole('status', { name: 'Draft' })).toHaveTextContent('2 changes, not saved')
@@ -448,5 +451,87 @@ describe('the floor map editor', () => {
     await save()
     await screen.findByRole('link', { name: 'Sign in again' })
     expect(leaving()).toBe(false)
+  })
+
+  it('won’t put a game on a spot someone else’s save filled while the list was open', async () => {
+    let filled = false
+    const taken: FloorMap = { ...MAP, places: [...MAP.places, { asset_id: 'M0011', column: 3, row: 2, name: 'The Incredible Hulk', short_name: 'Hulk' }], version: 'v2', unplaced: [] }
+    serve(operator, { map: () => () => json(filled ? taken : MAP) })
+    const { client } = renderAt('/floor-map/edit')
+    await screen.findByRole('list', { name: 'Floor map editor' })
+    await userEvent.click(within(editor()).getByRole('button', { name: 'Empty spot C2' }))
+    const picker = await screen.findByRole('dialog', { name: 'Put a game at C2' })
+    // Meanwhile, someone else puts Hulk there.
+    filled = true
+    await act(() => client.invalidateQueries({ queryKey: ['floor-map'] }))
+    await userEvent.click(within(picker).getByRole('button', { name: /Blackout/ }))
+    expect(screen.getByRole('status', { name: 'Draft' })).toHaveTextContent('C2 is taken now, by The Incredible Hulk.')
+    expect(tile(/^Blackout, A1$/)).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'Draft' })).toHaveTextContent('No changes')
+  })
+
+  it('says so when this browser won’t keep the draft through a reload, and still warns before leaving', async () => {
+    let signedIn = true
+    serve(() => (signedIn ? operator : visitor), {
+      saved: () => {
+        signedIn = false
+        return json({ error: { code: 'unauthenticated', message: 'login required' } }, 401)
+      },
+    })
+    // This tab's storage only: the app still remembers being signed in, which is what makes the session "ended".
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => null,
+      removeItem: () => undefined,
+      setItem: () => {
+        throw new DOMException('blocked', 'SecurityError')
+      },
+    })
+    renderAt('/floor-map/edit')
+    await screen.findByRole('list', { name: 'Floor map editor' })
+    await putHulkAt('C1')
+    expect(screen.getByText('This browser won’t keep these changes if the page reloads. Save them before signing in again or leaving.')).toBeInTheDocument()
+    await save()
+    await screen.findByRole('link', { name: 'Sign in again' })
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+  })
+
+  it('keeps the newer map when a save answers after someone else’s save was read', async () => {
+    let answer!: () => void
+    let theirs = false
+    const ours: FloorMap = { ...MAP, places: [...MAP.places, { asset_id: 'M0011', column: 3, row: 1, name: 'The Incredible Hulk', short_name: 'Hulk' }], version: 'v2', unplaced: [] }
+    const later: FloorMap = { ...ours, places: [MAP.places[0]!, { ...MAP.places[1]!, column: 3, row: 3 }, ours.places[2]!], version: 'v3' }
+    serve(operator, {
+      map: () => () => json(theirs ? later : MAP),
+      saved: () => new Promise((resolve) => (answer = () => resolve(json(ours)))),
+    })
+    const { client } = renderAt('/floor-map/edit')
+    await screen.findByRole('list', { name: 'Floor map editor' })
+    await putHulkAt('C1')
+    await save()
+    // Saved, then someone else saved after it, and the stream had the map read: v3.
+    theirs = true
+    await act(() => client.invalidateQueries({ queryKey: ['floor-map'] }))
+    await act(async () => answer())
+    expect(await screen.findByText(/^Saved\./)).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /^Godzilla \(Premium\), C3$/ })).toBeInTheDocument()
+    expect(client.getQueryData<FloorMap>(['floor-map'])?.version).toBe('v3')
+  })
+
+  it('holds the review open, and the map still, until the save answers', async () => {
+    let answer!: () => void
+    serve(operator, { saved: () => new Promise((resolve) => (answer = () => resolve(json(MAP)))) })
+    renderAt('/floor-map/edit')
+    await screen.findByRole('list', { name: 'Floor map editor' })
+    await putHulkAt('C1')
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }))
+    const review = await screen.findByRole('dialog', { name: 'Save 1 change?' })
+    await userEvent.click(within(review).getByRole('button', { name: 'Save' }))
+    expect(within(review).getByRole('button', { name: 'Keep editing' })).toBeDisabled()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByRole('dialog', { name: 'Save 1 change?' })).toBeInTheDocument()
+    await act(async () => answer())
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 })
