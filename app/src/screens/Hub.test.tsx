@@ -35,6 +35,8 @@ const MAP: FloorMap = {
     { asset_id: 'M0025', column: 3, row: 1, name: 'The Sports Zone', short_name: null },
     { asset_id: 'M0018', column: 2, row: 3, name: 'Godzilla (Premium)', short_name: 'Godzilla' },
   ],
+  version: 'v1',
+  unplaced: [],
 }
 
 const GAMES: Game[] = [

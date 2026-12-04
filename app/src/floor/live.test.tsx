@@ -1,6 +1,6 @@
 import { act, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { StreamFrame, Unreachable } from '@/api/schema'
+import type { FloorMap, StreamFrame, Unreachable } from '@/api/schema'
 import type { Game } from '@/domain/games'
 import { useFloor } from '@/floor/store'
 import { controlledStream, json, renderAt } from '@/test-render'
@@ -38,15 +38,17 @@ function serve(
 ) {
   const gamesReads = vi.fn<() => Promise<Response>>(games)
   const infrastructureReads = vi.fn<() => Promise<Response>>(async () => json({ infrastructure: unreachableNow }))
+  const floorMapReads = vi.fn<(init?: RequestInit) => Promise<Response>>(async () => json(floorMap(2, 1)))
   const connections = { count: 0 }
   vi.stubGlobal(
     'fetch',
-    vi.fn<typeof fetch>(async (input) => {
+    vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input)
       if (url === '/api/v2/me') return json(visitor)
       if (url === '/api/v2/machines') return gamesReads()
       if (url === '/api/v2/machines/M0021') return json(whirlwind)
       if (url === '/api/v2/infrastructure') return infrastructureReads()
+      if (url === '/api/v2/floor-map') return floorMapReads(init)
       if (url === '/api/v2/stream') {
         connections.count += 1
         return streams.shift()?.response ?? new Promise<Response>(() => {})
@@ -54,7 +56,24 @@ function serve(
       throw new Error(`unexpected fetch: ${url}`)
     }),
   )
-  return { gamesReads, connections, infrastructureReads }
+  return { gamesReads, connections, infrastructureReads, floorMapReads }
+}
+
+/** A 2 × 2 room with Whirlwind at the given column and row. */
+function floorMap(column: number, row: number): FloorMap {
+  return {
+    columns: 2,
+    rows: 2,
+    places: [{ asset_id: 'M0021', column, row, name: 'Whirlwind', short_name: null }],
+    version: `v-${column}-${row}`,
+    unplaced: [],
+  }
+}
+
+/** Where Whirlwind's tile stands, "column,row", as the grid places it. */
+function whirlwindSpot() {
+  const style = screen.getByRole('button', { name: /Whirlwind/ }).closest('li')?.style
+  return `${style?.gridColumn},${style?.gridRow}`
 }
 
 /** What `GET /api/v2/infrastructure` answers. */
@@ -115,6 +134,113 @@ describe('the live floor', () => {
     // Re-reads are at least five seconds apart, and the hello's was the last.
     await act(() => vi.advanceTimersByTimeAsync(5_000))
     await vi.waitFor(() => expect(whirlwindRow()).toHaveTextContent('Locked on'))
+  })
+
+  it('reads the floor map again when the stream says someone saved it', async () => {
+    const stream = controlledStream()
+    const { floorMapReads } = serve([stream])
+    renderAt('/')
+    await screen.findByRole('button', { name: /Whirlwind/ })
+    expect(whirlwindSpot()).toBe('2,1')
+    await connect(stream)
+
+    floorMapReads.mockImplementation(async () => json(floorMap(1, 2)))
+    act(() => stream.send({ type: 'floor_map', seq: 2, version: 'v-1-2' }))
+    await vi.waitFor(() => expect(whirlwindSpot()).toBe('1,2'))
+  })
+
+  it('doesn’t read the floor map again for a save it already holds', async () => {
+    const stream = controlledStream()
+    const { floorMapReads } = serve([stream])
+    renderAt('/')
+    await screen.findByRole('button', { name: /Whirlwind/ })
+    await connect(stream)
+    const reads = floorMapReads.mock.calls.length
+
+    act(() => stream.send({ type: 'floor_map', seq: 2, version: 'v-2-1' }))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(floorMapReads.mock.calls.length).toBe(reads)
+  })
+
+  it('doesn’t keep the first read of the map when the stream connects while it is on its way', async () => {
+    const stream = controlledStream()
+    const { floorMapReads } = serve([stream])
+    let answerFirstRead!: () => void
+    floorMapReads.mockImplementationOnce(
+      () => new Promise((resolve) => (answerFirstRead = () => resolve(json(floorMap(2, 1))))),
+    )
+    renderAt('/')
+    await vi.waitFor(() => expect(floorMapReads).toHaveBeenCalledTimes(1))
+
+    // A save made before the stream connected sends no frame; the hello says
+    // only that one may have been missed, and the first read began before it.
+    floorMapReads.mockImplementation(async () => json(floorMap(1, 2)))
+    act(() => stream.send(hello))
+    await vi.waitFor(() => expect(whirlwindSpot()).toBe('1,2'))
+    act(() => answerFirstRead())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(whirlwindSpot()).toBe('1,2')
+  })
+
+  it('reads the map saved last, not one a slower read brings back after it', async () => {
+    const stream = controlledStream()
+    const { floorMapReads } = serve([stream])
+    renderAt('/')
+    await screen.findByRole('button', { name: /Whirlwind/ })
+    await connect(stream)
+    expect(whirlwindSpot()).toBe('2,1')
+
+    // Moved to A2, and the read of that is slow; then moved to A1 before it answers.
+    let answerSlowRead!: () => void
+    let slowRead: RequestInit | undefined
+    floorMapReads.mockImplementationOnce((init) => {
+      slowRead = init
+      return new Promise((resolve) => (answerSlowRead = () => resolve(json(floorMap(1, 2)))))
+    })
+    act(() => stream.send({ type: 'floor_map', seq: 2, version: 'v-1-2' }))
+    await vi.waitFor(() => expect(answerSlowRead).toBeDefined())
+    floorMapReads.mockImplementation(async () => json(floorMap(1, 1)))
+    act(() => stream.send({ type: 'floor_map', seq: 3, version: 'v-1-1' }))
+    await vi.waitFor(() => expect(whirlwindSpot()).toBe('1,1'))
+    // The slow read is given up: its request is aborted, and its answer is dropped.
+    expect(slowRead?.signal?.aborted).toBe(true)
+    act(() => answerSlowRead())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(whirlwindSpot()).toBe('1,1')
+  })
+
+  it('reads the floor map again on reconnecting, for a save made while the stream was down', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const first = controlledStream()
+    const second = controlledStream()
+    const { floorMapReads } = serve([first, second])
+    renderAt('/')
+    await screen.findByRole('button', { name: /Whirlwind/ })
+    act(() => first.send(hello))
+    await act(() => vi.advanceTimersByTimeAsync(20))
+
+    act(() => first.cut())
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    // Saved elsewhere while this tablet's connection was gone: no frame reaches it.
+    floorMapReads.mockImplementation(async () => json(floorMap(1, 2)))
+    act(() => second.send(hello))
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    await vi.waitFor(() => expect(whirlwindSpot()).toBe('1,2'))
+  })
+
+  it('reads the floor map again after missing frames, since one may have been a save', async () => {
+    const stream = controlledStream()
+    const { floorMapReads } = serve([stream])
+    renderAt('/')
+    await screen.findByRole('button', { name: /Whirlwind/ })
+    await connect(stream)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+
+    floorMapReads.mockImplementation(async () => json(floorMap(1, 2)))
+    // Seq 2, the save, never arrived.
+    act(() => stream.send({ ...offTick, seq: 3 }))
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    await vi.waitFor(() => expect(whirlwindSpot()).toBe('1,2'))
   })
 
   it('keeps what juice can’t reach: from hello, then from each change', async () => {

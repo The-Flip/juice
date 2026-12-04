@@ -3,14 +3,18 @@ import { useQuery } from '@tanstack/react-query'
 import type { FloorMap } from '@/api/schema'
 import { getJson } from '@/api/client'
 
+export const FLOOR_MAP_KEY = ['floor-map'] as const
+
 /**
  * The room and every game's place in it. It changes only when the layout is
- * edited, so it is read once and not again on a resync (api_v2.md §4).
+ * saved, so it is read once, and again when the stream says it was saved or
+ * may have missed a save (src/floor/useFloorStream.ts; api_v2.md §4, §5).
  */
 export function useFloorMap() {
   return useQuery({
-    queryKey: ['floor-map'],
-    queryFn: () => getJson<FloorMap>('/api/v2/floor-map'),
+    queryKey: FLOOR_MAP_KEY,
+    // A read given up for a newer one is aborted, not downloaded for nothing.
+    queryFn: ({ signal }) => getJson<FloorMap>('/api/v2/floor-map', { signal }),
     staleTime: Infinity,
   })
 }

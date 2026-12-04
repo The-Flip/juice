@@ -17,8 +17,8 @@ export class ApiError extends Error {
   }
 }
 
-export async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(path, { headers: { accept: 'application/json' } })
+export async function getJson<T>(path: string, { signal }: { signal?: AbortSignal } = {}): Promise<T> {
+  const response = await fetch(path, { headers: { accept: 'application/json' }, signal })
   if (!response.ok) throw await apiError(response)
   return (await response.json()) as T
 }

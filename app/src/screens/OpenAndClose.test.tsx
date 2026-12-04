@@ -31,7 +31,7 @@ const whirlwind: Game = {
 const WHIRLWIND = { asset_id: 'M0021', name: 'Whirlwind' }
 
 /** The room: one place, Whirlwind's. */
-const MAP: FloorMap = { columns: 1, rows: 1, places: [{ ...WHIRLWIND, column: 1, row: 1, short_name: null }] }
+const MAP: FloorMap = { columns: 1, rows: 1, places: [{ ...WHIRLWIND, column: 1, row: 1, short_name: null }], version: 'v1', unplaced: [] }
 const GORGAR = { asset_id: 'M0006', name: 'Gorgar' }
 
 const allOffPlan: OperationPlan = {

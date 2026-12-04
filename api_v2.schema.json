@@ -367,6 +367,12 @@
           },
           "type": "array"
         },
+        "asset_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "candidates": {
           "items": {
             "type": "integer"
@@ -406,6 +412,9 @@
         },
         "requested_days": {
           "type": "integer"
+        },
+        "version": {
+          "type": "string"
         }
       },
       "required": [],
@@ -465,14 +474,70 @@
         },
         "rows": {
           "type": "integer"
+        },
+        "unplaced": {
+          "items": {
+            "$ref": "#/$defs/UnplacedGame"
+          },
+          "type": "array"
+        },
+        "version": {
+          "type": "string"
         }
       },
       "required": [
         "columns",
         "rows",
-        "places"
+        "places",
+        "version",
+        "unplaced"
       ],
       "title": "FloorMap",
+      "type": "object"
+    },
+    "FloorMapEdit": {
+      "additionalProperties": false,
+      "description": "`PUT /api/v2/floor-map`'s body: the whole layout, and the `version` of\nthe one it was edited from.",
+      "properties": {
+        "places": {
+          "items": {
+            "$ref": "#/$defs/PlaceEdit"
+          },
+          "type": "array"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "places"
+      ],
+      "title": "FloorMapEdit",
+      "type": "object"
+    },
+    "FloorMapFrame": {
+      "additionalProperties": false,
+      "description": "The layout was saved: read `GET /api/v2/floor-map` again. Everyone is\nsent it, since everyone sees the map.",
+      "properties": {
+        "seq": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "floor_map"
+          ]
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "version"
+      ],
+      "title": "FloorMapFrame",
       "type": "object"
     },
     "InfrastructureFrame": {
@@ -1075,6 +1140,27 @@
       "title": "Place",
       "type": "object"
     },
+    "PlaceEdit": {
+      "additionalProperties": false,
+      "properties": {
+        "asset_id": {
+          "type": "string"
+        },
+        "column": {
+          "type": "integer"
+        },
+        "row": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "asset_id",
+        "column",
+        "row"
+      ],
+      "title": "PlaceEdit",
+      "type": "object"
+    },
     "PowerEvent": {
       "additionalProperties": false,
       "description": "One row of the audit log: who did what to an outlet, and how it went.",
@@ -1285,11 +1371,15 @@
         },
         {
           "$ref": "#/$defs/LockFrame"
+        },
+        {
+          "$ref": "#/$defs/FloorMapFrame"
         }
       ],
       "discriminator": {
         "mapping": {
           "command": "#/$defs/CommandEvent",
+          "floor_map": "#/$defs/FloorMapFrame",
           "hello": "#/$defs/StreamHello",
           "infrastructure": "#/$defs/InfrastructureFrame",
           "lock": "#/$defs/LockFrame",
@@ -1439,6 +1529,35 @@
       "title": "TickMachine",
       "type": "object"
     },
+    "UnplacedGame": {
+      "additionalProperties": false,
+      "description": "A FlipFix game with no place on the map, for the editor to offer.",
+      "properties": {
+        "asset_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "short_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "asset_id",
+        "name",
+        "short_name"
+      ],
+      "title": "UnplacedGame",
+      "type": "object"
+    },
     "Unreachable": {
       "additionalProperties": false,
       "description": "Something on the floor juice can't reach (\u00a74, `infrastructure`): a strip,\nor the collector itself, with the machines it darkens.",
@@ -1535,6 +1654,9 @@
     },
     "POST /api/v2/operations/{operation_id}/cancel": {
       "$ref": "#/$defs/CurrentOperation"
+    },
+    "PUT /api/v2/floor-map": {
+      "$ref": "#/$defs/FloorMap"
     },
     "PUT /api/v2/machines/{asset_id}/lock": {
       "$ref": "#/$defs/Machine"

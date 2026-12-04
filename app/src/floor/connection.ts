@@ -23,9 +23,16 @@ const STEADY_MS = 10_000
  * fresh read, and a failed re-read leaves the latest the stream said.
  * `commandEnded` is told the game whenever a command on one ends, or it is
  * locked or unlocked, so what the screen read about it (who did what) can be
- * read again.
+ * read again. `floorMapMayHaveChanged` is told the saved layout's version when
+ * the stream says someone saved the floor map, which is otherwise read only
+ * once; and null on every hello and after missed frames, since a save made
+ * while this client wasn't listening sends it no frame.
  */
-export function startFloorStream(resync: () => Promise<unknown>, commandEnded: (assetId: string) => void): () => void {
+export function startFloorStream(
+  resync: () => Promise<unknown>,
+  commandEnded: (assetId: string) => void,
+  floorMapMayHaveChanged: (version: string | null) => void,
+): () => void {
   const stop = new AbortController()
   const floor = useFloor.getState()
   let link: Link = NEW_LINK
@@ -88,6 +95,8 @@ export function startFloorStream(resync: () => Promise<unknown>, commandEnded: (
       commandEnded(frame.asset_id)
       requestResync()
     }
+    if (frame.type === 'floor_map') floorMapMayHaveChanged(frame.version)
+    else if (step.resync || frame.type === 'hello') floorMapMayHaveChanged(null)
     // Every hello re-reads, the first one too: what the screen read before
     // this connection was subscribed may have changed in between, and a
     // command that ended then would never be heard of.

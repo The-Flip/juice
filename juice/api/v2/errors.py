@@ -27,6 +27,7 @@ UNKNOWN_OPERATION = "unknown_operation"
 UNKNOWN_OUTLET = "unknown_outlet"
 UNKNOWN_STRIP = "unknown_strip"
 RELAY_MISMATCH = "relay_mismatch"
+LAYOUT_CHANGED = "layout_changed"
 
 
 def error(status: int, code: str, message: str, **detail: Any) -> web.Response:

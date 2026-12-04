@@ -161,12 +161,39 @@ this document wins.
 
 ### Editing the map
 
-- **Map editing is rare and doesn't belong in the web app's main screens.**
-  The operations are: put a game in a spot, move a game, and remove a game.
-  **Editing comes later**; how is undecided (a command-line tool was the
-  working idea). Until then the layout is the seed below.
-- **Spot names are internal for now.** Storage can address a spot by column
-  and row, but no screen shows a spot id.
+Decided in December 2026, from a second prototype
+(https://claude.ai/artifact/WGRM2v1KwLv6v5tgoNsfp3, private to its owner).
+
+- **An editor screen of its own, under the gear menu**, for anyone signed in
+  with `control_power`. Not part of the hub: editing is rare.
+- The operations: **move** a game, **put** a FlipFix game in an empty spot,
+  and **take a game off** the map.
+- **Moving is drag only**: a mouse drags at once; a finger presses and holds
+  first, so a swipe still scrolls. While dragging, the spot under the finger
+  is outlined, and so is where every game in the way would end up.
+- **A game in the way is pushed, not swapped.** The games in the way move one
+  step each in the direction of the drag (its main direction, for a diagonal
+  one), up to the first empty spot; the dragged game's old spot counts as
+  empty. A, B and C in a column with a space below C: drag A onto B, and B and
+  C move down one. A line that reaches the wall with no empty spot refuses the
+  drop, and the preview says so before the finger lifts. No other direction is
+  tried.
+- **Tapping an empty spot** lists every FlipFix game, with a search; choosing
+  one already on the map moves it there. That is also how to move a game
+  without dragging. There is no separate list of games not on the map.
+- **Taking a game off**: tap it, then "Take off map".
+- **A draft, saved by hand**: changed tiles carry an orange dot, with a count,
+  Undo and Discard; Review lists each change before → after, then Save. Every
+  row is drawn full height, with the columns and rows labelled, so an empty
+  spot is something to aim at.
+- **Two people editing**: a save based on a layout that someone has since
+  changed is refused, not merged. Every open map reads the layout again when one is saved.
+- **Dragging when the whole room isn't on screen** (18 full-height rows don't
+  fit a phone): the page scrolls near the top and bottom edges, and the spot
+  under the finger is worked out from the map's position, so it stays right
+  while the page moves under a still finger.
+- **Spot names are internal.** Storage addresses a spot by column and row, and
+  only the editor shows them (A13).
 
 ### Where the layout lives
 
@@ -188,8 +215,7 @@ this document wins.
    refusing two games on one spot, one game twice and a spot outside the room.
 2. **The seed** is the layout below, loaded once into a database that has
    never had one (`applied_migrations`: `seed_floor_layout_2026_12`), so a
-   layout set since is never overwritten on a restart. Editing (place, move,
-   remove) comes later; it should also refuse an asset id FlipFix doesn't know.
+   layout set since is never overwritten on a restart.
 3. **`GET /api/v2/floor-map`** (`api_v2.md` §4) is a read of its own, not part
    of `/floor`: the app's floor store is fed by the stream and never reads
    `/floor`, and the layout changes too rarely to resend on every resync. Each
@@ -200,9 +226,17 @@ this document wins.
    machine with a status, kept live by the stream's ticks like every list in
    the app; one that isn't is "not monitored". The machines are re-read on
    every reconnect, and a flag in a once-read map would go stale.
-5. Unchanged: status, the stream and the commands. A tile on the map is the
+5. **Saving** (`PUT /api/v2/floor-map`, `api_v2.md` §4) replaces the whole
+   layout, keeping the room's size. It carries the `version` it was edited
+   from (a hash of the layout, so it needs no storage) and is refused once
+   the layout saved is no longer that one. A save that changed nothing, or
+   put the layout back as it was, doesn't count: nothing would be undone. A game being placed must be one FlipFix
+   knows; one already on the map may stay whether it does or not. A save
+   sends a `floor_map` frame on the stream, and the read lists the FlipFix
+   games not on the map (`unplaced`) for the editor to offer.
+6. Unchanged: status, the stream and the commands. A tile on the map is the
    same machine object the app already holds in its floor store.
-6. **The e2e fixture** (`tests/e2e/seed.py`) puts its own games in the
+7. **The e2e fixture** (`tests/e2e/seed.py`) puts its own games in the
    production room's 40 spots, in reading order, with nine games it has no
    outlet for (`UNMONITORED_GAMES`, which `serve.py` adds to its stand-in
    FlipFix roster). Its asset ids are its own, so the production seed would

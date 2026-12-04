@@ -32,6 +32,7 @@ export function follow(link: Link, frame: StreamFrame): { link: Link; resync: bo
     case 'operation':
     case 'infrastructure':
     case 'lock':
+    case 'floor_map':
       return { link: next, resync: gap }
     default: {
       // The type check makes every kind known today handled above. At run time
