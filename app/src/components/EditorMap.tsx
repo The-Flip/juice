@@ -324,7 +324,10 @@ function useDrag({
       // here: the browser cancels the pointer as soon as the finger moves,
       // since a tile has to let a swipe scroll the page, and only touchmove
       // can stop that scroll.
-      if (current.finger && current.lifted) return
+      // A pen that sends no touch events (a pen tablet on Windows, say) has
+      // nothing else to follow: then the cancel ends it, rather than leaving
+      // the game lifted with nothing to let it go.
+      if (current.finger && current.lifted && !(event.pointerType === 'pen' && current.touch === undefined)) return
       finish(false)
     }
     const onKey = (event: KeyboardEvent) => {

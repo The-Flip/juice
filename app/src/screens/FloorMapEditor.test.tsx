@@ -366,7 +366,7 @@ describe('the floor map editor', () => {
     )
     renderAt('/floor-map/edit')
     await screen.findByRole('list', { name: 'Floor map editor' })
-    // The kept draft draws the editor at once; the map, read after, is what could disagree with it.
+    // Nothing left to save, the kept draft is set aside; the editor waits for the map and follows it.
     await vi.waitFor(() => expect(mapReads).toHaveLength(1))
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -375,8 +375,9 @@ describe('the floor map editor', () => {
   })
 
   it('ends the draft when a game is moved back to where it was saved, and follows the map again', async () => {
-    serve(operator)
-    renderAt('/floor-map/edit')
+    let moved = false
+    serve(operator, { map: () => () => json(moved ? { ...MAP, places: [MAP.places[0], { ...MAP.places[1], column: 3 }], version: 'v2' } : MAP) })
+    const { client } = renderAt('/floor-map/edit')
     await screen.findByRole('list', { name: 'Floor map editor' })
     await userEvent.click(within(editor()).getByRole('button', { name: 'Empty spot C2' }))
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Put a game at C2' })).getByRole('button', { name: /Blackout/ }))
@@ -384,6 +385,31 @@ describe('the floor map editor', () => {
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Put a game at A1' })).getByRole('button', { name: /Blackout/ }))
     expect(screen.getByRole('status', { name: 'Draft' })).toHaveTextContent('No changes')
     expect(sessionStorage.getItem('juice.floorMapDraft')).toBeNull()
+
+    // Someone saves Godzilla to C3: the editor shows it there, with nothing to say about a conflict.
+    moved = true
+    await act(() => client.invalidateQueries({ queryKey: ['floor-map'] }))
+    expect(await screen.findByRole('button', { name: /^Godzilla \(Premium\), C3$/ })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('reads the map after a save refused as someone else’s, and calls it saved if the layout is this draft', async () => {
+    // An earlier try juice took after giving up on its answer; this one is refused as stale.
+    let landed = false
+    const after: FloorMap = { ...MAP, places: [...MAP.places, { asset_id: 'M0011', column: 3, row: 1, name: 'The Incredible Hulk', short_name: 'Hulk' }], version: 'v2', unplaced: [] }
+    serve(operator, {
+      map: () => () => json(landed ? after : MAP),
+      saved: () => {
+        landed = true
+        return json({ error: { code: 'layout_changed', message: 'someone saved the floor map since this was read', detail: { version: 'v2' } } }, 409)
+      },
+    })
+    renderAt('/floor-map/edit')
+    await screen.findByRole('list', { name: 'Floor map editor' })
+    await putHulkAt('C1')
+    await save()
+    expect(await screen.findByText(/^Saved\./)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('keeps a restored draft’s changes when a move made after it is undone', async () => {
