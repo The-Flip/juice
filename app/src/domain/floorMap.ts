@@ -24,9 +24,28 @@ export function floorTiles(map: FloorMap, games: readonly Game[]): Tile[] {
   })
 }
 
-/** What a tile says: FlipFix's short name, else its name, else the asset tag for a game nobody has named. */
-export function tileName(place: Place): string {
-  return place.short_name ?? place.name ?? place.asset_id
+/**
+ * What each tile says, by asset tag: FlipFix's short name, else its name,
+ * without a leading "The" or anything in brackets ("Addams Family" for "The
+ * Addams Family (Coin Op)"), so more of it fits; else the asset tag for a
+ * game nobody has named. Games that would then read the same ("Godzilla" for
+ * a Pro and a Premium) keep their names whole, so each tile still says which
+ * game it is.
+ */
+export function tileNames(places: readonly Place[]): Map<string, string> {
+  const whole = (place: Place) => place.short_name || place.name || place.asset_id
+  const shorter = (place: Place) => trimmed(whole(place)) || whole(place)
+  const readers = new Map<string, number>()
+  for (const place of places) readers.set(shorter(place), (readers.get(shorter(place)) ?? 0) + 1)
+  return new Map(places.map((place) => [place.asset_id, readers.get(shorter(place)) === 1 ? shorter(place) : whole(place)]))
+}
+
+/** A name without a leading "The" or anything in brackets. */
+function trimmed(name: string): string {
+  return name
+    .replace(/^The\s+/, '')
+    .replace(/\s*\([^)]*\)/g, '')
+    .trim()
 }
 
 /**
@@ -71,6 +90,35 @@ export function wrapsWithin(text: string, lines: number, fitsOnALine: (text: str
     line = word
   }
   return full + 1 <= lines
+}
+
+/** One size a tile's text can be: how many lines it leaves room for, and whether a line of text fits across. */
+export interface TextSize {
+  lines: number
+  fitsOnALine: (text: string) => boolean
+}
+
+/**
+ * How a name sits on its tile, given the sizes its text may be, largest
+ * first: whole, at the largest size that holds it; else shortened in the
+ * middle at the smallest, which keeps the most of it. A whole name in smaller text reads better than a
+ * bigger one cut short, down to the smallest size there is.
+ */
+export function fitName<Size extends TextSize>(name: string, sizes: readonly [Size, ...Size[]]): { size: Size; shown: string } {
+  const whole = sizes.find((size) => wrapsWithin(name, size.lines, size.fitsOnALine))
+  if (whole) return { size: whole, shown: name }
+  const smallest = sizes[sizes.length - 1] ?? sizes[0]
+  return { size: smallest, shown: shortenInMiddle(name, (text) => wrapsWithin(text, smallest.lines, smallest.fitsOnALine)) }
+}
+
+/**
+ * The sizes a tile's text may be, in px, largest first: the map's own, then
+ * half a pixel smaller at a time, down to `smallest`.
+ */
+export function textSizes(own: number, smallest: number): [number, ...number[]] {
+  const sizes: [number, ...number[]] = [own]
+  for (let step = 1; own - step * 0.5 >= smallest; step += 1) sizes.push(own - step * 0.5)
+  return sizes
 }
 
 /** A row with a game in it, or one without, which the map draws at half height to fit the room on a phone. */

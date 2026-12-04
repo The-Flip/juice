@@ -19,6 +19,21 @@ function tile(page: Page, name: string) {
   return floorMap(page).getByRole('listitem').filter({ hasText: name })
 }
 
+/**
+ * Whether the tile of the game a screen reader calls `spoken` shows `name`:
+ * its name as the tile writes it (shorter, or whole), and no more. A whole
+ * name's text also holds what a screen reader hears after it (", Playing").
+ */
+async function expectShown(page: Page, spoken: string, name: string) {
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const text = floorMap(page)
+    // Chrome hears "Blackout , No draw": the status is a block of its own to it.
+    .getByRole('button', { name: new RegExp(`^${escape(spoken)} ?, `) })
+    .locator('span')
+    .first()
+  await expect(text).toHaveText(new RegExp(`^${escape(name)}(, .*)?$`))
+}
+
 async function power(request: APIRequestContext, on: boolean) {
   await request.get('/login')
   const response = await request.post(`/api/v2/machines/${JURASSIC_PARK}/power`, { data: { on } })
@@ -31,9 +46,13 @@ async function expectTheMap(page: Page) {
   await expect(floorMap(page).getByRole('listitem').first()).toContainText('Blackout')
   await expect(tile(page, 'Blackout')).toContainText('No draw')
   await expect(tile(page, 'Comet')).toContainText('Abandoned')
-  await expect(tile(page, 'The Addams Family')).toContainText('Unreachable')
+  await expect(tile(page, 'Addams Family')).toContainText('Unreachable')
+  // A tile drops a leading "The" and what's in brackets; a screen reader
+  // hears the game's whole name, as its sheet and page say it.
+  await expectShown(page, 'The Addams Family', 'Addams Family')
+  await expectShown(page, 'Centipede (Arcade)', 'Centipede')
   // A game juice has no outlet for: on the map, with no status.
-  await expect(tile(page, 'The Sports Zone')).toContainText('not monitored by juice')
+  await expectShown(page, 'The Sports Zone', 'Sports Zone')
   // FlipFix's short name, when it has one.
   await expect(tile(page, 'Fireball (Home)')).toBeVisible()
   // Every game is a button that opens its sheet.
@@ -78,6 +97,62 @@ test('on a phone the map on its own fits above the navigation bar', async ({ pag
   await expectItFitsAboveTheBar(page)
 })
 
+// Every tile's text, in px.
+async function tileTextSizes(page: Page): Promise<number[]> {
+  return floorMap(page)
+    .getByRole('button')
+    .evaluateAll((buttons) => buttons.map((button) => parseFloat(getComputedStyle(button.firstElementChild ?? button).fontSize)))
+}
+
+test('on a phone a name too long for its tile is shown whole in smaller text, not cut', async ({ page }) => {
+  await page.goto('/app/')
+  await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
+  // Each was cut in the middle at the map's own size on a 390 px phone: a
+  // word wider than the tile ("Centipede", "Bagatelle"), or three words
+  // that need three lines.
+  for (const [spoken, name] of [
+    ['Centipede (Arcade)', 'Centipede'],
+    ['Classic Pin Bagatelle', 'Classic Pin Bagatelle'],
+    ['Revenge From Mars', 'Revenge From Mars'],
+  ]) {
+    await expectShown(page, spoken, name)
+  }
+  const sizes = await tileTextSizes(page)
+  // Only the names that need it are smaller: the rest keep the map's size.
+  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(10)
+  expect(Math.min(...sizes)).toBeLessThan(Math.max(...sizes))
+})
+
+// Whatever a tile shows fits inside it: the browser clips nothing the map
+// measured as fitting. On phones from the smallest to the largest.
+for (const viewport of [
+  { width: 360, height: 780 },
+  { width: 375, height: 667 },
+  { width: 390, height: 844 },
+  { width: 430, height: 932 },
+]) {
+  test.describe(`on a ${viewport.width} × ${viewport.height} phone`, () => {
+    test.use({ viewport })
+    test('every name fits its tile', async ({ page }) => {
+      await page.goto('/app/')
+      await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
+      // Once the web font is in: the map measures again then, and so must this.
+      await page.evaluate(() => document.fonts.ready)
+      const overflowing = await floorMap(page)
+        .getByRole('button')
+        .evaluateAll((buttons) =>
+          buttons
+            .map((button) => button.firstElementChild)
+            .filter((text) => text !== null)
+            // Within a pixel: scrollHeight rounds up where clientHeight rounds down.
+            .filter((text) => text.scrollWidth > text.clientWidth + 1 || text.scrollHeight > text.clientHeight + 1)
+            .map((text) => text.textContent),
+        )
+      expect(overflowing).toEqual([])
+    })
+  })
+}
+
 test.describe('on the smallest phone', () => {
   test.use({ viewport: { width: 375, height: 667 } })
   test('the map still fits above the navigation bar', async ({ page }) => {
@@ -93,14 +168,13 @@ test.describe('on the front-desk tablet', () => {
   test('the whole floor and what needs attention fit on one screen', async ({ page }) => {
     await expectEverythingOnOneScreen(page)
   })
-  test('names on the map are shown whole, on two lines where they need it, the longest aside', async ({ page }) => {
+  test('names on the map are shown whole, on two lines where they need it, the longest in smaller text', async ({ page }) => {
     await page.goto('/app/')
     await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
-    // Shortened in the middle, a name's shown text is a part of it hidden from
-    // a screen reader; whole, there is none. "Tales of the Arabian Nights" is
-    // still shortened here: too long for two lines of a tablet's tile.
-    for (const name of ['Blackout', 'Revenge From Mars', 'Attack From Mars', 'Black Knight', 'Stranger Things']) {
-      await expect(tile(page, name).locator('[aria-hidden]')).toHaveCount(0)
+    // Each shown whole. "Tales of the Arabian Nights" is too long for two
+    // lines at the map's size, and whole in smaller text.
+    for (const name of ['Blackout', 'Revenge From Mars', 'Attack From Mars', 'Black Knight', 'Stranger Things', 'Tales of the Arabian Nights']) {
+      await expectShown(page, name, name)
     }
     const size = await tile(page, 'Blackout')
       .getByRole('button')
@@ -282,7 +356,8 @@ test.describe('tapping a game', () => {
 
   test('a game juice does not monitor says so, and leads nowhere', async ({ page }) => {
     await page.goto('/app/')
-    await openSheet(page, 'The Sports Zone')
+    // The tile says "Sports Zone"; the sheet has FlipFix's whole name.
+    await openSheet(page, 'Sports Zone')
     const zone = sheet(page, 'The Sports Zone')
     await expect(zone).toContainText('juice doesn’t monitor this game')
     await expect(zone.getByRole('link')).toHaveCount(0)

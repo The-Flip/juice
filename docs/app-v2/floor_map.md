@@ -58,13 +58,21 @@ this document wins.
 - **Names are FlipFix's names**, the same as everywhere else in the app.
   FlipFix keeps a **short name** for many games ("Godzilla" for "Godzilla
   (Premium)", "Push-On" for "Push-On: The Prophets of the Extra-Life"), and a
-  tile uses it when there is one. A name **wraps onto a second line** where the
-  row is tall enough for two (phones), and stays on one where it isn't. One
-  that still doesn't fit is shortened **in the middle** with an ellipsis, so
-  its beginning and end both show ("Indiana Jones: The…Adventure"). Both rules
-  are plain functions in `src/domain/floorMap.ts` with tests; the tile measures
-  its own width in its own font. Don't invent a third name: a game that needs a
-  shorter one gets it in FlipFix.
+  tile uses it. Either way a tile drops a leading "The" and anything in
+  brackets ("Addams Family" for "The Addams Family (Coin Op)", "Centipede"
+  for "Centipede (Arcade)"), unless that would leave two games on the map
+  reading the same: then both keep their names ("Fireball" and "Fireball
+  (Home)"). The sheet, the game's page, the Games list and a screen reader
+  keep the whole name. A name **wraps** onto as many lines as the row has
+  room for, up to three, and stays on one where it hasn't. A name that
+  doesn't fit at the map's size takes **smaller text on its own tile**, down
+  to 10 px: on a phone, "Centipede" is one word wider than its tile at 12 px,
+  and was "Cent…ede" until December 2026. Only one that doesn't fit even then
+  is shortened **in the middle** with an ellipsis, at 10 px so that as much of
+  it shows as can, beginning and end ("Indiana Jones: The…Adventure"). These
+  rules are plain functions in `src/domain/floorMap.ts` with tests; the map
+  measures the text at each size in its own font. Beyond dropping "The" and
+  brackets, a game that needs a shorter name gets it in FlipFix.
 - **Games juice doesn't control are on the map too.** These are games in
   FlipFix with no juice outlet. Their tile is a plain neutral colour: not
   hatched, which was distracting, and not the grey of `unreachable`. "Not
@@ -235,6 +243,10 @@ now, it is a juice game on the map with no change to the layout.
 - **By location on the Games page** (IA §4) needed the strips' floor order,
   which nothing records (IA §8 gap 7). Map positions may answer it better:
   sort by row, then column.
-- **Long FlipFix names.** Many end in "(Premium)" or "(Arcade Game)", which the
-  middle ellipsis keeps. Revisit once real names are on real tiles.
+- **Long FlipFix names.** Many end in "(Premium)" or "(Arcade Game)", which
+  tiles now drop. On real tiles (December 2026) smaller text keeps every name
+  whole on a 390 px phone. On narrower phones the longest are still
+  shortened: in the fixture, "Tales of the Arabian Nights" at 360 and 375 px,
+  and "Getaway: High Speed II" at 375 × 667. FlipFix short names would do
+  better.
 - **Locked games.** How a locked tile looks on the map isn't decided.

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { FloorMap, Place } from '@/api/schema'
 import type { Game } from '@/domain/games'
 import { statusColour, STATUSES } from './status'
-import { floorTiles, gameName, MAP_KEY, openTile, rowSizes, shortenInMiddle, tileName, wrapsWithin } from './floorMap'
+import { fitName, floorTiles, gameName, MAP_KEY, openTile, rowSizes, shortenInMiddle, textSizes, tileNames, wrapsWithin } from './floorMap'
 
 function place(fields: Partial<Place> & Pick<Place, 'asset_id' | 'column' | 'row'>): Place {
   return { name: `Game ${fields.asset_id}`, short_name: null, ...fields }
@@ -44,19 +44,51 @@ describe('floorTiles', () => {
   })
 })
 
-describe('tileName', () => {
+describe('tileNames', () => {
+  // What each tile says, from its place alone: one place on the map.
+  const named = (fields: Partial<Place>) => tileNames([place({ asset_id: 'M0001', column: 1, row: 1, ...fields })]).get('M0001')
+
   it("is FlipFix's short name when it has one", () => {
-    expect(tileName(place({ asset_id: 'M0018', column: 1, row: 1, name: 'Godzilla (Premium)', short_name: 'Godzilla' }))).toBe(
-      'Godzilla',
-    )
+    expect(named({ name: 'Godzilla (Premium)', short_name: 'Godzilla' })).toBe('Godzilla')
   })
 
   it("is FlipFix's name otherwise", () => {
-    expect(tileName(place({ asset_id: 'M0013', column: 1, row: 1, name: 'Blackout' }))).toBe('Blackout')
+    expect(named({ name: 'Blackout' })).toBe('Blackout')
   })
 
   it('is the asset tag for a game nobody has named yet', () => {
-    expect(tileName(place({ asset_id: 'M0099', column: 1, row: 1, name: null }))).toBe('M0099')
+    expect(named({ name: null })).toBe('M0001')
+  })
+
+  it('drops a leading The', () => {
+    expect(named({ name: 'The Addams Family' })).toBe('Addams Family')
+    expect(named({ name: 'The Getaway: High Speed II' })).toBe('Getaway: High Speed II')
+    expect(named({ name: 'The Getaway: High Speed II', short_name: 'The Getaway' })).toBe('Getaway')
+    // Only a leading one, and only the word.
+    expect(named({ name: 'Theatre of Magic' })).toBe('Theatre of Magic')
+    expect(named({ name: 'Tales of the Arabian Nights' })).toBe('Tales of the Arabian Nights')
+  })
+
+  it('drops what is in brackets', () => {
+    expect(named({ name: 'Centipede (Arcade)' })).toBe('Centipede')
+    expect(named({ name: 'Duck Locker (Claw Machine)' })).toBe('Duck Locker')
+    expect(named({ name: 'The Addams Family (Coin Op)' })).toBe('Addams Family')
+  })
+
+  it('keeps a name that would be left with nothing', () => {
+    expect(named({ name: '(Untitled)' })).toBe('(Untitled)')
+    expect(named({ name: 'The' })).toBe('The')
+  })
+
+  it('keeps the whole name of two games that would otherwise read the same', () => {
+    const names = tileNames([
+      place({ asset_id: 'M0102', column: 1, row: 1, name: 'Fireball (EM)', short_name: 'Fireball' }),
+      place({ asset_id: 'M0103', column: 2, row: 1, name: 'Fireball (Home Edition)', short_name: 'Fireball (Home)' }),
+      place({ asset_id: 'M0201', column: 3, row: 1, name: 'Godzilla (Pro)' }),
+      place({ asset_id: 'M0202', column: 4, row: 1, name: 'Godzilla (Premium)' }),
+      place({ asset_id: 'M0023', column: 5, row: 1, name: 'Centipede (Arcade)' }),
+    ])
+    expect([...names.values()]).toEqual(['Fireball', 'Fireball (Home)', 'Godzilla (Pro)', 'Godzilla (Premium)', 'Centipede'])
   })
 })
 
@@ -128,6 +160,46 @@ describe('wrapsWithin', () => {
 
   it('takes a shortened name as it is, ellipsis and all', () => {
     expect(wrapsWithin('Indi…ure', 1, onALine)).toBe(true)
+  })
+})
+
+describe('fitName', () => {
+  // A tile's text sizes, largest first: smaller text holds more on a line, and
+  // may leave room for another line.
+  const size = (px: number, lines: number, characters: number) => ({ px, lines, fitsOnALine: (text: string) => text.length <= characters })
+  const SIZES = [size(12, 2, 8), size(11, 2, 9), size(10, 3, 10)] as const
+
+  it('keeps the largest size for a name that fits it', () => {
+    expect(fitName('Twilight Zone', SIZES)).toEqual({ size: SIZES[0], shown: 'Twilight Zone' })
+  })
+
+  it('takes the largest smaller size at which a word too wide for the tile fits', () => {
+    expect(fitName('Centipede', SIZES)).toEqual({ size: SIZES[1], shown: 'Centipede' })
+  })
+
+  it('takes a smaller size that leaves room for another line', () => {
+    // "Cactus" / "Canyon" / "Continued": no two share a line, so three lines, which only the smallest has.
+    expect(fitName('Cactus Canyon Continued', SIZES)).toEqual({ size: SIZES[2], shown: 'Cactus Canyon Continued' })
+  })
+
+  it('shortens a name in the middle, at the smallest size, only when no size holds it whole', () => {
+    // Shortened, it is one word, on one line of 10: more of it than the largest size's "Indi…ure".
+    expect(fitName('Indiana Jones: The Pinball Adventure', SIZES)).toEqual({ size: SIZES[2], shown: 'India…ture' })
+  })
+})
+
+describe('textSizes', () => {
+  it("is the map's own size, then half a pixel smaller at a time, down to the smallest", () => {
+    expect(textSizes(12, 10)).toEqual([12, 11.5, 11, 10.5, 10])
+  })
+
+  it('starts from a size between the steps', () => {
+    expect(textSizes(13.25, 12)).toEqual([13.25, 12.75, 12.25])
+  })
+
+  it("is just the map's own size when that is the smallest already", () => {
+    expect(textSizes(10, 10)).toEqual([10])
+    expect(textSizes(9, 10)).toEqual([9])
   })
 })
 
