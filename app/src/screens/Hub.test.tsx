@@ -320,8 +320,8 @@ describe("a game's sheet", () => {
     serve()
     const { router } = renderAt('/')
     await tap(/^Godzilla/)
-    await userEvent.click(screen.getByRole('link', { name: 'Machines' }))
-    expect(router.state.location.pathname).toBe('/machines')
+    await userEvent.click(screen.getByRole('link', { name: 'Games' }))
+    expect(router.state.location.pathname).toBe('/games')
   })
 })
 
@@ -334,7 +334,7 @@ describe("power from a game's sheet", () => {
     return within(screen.getByRole('dialog')).getByRole('region', { name: 'Actions' })
   }
 
-  it('has On, Off and Reboot for someone who may switch machines, and sends the command', async () => {
+  it('has On, Off and Reboot for someone who may switch games, and sends the command', async () => {
     const server = serve({ me: operator, machines: async () => json({ machines: WIRED }) })
     renderAt('/')
     await tap(/^Blackout/)
@@ -344,11 +344,11 @@ describe("power from a game's sheet", () => {
     expect(within(actions()).getByRole('status')).toHaveTextContent('Turning off')
   })
 
-  it("says so to someone who can't switch machines", async () => {
+  it("says so to someone who can't switch games", async () => {
     serve({ me: { audience: 'authenticated', capabilities: [], name: 'Sam', email: 'sam@example.org' } })
     renderAt('/')
     await tap(/^Blackout/)
-    expect(actions()).toHaveTextContent('Your account can’t switch machines.')
+    expect(actions()).toHaveTextContent('Your account can’t switch games.')
   })
 
   it('gives a visitor no way to switch a game', async () => {

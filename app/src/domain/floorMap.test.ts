@@ -184,7 +184,7 @@ describe('openedHere', () => {
 
   it('is false for an address that arrived with the sheet open: a link, or a reload', () => {
     expect(openedHere(null)).toBe(false)
-    expect(openedHere({ backTo: '/machines' })).toBe(false)
+    expect(openedHere({ backTo: '/games' })).toBe(false)
     expect(openedHere('opened')).toBe(false)
   })
 })

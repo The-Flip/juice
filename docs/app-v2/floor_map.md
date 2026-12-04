@@ -73,7 +73,7 @@ this document wins.
 
 ### Tapping a game
 
-- A tap opens a **half-screen sheet** over the map, not the machine page.
+- A tap opens a **half-screen sheet** over the map, not the game's page.
   It leaves the map usable: the open game is outlined, **tapping another game
   switches the sheet to it**, and a tap anywhere else, Escape or its close
   button closes it. There is no shade over the map. A link outside it (the
@@ -84,17 +84,17 @@ this document wins.
   opened, and not pulled up by the room going (that stays until it has
   scrolled out of view).
 - **The open game is in the address** (`/?game=M0018`), so the phone's back
-  gesture closes the sheet, coming back from the machine page finds it open,
+  gesture closes the sheet, coming back from the game's page finds it open,
   and a reload keeps it. Switching games replaces the address rather than
   adding to the history: back always returns to the map.
 - The sheet shows the status and, when signed in, the **strip and outlet**.
   The user's word for the outlet was "plug"; the app says outlet
   (`app/CLAUDE.md`, one word per concept).
-- **The game's name in the sheet links to its machine page** (`/m/:asset_id`).
-- The sheet's buttons are the machine page's **On, Off and Reboot**, with the
+- **The game's name in the sheet links to its page** (`/m/:asset_id`).
+- The sheet's buttons are the **On, Off and Reboot** from the game's page, with the
   same command lifecycle, locks and refusals. Reuse that component; don't
   build a second one. They sit at the bottom of the sheet, within reach of a
-  thumb (the machine page has them above the status). A press belongs to
+  thumb (the game's page has them above the status). A press belongs to
   its game, not to the sheet: switch to another game mid-press and back,
   and the first is still sending, or says how it was answered, refusal
   included. A command carries on with no sheet open; the tile changes when
@@ -117,7 +117,7 @@ this document wins.
   `problems` leaves it out.
 - The map stands in a box, a grey floor inside dark walls, so it reads apart
   from the list above it.
-- It shows as soon as the machines are read, map or no map: a map that can't
+- It shows as soon as the games are read, map or no map: a map that can't
   be read doesn't hide what needs someone (its games then link to their pages).
 - Its games are picked in the app from the live statuses, so the list moves
   with the tiles. What juice can't reach comes from the stream: `hello` has
@@ -125,7 +125,7 @@ this document wins.
   reads `GET /api/v2/infrastructure` again, keeping it only if the stream has
   said nothing since the read began. Signed in only, as on `/floor`.
 - A game's row opens its sheet, as its tile does; one with no place on the map
-  goes to its machine page. Reboot is in the sheet: row, then Reboot, is the
+  goes to its page. Reboot is in the sheet: row, then Reboot, is the
   same two taps as the IA's button and its confirmation.
 
 ### Counts and key (step 6)
@@ -136,7 +136,7 @@ this document wins.
   **unreachable** only when there are any, kept apart from problems as
   `/floor`'s counts keep it. Counted in the app from the live statuses, so
   they move with the tiles. They count every game juice has an outlet for,
-  on the map or not, as the Machines page does.
+  on the map or not, as the Games page does.
 - Only with the map: they sit under it, and a hub whose map can't be read
   shows the error in its place.
 - Then a **key** to every colour a tile can be, Attract and Powered sharing
@@ -228,11 +228,11 @@ now, it is a juice game on the map with no change to the layout.
 ## Open questions
 
 - **Games with an outlet but no place on the map.** They need to be findable
-  and switchable. Are they listed under the map, only on the Machines page, or
+  and switchable. Are they listed under the map, only on the Games page, or
   is a missing position something the hub flags?
 - **A game juice doesn't control: what does its sheet link to?** Nothing yet
   (step 3). FlipFix's page is the obvious candidate.
-- **By location on the Machines page** (IA §4) needed the strips' floor order,
+- **By location on the Games page** (IA §4) needed the strips' floor order,
   which nothing records (IA §8 gap 7). Map positions may answer it better:
   sort by row, then column.
 - **Long FlipFix names.** Many end in "(Premium)" or "(Arcade Game)", which the

@@ -17,13 +17,13 @@ import { useNow } from '@/lib/useNow'
 export function Machine() {
   const { assetId = '' } = useParams()
   const machine = useMachine(assetId)
-  // Up to Machines as it was left, search and all, when that is where you came from.
+  // Up to Games as it was left, search and all, when that is where you came from.
   const up = backToMachines(useLocation().state)
   return (
     <main className="mx-auto w-full max-w-2xl px-4 pt-1 pb-6">
       <Link to={up} className="-ml-2 inline-flex min-h-11 items-center gap-1 pr-2 text-muted-foreground">
         <ChevronLeft aria-hidden className="size-5" />
-        Machines
+        Games
       </Link>
       <Body assetId={assetId} machine={machine} />
     </main>
@@ -39,7 +39,7 @@ function Body({ assetId, machine }: { assetId: string; machine: ReturnType<typeo
       </>
     )
   }
-  // As on Machines: a retry after an error goes back to pending; keep the error up.
+  // As on Games: a retry after an error goes back to pending; keep the error up.
   if (machine.isError || machine.errorUpdateCount > 0) {
     return <Problem assetId={assetId} machine={machine} />
   }
@@ -53,8 +53,8 @@ function Problem({ assetId, machine }: { assetId: string; machine: ReturnType<ty
     case 'no_such_machine':
       return (
         <>
-          <h1 className="text-2xl font-semibold break-words">No machine {assetId}</h1>
-          <p className="mt-2 text-muted-foreground">Nothing in juice has that asset tag. Machines lists every one.</p>
+          <h1 className="text-2xl font-semibold break-words">No game {assetId}</h1>
+          <p className="mt-2 text-muted-foreground">Nothing in juice has that asset tag. Games lists every one.</p>
         </>
       )
     case 'two_outlets':

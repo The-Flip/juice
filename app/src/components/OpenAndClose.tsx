@@ -39,7 +39,7 @@ import { useNow } from '@/lib/useNow'
 import { cn } from '@/lib/utils'
 
 /**
- * Turn all on and Turn all off, at the bottom of Machines (IA §3 item 3): a
+ * Turn all on and Turn all off, at the bottom of Games (IA §3 item 3): a
  * confirmation from the server's preview, the run's progress in place of the
  * buttons, and what it did until someone dismisses it.
  */
@@ -226,7 +226,7 @@ function Running({
           Now: <MachineName target={operation.current} />
         </p>
       )}
-      {stop === 'asked' && <p className="font-medium">Stopping after this machine…</p>}
+      {stop === 'asked' && <p className="font-medium">Stopping after this game…</p>}
       {stop !== 'not_allowed' && (
         <Button
           ref={stopButton}

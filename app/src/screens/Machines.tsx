@@ -23,7 +23,7 @@ function wasTyped(state: unknown): boolean {
 }
 
 /**
- * The Machines spoke (`/machines`, IA §4): every machine with its status, A–Z
+ * The Games spoke (`/games`, IA §4): every machine with its status, A–Z
  * or sorted by status or year, and a search to find one.
  */
 export function Machines() {
@@ -38,7 +38,7 @@ export function Machines() {
   const field = useRef<HTMLInputElement>(null)
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined)
 
-  // Somewhere else sent this screen to a new address (Machines in the bar,
+  // Somewhere else sent this screen to a new address (Games in the bar,
   // with a search showing): it shows that address's search, not the old one.
   const [address, setAddress] = useState(location.key)
   if (address !== location.key) {
@@ -100,7 +100,7 @@ export function Machines() {
 
   return (
     <main className="mx-auto w-full max-w-2xl py-6">
-      <h1 className="mb-3 px-4 text-2xl font-semibold">Machines</h1>
+      <h1 className="mb-3 px-4 text-2xl font-semibold">Games</h1>
       <SearchField query={query} fieldRef={field} onChange={search} onClear={clear} onSubmit={enter} />
       <Listing machines={machines} matching={matching} query={query} sort={sort} onSort={sortBy} onClear={clear} />
       <OpenAndClose />
@@ -133,7 +133,7 @@ function Listing({
       return (
         <>
           {machines.isError && <Failed machines={machines} />}
-          <p className="mt-4 px-4 text-muted-foreground">No machines are assigned yet.</p>
+          <p className="mt-4 px-4 text-muted-foreground">No games are assigned yet.</p>
         </>
       )
     }
@@ -148,7 +148,7 @@ function Listing({
   // the error must stay on screen (saying it is retrying) rather than blink to
   // "Loading" and back.
   if (machines.isError || machines.errorUpdateCount > 0) return <Failed machines={machines} />
-  return <p className="mt-4 px-4 text-muted-foreground">Loading machines…</p>
+  return <p className="mt-4 px-4 text-muted-foreground">Loading games…</p>
 }
 
 function Failed({ machines }: { machines: ReturnType<typeof useMachines> }) {

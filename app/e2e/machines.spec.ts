@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoAxeViolations, navBar, signIn } from './fixtures.ts'
 
-// The seeded fixture has 31 machines. `--with-problems` (tests/e2e/serve.py,
+// The seeded fixture has 31 games. `--with-problems` (tests/e2e/serve.py,
 // `inject_problem_states`) fixes three kinds of problem for the whole run: two
 // machines drawing nothing (Blackout among them), one abandoned game (Comet),
 // and one strip unreachable, which darkens six machines (The Addams Family
@@ -10,7 +10,7 @@ import { expectNoAxeViolations, navBar, signIn } from './fixtures.ts'
 // so nothing here asserts one.
 
 function machineList(page: Page) {
-  return page.getByRole('list', { name: 'Machines' })
+  return page.getByRole('list', { name: 'Games' })
 }
 
 function row(page: Page, name: string) {
@@ -18,8 +18,8 @@ function row(page: Page, name: string) {
 }
 
 async function expectTheList(page: Page) {
-  await expect(page.getByRole('heading', { level: 1, name: 'Machines' })).toBeVisible()
-  await expect(page.getByText('31 machines')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Games' })).toBeVisible()
+  await expect(page.getByText('31 games')).toBeVisible()
   await expect(machineList(page).getByRole('listitem')).toHaveCount(31)
 
   // FlipFix's order: a leading "The", "A" or "An" is not sorted on.
@@ -35,9 +35,9 @@ async function expectTheList(page: Page) {
 
 test('a visitor reaches every machine, A–Z with its status, from the bar', async ({ page }) => {
   await page.goto('/app/')
-  await navBar(page).getByRole('link', { name: 'Machines' }).click()
-  await expect(page).toHaveURL(/\/app\/machines$/)
-  await expect(navBar(page).getByRole('link', { name: 'Machines' })).toHaveAttribute('aria-current', 'page')
+  await navBar(page).getByRole('link', { name: 'Games' }).click()
+  await expect(page).toHaveURL(/\/app\/games$/)
+  await expect(navBar(page).getByRole('link', { name: 'Games' })).toHaveAttribute('aria-current', 'page')
   await expect(navBar(page).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current', 'page')
 
   await expectTheList(page)
@@ -45,32 +45,32 @@ test('a visitor reaches every machine, A–Z with its status, from the bar', asy
 })
 
 test('signed in, the list is the same', async ({ page }) => {
-  await page.goto('/app/machines')
+  await page.goto('/app/games')
   await signIn(page)
   await expectTheList(page)
   await expectNoAxeViolations(page)
 })
 
 function searchField(page: Page) {
-  return page.getByRole('searchbox', { name: 'Search machines' })
+  return page.getByRole('searchbox', { name: 'Search games' })
 }
 
 test('search narrows the list by name, and Enter opens the one match', async ({ page }) => {
-  await page.goto('/app/machines')
+  await page.goto('/app/games')
   await expect(machineList(page).getByRole('listitem')).toHaveCount(31)
   // On a phone the field waits for a tap: focused, its keyboard would cover the list.
   await expect(searchField(page)).not.toBeFocused()
 
   await searchField(page).fill('mars')
   await expect(machineList(page).getByRole('listitem')).toHaveCount(2)
-  await expect(page.getByText('2 of 31 machines')).toBeVisible()
+  await expect(page.getByText('2 of 31 games')).toBeVisible()
   await expectNoAxeViolations(page)
 
   // Each word anywhere, in any order, live status kept.
   await searchField(page).fill('fam add')
   await expect(machineList(page).getByRole('listitem')).toHaveCount(1)
   await expect(row(page, 'The Addams Family')).toContainText('Unreachable')
-  await expect(page).toHaveURL(/\/app\/machines\?q=fam\+add$/)
+  await expect(page).toHaveURL(/\/app\/games\?q=fam\+add$/)
 
   await searchField(page).press('Enter')
   await expect(page.getByRole('heading', { level: 1, name: 'The Addams Family' })).toBeVisible()
@@ -84,7 +84,7 @@ test('search narrows the list by name, and Enter opens the one match', async ({ 
   // So does the page's own way up to Machines, from a row clicked at once.
   await searchField(page).fill('mars')
   await row(page, 'Revenge From Mars').click()
-  await page.getByRole('main').getByRole('link', { name: 'Machines' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'Games' }).click()
   await expect(searchField(page)).toHaveValue('mars')
   await expect(machineList(page).getByRole('listitem')).toHaveCount(2)
 
@@ -95,7 +95,7 @@ test('search narrows the list by name, and Enter opens the one match', async ({ 
   await expect(page).toHaveURL(/\?q=revenge$/)
 
   // Machines in the bar starts over.
-  await navBar(page).getByRole('link', { name: 'Machines' }).click()
+  await navBar(page).getByRole('link', { name: 'Games' }).click()
   await expect(searchField(page)).toHaveValue('')
   await expect(machineList(page).getByRole('listitem')).toHaveCount(31)
 
@@ -106,9 +106,9 @@ test('search narrows the list by name, and Enter opens the one match', async ({ 
 })
 
 test('a search with no match says so, and clears', async ({ page }) => {
-  await page.goto('/app/machines?q=xyzzy')
+  await page.goto('/app/games?q=xyzzy')
   await expect(searchField(page)).toHaveValue('xyzzy')
-  await expect(page.getByText('No machine matches “xyzzy”.')).toBeVisible()
+  await expect(page.getByText('No game matches “xyzzy”.')).toBeVisible()
   await expect(machineList(page)).toHaveCount(0)
   await expectNoAxeViolations(page)
 
@@ -116,14 +116,14 @@ test('a search with no match says so, and clears', async ({ page }) => {
   await expect(searchField(page)).toHaveValue('')
   await expect(searchField(page)).toBeFocused()
   await expect(machineList(page).getByRole('listitem')).toHaveCount(31)
-  await expect(page).toHaveURL(/\/app\/machines$/)
+  await expect(page).toHaveURL(/\/app\/games$/)
 })
 
 test.describe('on a tablet', () => {
   test.use({ viewport: { width: 1024, height: 768 } })
 
   test('the search field is ready to type into', async ({ page }) => {
-    await page.goto('/app/machines')
+    await page.goto('/app/games')
     await expect(searchField(page)).toBeFocused()
     await page.keyboard.type('godz')
     await expect(machineList(page).getByRole('listitem')).toHaveCount(1)
@@ -140,12 +140,12 @@ async function chooseSort(page: Page, sort: string) {
 }
 
 test('sorts by status or by year, and keeps the sort through a machine and back', async ({ page }) => {
-  await page.goto('/app/machines')
+  await page.goto('/app/games')
   await expect(page.getByRole('button', { name: 'Sort: A–Z' })).toBeVisible()
   await expectNoAxeViolations(page)
 
   await chooseSort(page, 'Status')
-  await expect(page).toHaveURL(/\/app\/machines\?sort=status$/)
+  await expect(page).toHaveURL(/\/app\/games\?sort=status$/)
   const rows = machineList(page).getByRole('listitem')
   await expect(rows.nth(0)).toContainText('Unreachable')
   const chips = await rows.evaluateAll((items) => items.map((item) => item.textContent ?? ''))
@@ -155,14 +155,14 @@ test('sorts by status or by year, and keeps the sort through a machine and back'
 
   // Oldest first; a machine with no year last.
   await chooseSort(page, 'Year')
-  await expect(page).toHaveURL(/\/app\/machines\?sort=year$/)
+  await expect(page).toHaveURL(/\/app\/games\?sort=year$/)
   await expect(rows.nth(0)).toContainText('Asteroids (Arcade)')
   await expect(rows.nth(1)).toHaveText(/^Black Knight/)
   await expect(rows.nth(2)).toHaveText(/^Blackout/)
   await expect(rows.last()).toContainText('Pokemon (Premium)')
 
   // With a search, the sort orders what matches.
-  await page.getByRole('searchbox', { name: 'Search machines' }).fill('arcade')
+  await page.getByRole('searchbox', { name: 'Search games' }).fill('arcade')
   await expect(page).toHaveURL(/q=arcade/)
   await expect(page).toHaveURL(/sort=year/)
   await expect(rows).toHaveText([
@@ -176,7 +176,7 @@ test('sorts by status or by year, and keeps the sort through a machine and back'
 
   // A machine and back, by the page's own link and by the browser.
   await rows.nth(0).getByRole('link').click()
-  await page.getByRole('main').getByRole('link', { name: 'Machines' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'Games' }).click()
   await expect(page.getByRole('button', { name: 'Sort: Year' })).toBeVisible()
   await expect(rows.nth(0)).toHaveText(/^Asteroids \(Arcade\)/)
   await rows.nth(1).getByRole('link').click()
@@ -186,8 +186,8 @@ test('sorts by status or by year, and keeps the sort through a machine and back'
   await expect(page.getByRole('button', { name: 'Sort: Year' })).toBeVisible()
 
   // A–Z leaves the address as it was.
-  await page.getByRole('searchbox', { name: 'Search machines' }).fill('')
+  await page.getByRole('searchbox', { name: 'Search games' }).fill('')
   await chooseSort(page, 'A–Z')
-  await expect(page).toHaveURL(/\/app\/machines$/)
+  await expect(page).toHaveURL(/\/app\/games$/)
   await expect(rows.nth(0)).toContainText('The Addams Family')
 })

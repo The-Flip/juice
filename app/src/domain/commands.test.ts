@@ -249,12 +249,12 @@ describe('shownLine', () => {
 describe('refusalText', () => {
   it('says the session ended on a 401', () => {
     expect(refusalText(new ApiError(401, 'unauthenticated', 'x'), 'turn_off')).toBe(
-      'Your session ended. Sign in again to switch machines.',
+      'Your session ended. Sign in again to switch games.',
     )
   })
 
   it('says the account can’t on a 403', () => {
-    expect(refusalText(new ApiError(403, 'forbidden', 'x'), 'turn_off')).toBe('Your account can’t switch machines.')
+    expect(refusalText(new ApiError(403, 'forbidden', 'x'), 'turn_off')).toBe('Your account can’t switch games.')
   })
 
   it('gives the server’s reason for anything else it refused', () => {
@@ -272,7 +272,7 @@ describe('refusalText', () => {
     })
     expect(refusalText(busy, 'turn_off')).toBe('Sam is rebooting this.')
     expect(refusalText(new ApiError(409, 'command_in_flight', 'busy'), 'turn_off')).toBe(
-      'Someone else is switching this machine.',
+      'Someone else is switching this game.',
     )
   })
 
@@ -319,7 +319,7 @@ describe('pressNotice', () => {
 
   it('gives a refusal its reason', () => {
     const press: Press = { kind: 'turn_off', at, answer: 'refused', error: new ApiError(403, 'forbidden', 'x') }
-    expect(pressNotice(press, now)).toEqual({ text: 'Your account can’t switch machines.', tone: 'problem', at })
+    expect(pressNotice(press, now)).toEqual({ text: 'Your account can’t switch games.', tone: 'problem', at })
   })
 
   it('stops saying it after a minute: by then the status above says what is true', () => {

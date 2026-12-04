@@ -1,4 +1,4 @@
-// Machines: every one, A–Z, and one at a time.
+// Games: every one, A–Z, and one at a time.
 import { useQuery } from '@tanstack/react-query'
 import type { Machine, MachineList } from '@/api/schema'
 import { getJson, isJuiceAnswer } from '@/api/client'

@@ -123,6 +123,13 @@ describe('the shell', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
   })
 
+  it('takes an old /machines address, a bookmark on the tablet, to /games with its search and sort', async () => {
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
+    const { router } = renderAt('/machines?q=mars&sort=year')
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/games'))
+    expect(router.state.location.search).toBe('?q=mars&sort=year')
+  })
+
   it('says so for an unknown page', async () => {
     stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
     renderAt('/no-such-screen')

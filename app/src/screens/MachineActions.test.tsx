@@ -140,7 +140,7 @@ describe('Machine actions', () => {
   it('tells someone signed in without power control that they can’t', async () => {
     const { stream } = serve({ me: viewer })
     await openPage(stream)
-    expect(await screen.findByRole('region', { name: 'Actions' })).toHaveTextContent('Your account can’t switch machines.')
+    expect(await screen.findByRole('region', { name: 'Actions' })).toHaveTextContent('Your account can’t switch games.')
     expect(actions().queryByRole('button')).not.toBeInTheDocument()
   })
 

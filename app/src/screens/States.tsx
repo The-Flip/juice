@@ -111,7 +111,7 @@ export function States() {
           <SheetExample tile={{ kind: 'not_monitored', place: { ...MAP_PLACE, name: 'The Sports Zone' } }} />
         </Example>
       </Section>
-      <Section title="Machine row">
+      <Section title="Game row">
         <Example label="plain, long name, locked off, locked on, long name and locked">
           <ul className="divide-y">
             <MachineRow machine={example({ name: 'Godzilla' })} />
@@ -126,7 +126,7 @@ export function States() {
           </ul>
         </Example>
       </Section>
-      <Section title="Machine search">
+      <Section title="Game search">
         <Example label="searched, two of five match">
           <div className="py-3">
             <SearchField query="mars" onChange={ignore} onClear={ignore} onSubmit={ignore} />
@@ -146,7 +146,7 @@ export function States() {
         <Example label="sorted by status, the menu open">
           {/* Room below for the menu, which opens over the list. */}
           <div className="flex min-h-56 items-start justify-between gap-3 px-4 py-3">
-            <span className="text-muted-foreground">31 machines</span>
+            <span className="text-muted-foreground">31 games</span>
             <SortMenu sort="status" onSort={ignore} open />
           </div>
         </Example>
@@ -169,7 +169,7 @@ export function States() {
           </div>
         </Example>
       </Section>
-      <Section title="Machine status">
+      <Section title="Game status">
         {STATUSES.map((status) => (
           <Example key={status} label={`${status}, not live (as of)`}>
             <MachineStatus machine={statusExamples(now)[status]} now={now} asOf={now} />
@@ -198,7 +198,7 @@ export function States() {
           />
         </Example>
       </Section>
-      <Section title="Machine actions">
+      <Section title="Game actions">
         <ActionsExample label="on, nothing under way">
           <ActionsPanel machine={example({})} actions={buttons({ turn_on: false })} line={null} sending={false} onPress={ignore} />
         </ActionsExample>
@@ -460,7 +460,7 @@ function statusExamples(now: number): Record<Status, Machine> {
 
 const PLAN_EXAMPLES: [string, OperationPlan][] = [
   [
-    'confirming all off: outlets, machines, games in play',
+    'confirming all off: empty outlets, games, some in play',
     {
       kind: 'all_off',
       targets: [{ asset_id: null, name: 'Spare 3' }, ...['Gorgar', 'Comet', 'Firepower'].map((name) => ({ asset_id: 'M0000', name }))],
@@ -515,7 +515,7 @@ function openAndCloseExamples(now: number): [string, OpenAndClose, { text: strin
     ['starting', shown(buttons), { text: 'Starting…', tone: 'progress' }],
     ['refused: someone else’s run', shown(buttons), { text: refusal, tone: 'problem' }],
     ['running', shown(running('offered', { current: all[3] ?? null })), null],
-    ['stopping: juice stops between machines', shown(running('asked')), null],
+    ['stopping: juice stops between games', shown(running('asked')), null],
     ['running, seen without power control', shown(running('not_allowed')), null],
     ['finished', shown(buttons, ended({ state: 'complete', switched: all })), null],
     [

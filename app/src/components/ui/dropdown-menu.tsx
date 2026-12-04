@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 // shortcuts or dark theme until something needs them. The content renders in
 // place, not in a portal at the end of <body>, so it stays inside its
 // landmark (the header's banner) for screen readers. Radio items for a choice
-// of one (the Machines sort).
+// of one (the Games sort).
 
 const DropdownMenu = DropdownMenuPrimitive.Root
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger

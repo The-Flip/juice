@@ -28,8 +28,8 @@ test('a machine switched off elsewhere changes on screen without a reload', asyn
   await power(request, false)
   await expect(status).toContainText(/Off for/)
 
-  await page.getByRole('main').getByRole('link', { name: 'Machines' }).click()
-  const row = page.getByRole('list', { name: 'Machines' }).getByRole('listitem').filter({ hasText: 'Whirlwind' })
+  await page.getByRole('main').getByRole('link', { name: 'Games' }).click()
+  const row = page.getByRole('list', { name: 'Games' }).getByRole('listitem').filter({ hasText: 'Whirlwind' })
   await expect(row).toContainText('Off')
   await power(request, true)
   await expect(row).not.toContainText('Off')

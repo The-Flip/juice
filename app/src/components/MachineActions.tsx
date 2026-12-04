@@ -97,7 +97,7 @@ export function ActionsPanel({
     case 'hidden':
       return null
     case 'not_allowed':
-      return <Panel>Your account can’t switch machines.</Panel>
+      return <Panel>Your account can’t switch games.</Panel>
     case 'locked':
       return (
         <Panel>

@@ -1,4 +1,4 @@
-// Finding a machine on Machines (IA §1, §4): by name or asset tag, as the
+// Finding a machine on Games (IA §1, §4): by name or asset tag, as the
 // front desk types it, quickly and roughly.
 import type { Machine } from '@/api/schema'
 import { machineCount, type MachineSort } from './machines'
@@ -43,27 +43,27 @@ export function nothingMatches(query: string, matching: readonly Machine[]): boo
 /** The line under the search field: "31 machines", "2 of 31 machines", or that nothing matched. */
 export function searchSummary(query: string, shown: number, total: number): string {
   if (!isSearching(query)) return machineCount(total)
-  if (shown === 0) return `No machine matches “${query.trim()}”.`
-  return `${shown} of ${total} ${total === 1 ? 'machine' : 'machines'}`
+  if (shown === 0) return `No game matches “${query.trim()}”.`
+  return `${shown} of ${total} ${total === 1 ? 'game' : 'games'}`
 }
 
-/** The Machines list showing `query`, sorted by `sort`: where a machine's page goes back up to. */
+/** The Games list showing `query`, sorted by `sort`: where a machine's page goes back up to. */
 export function machinesListPath(query: string, sort: MachineSort = 'name'): string {
   const params = new URLSearchParams()
   if (isSearching(query)) params.set('q', query)
   if (sort !== 'name') params.set('sort', sort)
-  return params.size ? `/machines?${params}` : '/machines'
+  return params.size ? `/games?${params}` : '/games'
 }
 
 /**
  * Where a machine's page goes back up to: the list as it was left, when the
  * list sent you there (its address in the navigation's state), or else the
- * whole list. Only ever the Machines list: the state is the browser's to keep.
+ * whole list. Only ever the Games list: the state is the browser's to keep.
  */
 export function backToMachines(state: unknown): string {
   if (typeof state === 'object' && state !== null && 'backTo' in state) {
     const backTo = state.backTo
-    if (typeof backTo === 'string' && /^\/machines(\?|$)/.test(backTo)) return backTo
+    if (typeof backTo === 'string' && /^\/games(\?|$)/.test(backTo)) return backTo
   }
-  return '/machines'
+  return '/games'
 }

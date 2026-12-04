@@ -83,9 +83,9 @@ describe('lockLabel', () => {
 
 describe('machineCount', () => {
   it('counts in words', () => {
-    expect(machineCount(0)).toBe('No machines')
-    expect(machineCount(1)).toBe('1 machine')
-    expect(machineCount(31)).toBe('31 machines')
+    expect(machineCount(0)).toBe('No games')
+    expect(machineCount(1)).toBe('1 game')
+    expect(machineCount(31)).toBe('31 games')
   })
 })
 
@@ -178,7 +178,7 @@ describe('machineLoadProblem', () => {
 describe('twoOutletsText', () => {
   it('tells someone signed in what to fix, and a visitor only what is wrong', () => {
     expect(twoOutletsText('M0021', true)).toBe('Two outlets are labelled M0021. Fix the Kasa label so only one is.')
-    expect(twoOutletsText('M0021', false)).toBe('juice can’t tell which outlet this machine is on right now.')
+    expect(twoOutletsText('M0021', false)).toBe('juice can’t tell which outlet this game is on right now.')
   })
 })
 

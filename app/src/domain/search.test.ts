@@ -86,44 +86,44 @@ describe('nothingMatches', () => {
 
 describe('searchSummary', () => {
   it('counts every machine when nothing is searched for', () => {
-    expect(searchSummary('', 31, 31)).toBe('31 machines')
-    expect(searchSummary('  ', 31, 31)).toBe('31 machines')
+    expect(searchSummary('', 31, 31)).toBe('31 games')
+    expect(searchSummary('  ', 31, 31)).toBe('31 games')
   })
 
   it('says how many of all the machines match', () => {
-    expect(searchSummary('mars', 2, 31)).toBe('2 of 31 machines')
-    expect(searchSummary('whirl', 1, 31)).toBe('1 of 31 machines')
-    expect(searchSummary('whirl', 1, 1)).toBe('1 of 1 machine')
+    expect(searchSummary('mars', 2, 31)).toBe('2 of 31 games')
+    expect(searchSummary('whirl', 1, 31)).toBe('1 of 31 games')
+    expect(searchSummary('whirl', 1, 1)).toBe('1 of 1 game')
   })
 
   it('quotes what was searched for when nothing matches', () => {
-    expect(searchSummary(' xyzzy ', 0, 31)).toBe('No machine matches “xyzzy”.')
+    expect(searchSummary(' xyzzy ', 0, 31)).toBe('No game matches “xyzzy”.')
   })
 })
 
 describe('machinesListPath', () => {
   it('is the list with the search in its address, or the whole list', () => {
-    expect(machinesListPath('fam add')).toBe('/machines?q=fam+add')
-    expect(machinesListPath(' ')).toBe('/machines')
+    expect(machinesListPath('fam add')).toBe('/games?q=fam+add')
+    expect(machinesListPath(' ')).toBe('/games')
   })
 
   it('carries a sort other than A–Z', () => {
-    expect(machinesListPath('arcade', 'year')).toBe('/machines?q=arcade&sort=year')
-    expect(machinesListPath('', 'status')).toBe('/machines?sort=status')
-    expect(machinesListPath('', 'name')).toBe('/machines')
+    expect(machinesListPath('arcade', 'year')).toBe('/games?q=arcade&sort=year')
+    expect(machinesListPath('', 'status')).toBe('/games?sort=status')
+    expect(machinesListPath('', 'name')).toBe('/games')
   })
 })
 
 describe('backToMachines', () => {
   it('goes back up to the list as it was left', () => {
-    expect(backToMachines({ backTo: '/machines?q=mars' })).toBe('/machines?q=mars')
+    expect(backToMachines({ backTo: '/games?q=mars' })).toBe('/games?q=mars')
   })
 
   it('goes to the whole list when the list didn’t send you, or sent something else', () => {
-    expect(backToMachines(null)).toBe('/machines')
-    expect(backToMachines({ typed: true })).toBe('/machines')
-    expect(backToMachines({ backTo: 'https://example.org/' })).toBe('/machines')
-    expect(backToMachines({ backTo: '/machinesx' })).toBe('/machines')
-    expect(backToMachines({ backTo: 42 })).toBe('/machines')
+    expect(backToMachines(null)).toBe('/games')
+    expect(backToMachines({ typed: true })).toBe('/games')
+    expect(backToMachines({ backTo: 'https://example.org/' })).toBe('/games')
+    expect(backToMachines({ backTo: '/gamesx' })).toBe('/games')
+    expect(backToMachines({ backTo: 42 })).toBe('/games')
   })
 })

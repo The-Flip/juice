@@ -134,7 +134,10 @@ obvious, and keep it out of components.
   machine, strip, outlet, circuit, command, operation, status, relay, draw,
   activity, lock. Not "device" in the UI (it's a strip), not "plug" (outlet),
   not "state" (status, or activity). API keys keep their names (`device_id`,
-  `plug_id`); the words around them don't follow.
+  `plug_id`); the words around them don't follow. One exception: what people
+  read says **game**, not machine (the screens, `/games`, the app's docs), as
+  the museum does. The server's own messages are shown as it sends them, and
+  the code still says machine for now (`e2e/words.spec.ts` checks the screens).
 - **Make illegal states unrepresentable.** Model each thing that can be in
   several states as a discriminated union, not a set of booleans. A command is
   `pending | confirmed | failed | refused`, never `isPending && !isFailed`.

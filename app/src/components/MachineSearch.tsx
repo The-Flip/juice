@@ -14,7 +14,7 @@ import { MACHINE_SORTS, machineSortFrom, sortLabel, type MachineSort } from '@/d
 import { machinesListPath, nothingMatches, searchSummary } from '@/domain/search'
 import { cn } from '@/lib/utils'
 
-/** The search field on Machines (IA §4): name or asset tag, with its own clear button. */
+/** The search field on Games (IA §4): name or asset tag, with its own clear button. */
 export function SearchField({
   query,
   fieldRef,
@@ -39,7 +39,7 @@ export function SearchField({
         <input
           ref={fieldRef}
           type="search"
-          aria-label="Search machines"
+          aria-label="Search games"
           placeholder="Name or asset tag"
           value={query}
           onChange={(event) => onChange(event.target.value)}
@@ -103,7 +103,7 @@ export function SearchResults({
         )}
       </div>
       {!none && (
-        <ul aria-label="Machines" className="divide-y border-y sm:rounded-md sm:border-x">
+        <ul aria-label="Games" className="divide-y border-y sm:rounded-md sm:border-x">
           {matching.map((machine) => (
             <MachineRow key={machine.asset_id} machine={machine} backTo={machinesListPath(query, sort)} />
           ))}

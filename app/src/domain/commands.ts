@@ -229,11 +229,11 @@ export function alreadyText(kind: Kind): string {
 /** What to say when a press was refused, or never answered. */
 export function refusalText(error: unknown, kind: Kind): string {
   if (error instanceof ApiError) {
-    if (error.status === 401) return 'Your session ended. Sign in again to switch machines.'
-    if (error.status === 403) return 'Your account can’t switch machines.'
+    if (error.status === 401) return 'Your session ended. Sign in again to switch games.'
+    if (error.status === 403) return 'Your account can’t switch games.'
     if (error.code === 'command_in_flight') {
       const holder = error.detail?.command
-      return holder ? `${who(holder.actor)} ${WORDS[holder.kind].theirs}.` : 'Someone else is switching this machine.'
+      return holder ? `${who(holder.actor)} ${WORDS[holder.kind].theirs}.` : 'Someone else is switching this game.'
     }
     return `Couldn’t ${WORDS[kind].verb}: ${error.message}`
   }

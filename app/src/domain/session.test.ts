@@ -50,6 +50,6 @@ describe('sign-in and sign-out links', () => {
   })
 
   it('keep the query string', () => {
-    expect(signInHref('/app/machines?by=location')).toBe('/login?next=%2Fapp%2Fmachines%3Fby%3Dlocation')
+    expect(signInHref('/app/games?by=location')).toBe('/login?next=%2Fapp%2Fgames%3Fby%3Dlocation')
   })
 })

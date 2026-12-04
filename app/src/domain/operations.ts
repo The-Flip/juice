@@ -1,6 +1,6 @@
 // Turn all on and Turn all off (api_v2.md §6 "Bulk operations", IA §3 item 3):
-// what the confirmation says, how a run is going, and what it did. Machines
-// are counted apart from empty outlets: "turned off 18 machines" is what the
+// what the confirmation says, how a run is going, and what it did. Games
+// are counted apart from empty outlets: "turned off 18 games" is what the
 // front desk cares about.
 import type { BulkOperation, OperationFailure, OperationPlan, OperationSkip, OperationTarget } from '@/api/schema'
 import { ApiError, describeLoadError } from '@/api/client'
@@ -36,7 +36,7 @@ function count(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`
 }
 
-const machines = (n: number) => count(n, 'machine')
+const machines = (n: number) => count(n, 'game')
 const emptyOutlets = (n: number) => count(n, 'empty outlet')
 const isMachine = (target: OperationTarget) => target.asset_id !== null
 
@@ -81,7 +81,7 @@ export interface PlanText {
 
 /** The confirmation's question, before the preview has answered. */
 export function askTitle(kind: OperationKind): string {
-  return `Turn all machines ${WORDS[kind].on}?`
+  return `Turn all games ${WORDS[kind].on}?`
 }
 
 /** The confirmation, from the server's preview of what a start would do now. */
@@ -139,7 +139,7 @@ export function summaryOf(heard: HeardOperation): Summary {
   const progress = `${done(operation)} of ${operation.targets.length}`
   let headline: string
   if (heard.heard === 'lost') {
-    headline = `Lost track of ${words.doing.toLowerCase()} at ${progress}: the connection dropped. Check the machines above.`
+    headline = `Lost track of ${words.doing.toLowerCase()} at ${progress}: the connection dropped. Check the games above.`
   } else if (operation.state === 'cancelled') {
     headline = [`Stopped after ${progress}.`, turned, failed].filter(Boolean).join(' ')
   } else if (!operation.targets.length) {
@@ -215,12 +215,12 @@ export type OpenAndClose =
 /**
  * Stop, while a run goes: `offered`; `asked` once juice has taken the stop,
  * which happens between machines, so the run goes on a little; `not_allowed`
- * for someone who can't switch machines.
+ * for someone who can't switch games.
  */
 export type StopButton = 'offered' | 'asked' | 'not_allowed'
 
 /**
- * The bottom of Machines. Staff only: a visitor isn't told of runs at all
+ * The bottom of Games. Staff only: a visitor isn't told of runs at all
  * (the stream doesn't send them). Someone who can't switch machines sees a
  * run, but no buttons. How a run ended is shown only on the device that
  * started it (`mine`), until it is dismissed there; while it runs, it shows
@@ -246,8 +246,8 @@ export function openAndClosePanel(
 /** What to say when a start was refused, or never answered. */
 export function startRefusalText(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 401) return 'Your session ended. Sign in again to switch machines.'
-    if (error.status === 403) return 'Your account can’t switch machines.'
+    if (error.status === 401) return 'Your session ended. Sign in again to switch games.'
+    if (error.status === 403) return 'Your account can’t switch games.'
     const running = error.detail?.operation
     if (error.code === 'operation_in_progress' && running) {
       return `${who(running.started_by)} is already ${WORDS[running.kind].everything}.`
@@ -255,10 +255,10 @@ export function startRefusalText(error: unknown): string {
     return `Couldn’t start: ${error.message}`
   }
   if (error instanceof DOMException && error.name === 'TimeoutError') {
-    return 'No answer from juice, so it may not have started. Check the machines above.'
+    return 'No answer from juice, so it may not have started. Check the games above.'
   }
-  if (error instanceof TypeError) return 'Couldn’t reach juice, so it may not have started. Check the machines above.'
-  return 'Something went wrong. Check the machines above before trying again.'
+  if (error instanceof TypeError) return 'Couldn’t reach juice, so it may not have started. Check the games above.'
+  return 'Something went wrong. Check the games above before trying again.'
 }
 
 /** What to say when Stop was refused, or never answered: the run may well go on. */
@@ -275,6 +275,6 @@ export function stopRefusalText(error: unknown): string {
 
 /** Why the confirmation can't say what a start would do. */
 export function previewProblem(error: unknown): string {
-  if (error instanceof ApiError && error.status === 401) return 'Your session ended. Sign in again to switch machines.'
+  if (error instanceof ApiError && error.status === 401) return 'Your session ended. Sign in again to switch games.'
   return describeLoadError(error)
 }

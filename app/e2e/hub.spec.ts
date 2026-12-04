@@ -406,8 +406,8 @@ test.describe('tapping a game', () => {
     await page.goto('/app/')
     await openSheet(page, 'Comet')
     await expect(sheet(page, 'Comet')).toBeVisible()
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Machines' }).click()
-    const list = page.getByRole('list', { name: 'Machines' })
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Games' }).click()
+    const list = page.getByRole('list', { name: 'Games' })
     await expect(list).toBeVisible()
     const last = list.getByRole('link').last()
     await last.scrollIntoViewIfNeeded()
@@ -426,8 +426,8 @@ test.describe('tapping a game', () => {
     await page.goto('/app/')
     await openSheet(page, 'Comet')
     await expect(sheet(page, 'Comet')).toBeVisible()
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Machines' }).click()
-    await expect(page).toHaveURL(/\/app\/machines$/)
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Games' }).click()
+    await expect(page).toHaveURL(/\/app\/games$/)
   })
 
   test('the close button closes it', async ({ page }) => {

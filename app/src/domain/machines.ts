@@ -1,4 +1,4 @@
-// A machine, in words: how the Machines spoke orders them, and what a
+// A machine, in words: how the Games spoke orders them, and what a
 // machine's page says about one.
 import { ApiError } from '@/api/client'
 import type { Machine } from '@/api/schema'
@@ -30,7 +30,7 @@ export function machinesByName(machines: readonly Machine[]): Machine[] {
   return [...machines].sort(byName)
 }
 
-/** How the Machines list is sorted: A–Z, by status, or by the year the machine was made. */
+/** How the Games list is sorted: A–Z, by status, or by the year the machine was made. */
 export type MachineSort = 'name' | 'status' | 'year'
 
 export const MACHINE_SORTS: readonly MachineSort[] = ['name', 'status', 'year']
@@ -104,8 +104,8 @@ export function lockLabel(lockMode: Machine['lock_mode']): string | null {
 }
 
 export function machineCount(count: number): string {
-  if (count === 0) return 'No machines'
-  return count === 1 ? '1 machine' : `${count} machines`
+  if (count === 0) return 'No games'
+  return count === 1 ? '1 game' : `${count} games`
 }
 
 /**
@@ -203,5 +203,5 @@ export function machineLoadProblem(error: unknown): MachineLoadProblem {
 export function twoOutletsText(assetId: string, signedIn: boolean): string {
   return signedIn
     ? `Two outlets are labelled ${assetId}. Fix the Kasa label so only one is.`
-    : 'juice can’t tell which outlet this machine is on right now.'
+    : 'juice can’t tell which outlet this game is on right now.'
 }

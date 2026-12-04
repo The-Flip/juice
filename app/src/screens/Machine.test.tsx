@@ -95,8 +95,8 @@ describe('Machine', () => {
   it('says there is no such machine for an unknown asset tag', async () => {
     serve(async () => json({ error: { code: 'unknown_machine', message: 'no machine with asset id NOPE' } }, 404))
     renderAt('/m/NOPE')
-    expect(await screen.findByRole('heading', { level: 1, name: 'No machine NOPE' })).toBeInTheDocument()
-    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Machines' })).toHaveAttribute('href', '/machines')
+    expect(await screen.findByRole('heading', { level: 1, name: 'No game NOPE' })).toBeInTheDocument()
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Games' })).toHaveAttribute('href', '/games')
   })
 
   it('keeps saying there is no such machine when the tab is focused again', async () => {
@@ -106,14 +106,14 @@ describe('Machine', () => {
       return json({ error: { code: 'unknown_machine', message: 'no machine with asset id NOPE' } }, 404)
     })
     renderAt('/m/NOPE')
-    await screen.findByRole('heading', { level: 1, name: 'No machine NOPE' })
+    await screen.findByRole('heading', { level: 1, name: 'No game NOPE' })
     act(() => {
       focusManager.setFocused(false)
       focusManager.setFocused(true)
     })
     // Long enough for a refetch, had one started, to show.
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
-    expect(screen.getByRole('heading', { level: 1, name: 'No machine NOPE' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'No game NOPE' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(calls).toBe(1)
   })
@@ -121,7 +121,7 @@ describe('Machine', () => {
   it('tells a visitor that two outlets claim the machine, without asking them to fix it', async () => {
     serve(async () => json({ error: { code: 'ambiguous_assignment', message: 'two outlets' } }, 409))
     renderAt('/m/M0021')
-    expect(await screen.findByText('juice can’t tell which outlet this machine is on right now.')).toBeInTheDocument()
+    expect(await screen.findByText('juice can’t tell which outlet this game is on right now.')).toBeInTheDocument()
     expect(screen.queryByText(/Kasa/)).not.toBeInTheDocument()
   })
 
@@ -150,8 +150,8 @@ describe('Machine', () => {
     renderAt('/m/M0003')
     await screen.findByRole('heading', { level: 1, name: 'Comet' })
     const nav = screen.getByRole('navigation', { name: 'Main' })
-    expect(within(nav).getByRole('link', { name: 'Machines' })).toHaveAttribute('aria-current', 'page')
+    expect(within(nav).getByRole('link', { name: 'Games' })).toHaveAttribute('aria-current', 'page')
     expect(within(nav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
-    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Machines' })).toHaveAttribute('href', '/machines')
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Games' })).toHaveAttribute('href', '/games')
   })
 })
