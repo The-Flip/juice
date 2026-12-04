@@ -90,6 +90,17 @@ describe('tileNames', () => {
     ])
     expect([...names.values()]).toEqual(['Fireball', 'Fireball (Home)', 'Godzilla (Pro)', 'Godzilla (Premium)', 'Centipede'])
   })
+
+  it('keeps names apart when a whole name matches another game\'s shorter one', () => {
+    // "Shadow" twice, so both keep their whole names; and then "The Shadow"
+    // is also what the third game's shorter name reads.
+    const names = tileNames([
+      place({ asset_id: 'M0301', column: 1, row: 1, name: 'The Shadow' }),
+      place({ asset_id: 'M0302', column: 2, row: 1, name: 'Shadow (Gold)' }),
+      place({ asset_id: 'M0303', column: 3, row: 1, name: '(1994) The Shadow' }),
+    ])
+    expect([...names.values()]).toEqual(['The Shadow', 'Shadow (Gold)', '(1994) The Shadow'])
+  })
 })
 
 describe('shortenInMiddle', () => {
@@ -193,8 +204,8 @@ describe('textSizes', () => {
     expect(textSizes(12, 10)).toEqual([12, 11.5, 11, 10.5, 10])
   })
 
-  it('starts from a size between the steps', () => {
-    expect(textSizes(13.25, 12)).toEqual([13.25, 12.75, 12.25])
+  it('starts from a size between the steps, and still ends on the smallest', () => {
+    expect(textSizes(13.25, 12)).toEqual([13.25, 12.75, 12.25, 12])
   })
 
   it("is just the map's own size when that is the smallest already", () => {

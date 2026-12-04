@@ -34,10 +34,19 @@ export function floorTiles(map: FloorMap, games: readonly Game[]): Tile[] {
  */
 export function tileNames(places: readonly Place[]): Map<string, string> {
   const whole = (place: Place) => place.short_name || place.name || place.asset_id
-  const shorter = (place: Place) => trimmed(whole(place)) || whole(place)
-  const readers = new Map<string, number>()
-  for (const place of places) readers.set(shorter(place), (readers.get(shorter(place)) ?? 0) + 1)
-  return new Map(places.map((place) => [place.asset_id, readers.get(shorter(place)) === 1 ? shorter(place) : whole(place)]))
+  const names = new Map(places.map((place) => [place.asset_id, trimmed(whole(place)) || whole(place)]))
+  // A game given back its whole name can then read like another's shorter
+  // one, so look again until no shorter name is shared.
+  for (;;) {
+    const readers = new Map<string, number>()
+    for (const name of names.values()) readers.set(name, (readers.get(name) ?? 0) + 1)
+    const shared = places.filter((place) => {
+      const name = names.get(place.asset_id) ?? whole(place)
+      return (readers.get(name) ?? 0) > 1 && name !== whole(place)
+    })
+    if (shared.length === 0) return names
+    for (const place of shared) names.set(place.asset_id, whole(place))
+  }
 }
 
 /** A name without a leading "The" or anything in brackets. */
@@ -113,11 +122,14 @@ export function fitName<Size extends TextSize>(name: string, sizes: readonly [Si
 
 /**
  * The sizes a tile's text may be, in px, largest first: the map's own, then
- * half a pixel smaller at a time, down to `smallest`.
+ * half a pixel smaller at a time, and `smallest` last.
  */
 export function textSizes(own: number, smallest: number): [number, ...number[]] {
   const sizes: [number, ...number[]] = [own]
-  for (let step = 1; own - step * 0.5 >= smallest; step += 1) sizes.push(own - step * 0.5)
+  let last = own
+  for (; last - 0.5 >= smallest; last -= 0.5) sizes.push(last - 0.5)
+  // Ending on the smallest, when the steps from the map's own size miss it.
+  if (last > smallest) sizes.push(smallest)
   return sizes
 }
 
