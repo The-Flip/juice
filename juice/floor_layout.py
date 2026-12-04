@@ -5,12 +5,14 @@ including FlipFix games juice has no outlet for, so a place is keyed by FlipFix
 asset id, not by outlet. Columns count from the left and rows from the top,
 both from 1. The decisions behind it are in docs/app-v2/floor_map.md.
 
-Editing comes later (place, move, remove). Until then the layout is the seed
-below, loaded once into a database that has never had one (`Store.open`).
+The seed below is loaded once into a database that has never had one
+(`Store.open`); after that the layout is whatever the editor last saved
+(`PUT /api/v2/floor-map`), always replaced whole.
 """
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 
 
@@ -27,6 +29,15 @@ class FloorLayout:
     rows: int
     # In reading order: by row, then column.
     places: tuple[FloorPlace, ...]
+
+    def version(self) -> str:
+        """A name for this exact layout, so a save can say which one it was
+        based on. Derived from the layout rather than counted, so it needs no
+        storage of its own."""
+        text = f"{self.columns}x{self.rows};" + ";".join(
+            f"{p.asset_id}@{p.column},{p.row}" for p in in_reading_order(list(self.places))
+        )
+        return hashlib.sha256(text.encode()).hexdigest()[:16]
 
     def check(self) -> None:
         """Raise ValueError unless every game has one place, inside the room,

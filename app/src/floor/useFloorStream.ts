@@ -2,7 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { getJson, isJuiceAnswer } from '@/api/client'
 import { EVENTS_KEY, gameEventsKey } from '@/api/events'
-import type { InfrastructureList } from '@/api/schema'
+import { FLOOR_MAP_KEY } from '@/api/floorMap'
+import type { FloorMap, InfrastructureList } from '@/api/schema'
 import { startFloorStream } from './connection'
 import { useFloor } from './store'
 
@@ -33,6 +34,13 @@ export function useFloorStream() {
         },
         // A command that ended has its row in the audit log.
         (assetId) => void queryClient.invalidateQueries({ queryKey: gameEventsKey(assetId) }),
+        // The map is read once (src/api/floorMap.ts); a save is the one thing
+        // that changes it. Not again for a save it already holds: the one this
+        // device just made comes back in the save's own answer.
+        (version) => {
+          if (version !== null && queryClient.getQueryData<FloorMap>(FLOOR_MAP_KEY)?.version === version) return
+          void queryClient.invalidateQueries({ queryKey: FLOOR_MAP_KEY })
+        },
       ),
     [queryClient],
   )

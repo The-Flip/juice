@@ -1,6 +1,6 @@
 import { act, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { StreamFrame, Unreachable } from '@/api/schema'
+import type { FloorMap, StreamFrame, Unreachable } from '@/api/schema'
 import type { Game } from '@/domain/games'
 import { useFloor } from '@/floor/store'
 import { controlledStream, json, renderAt } from '@/test-render'
@@ -38,6 +38,7 @@ function serve(
 ) {
   const gamesReads = vi.fn<() => Promise<Response>>(games)
   const infrastructureReads = vi.fn<() => Promise<Response>>(async () => json({ infrastructure: unreachableNow }))
+  const floorMapReads = vi.fn<() => Promise<Response>>(async () => json(floorMap(2, 1)))
   const connections = { count: 0 }
   vi.stubGlobal(
     'fetch',
@@ -47,6 +48,7 @@ function serve(
       if (url === '/api/v2/machines') return gamesReads()
       if (url === '/api/v2/machines/M0021') return json(whirlwind)
       if (url === '/api/v2/infrastructure') return infrastructureReads()
+      if (url === '/api/v2/floor-map') return floorMapReads()
       if (url === '/api/v2/stream') {
         connections.count += 1
         return streams.shift()?.response ?? new Promise<Response>(() => {})
@@ -54,7 +56,23 @@ function serve(
       throw new Error(`unexpected fetch: ${url}`)
     }),
   )
-  return { gamesReads, connections, infrastructureReads }
+  return { gamesReads, connections, infrastructureReads, floorMapReads }
+}
+
+/** A 2 × 2 room with Whirlwind at the given column and row. */
+function floorMap(column: number, row: number): FloorMap {
+  return {
+    columns: 2,
+    rows: 2,
+    places: [{ asset_id: 'M0021', column, row, name: 'Whirlwind', short_name: null }],
+    version: `v-${column}-${row}`,
+    unplaced: [],
+  }
+}
+
+/** The column Whirlwind's tile stands in, as the grid places it. */
+function whirlwindColumn() {
+  return screen.getByRole('button', { name: /Whirlwind/ }).closest('li')?.style.gridColumn
 }
 
 /** What `GET /api/v2/infrastructure` answers. */
@@ -115,6 +133,66 @@ describe('the live floor', () => {
     // Re-reads are at least five seconds apart, and the hello's was the last.
     await act(() => vi.advanceTimersByTimeAsync(5_000))
     await vi.waitFor(() => expect(whirlwindRow()).toHaveTextContent('Locked on'))
+  })
+
+  it('reads the floor map again when the stream says someone saved it', async () => {
+    const stream = controlledStream()
+    const { floorMapReads } = serve([stream])
+    renderAt('/')
+    await screen.findByRole('button', { name: /Whirlwind/ })
+    expect(whirlwindColumn()).toBe('2')
+    await connect(stream)
+
+    floorMapReads.mockImplementation(async () => json(floorMap(1, 2)))
+    act(() => stream.send({ type: 'floor_map', seq: 2, version: 'v-1-2' }))
+    await vi.waitFor(() => expect(whirlwindColumn()).toBe('1'))
+  })
+
+  it('doesn’t read the floor map again for a save it already holds', async () => {
+    const stream = controlledStream()
+    const { floorMapReads } = serve([stream])
+    renderAt('/')
+    await screen.findByRole('button', { name: /Whirlwind/ })
+    await connect(stream)
+    const reads = floorMapReads.mock.calls.length
+
+    act(() => stream.send({ type: 'floor_map', seq: 2, version: 'v-2-1' }))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(floorMapReads.mock.calls.length).toBe(reads)
+  })
+
+  it('reads the floor map again on reconnecting, for a save made while the stream was down', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const first = controlledStream()
+    const second = controlledStream()
+    const { floorMapReads } = serve([first, second])
+    renderAt('/')
+    await screen.findByRole('button', { name: /Whirlwind/ })
+    act(() => first.send(hello))
+    await act(() => vi.advanceTimersByTimeAsync(20))
+
+    act(() => first.cut())
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+    // Saved elsewhere while this tablet's connection was gone: no frame reaches it.
+    floorMapReads.mockImplementation(async () => json(floorMap(1, 2)))
+    act(() => second.send(hello))
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    await vi.waitFor(() => expect(whirlwindColumn()).toBe('1'))
+  })
+
+  it('reads the floor map again after missing frames, since one may have been a save', async () => {
+    const stream = controlledStream()
+    const { floorMapReads } = serve([stream])
+    renderAt('/')
+    await screen.findByRole('button', { name: /Whirlwind/ })
+    await connect(stream)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+
+    floorMapReads.mockImplementation(async () => json(floorMap(1, 2)))
+    // Seq 2, the save, never arrived.
+    act(() => stream.send({ ...offTick, seq: 3 }))
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    await vi.waitFor(() => expect(whirlwindColumn()).toBe('1'))
   })
 
   it('keeps what juice can’t reach: from hello, then from each change', async () => {

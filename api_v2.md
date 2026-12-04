@@ -76,6 +76,7 @@ something actionable in it. Codes in use:
 | `ambiguous_assignment` | two live outlets claim one asset tag — a Kasa label typo |
 | `machine_locked` | a lock forbids this direction |
 | `relay_mismatch` | a lock asked for one way, the relay is the other (or unknown); `detail.relay` says which |
+| `layout_changed` | a floor-map save based on a layout someone has since replaced; `detail.version` is the current one |
 | `not_controllable` | outlet cannot be switched right now |
 | `command_in_flight` | a conflicting command is mid-dispatch |
 | `operation_in_progress` | a bulk operation is running |
@@ -240,8 +241,11 @@ fix the Kasa label rather than guessing.
 
 The room as a grid, and every game's place in it: the hub's floor map
 (`docs/app-v2/floor_map.md`). It includes FlipFix games juice has no outlet
-for, which no other route mentions. It changes only when the layout is edited,
-so read it once rather than on every resync.
+for, which no other route mentions. It changes only when the layout is saved,
+so read it once, and again when the stream sends a `floor_map` frame (§5)
+with a `version` other than the one you hold. A save made while you weren't
+listening sends you no frame, so read it again too on every `hello` and after
+a gap in `seq`, though not on every other resync.
 
 ```json
 {
@@ -251,6 +255,10 @@ so read it once rather than on every resync.
      "name": "Duck Locker (Claw Machine)", "short_name": "Duck Locker"},
     {"asset_id": "M0025", "column": 1, "row": 2,
      "name": "The Sports Zone", "short_name": null}
+  ],
+  "version": "3f9a0c41d2b87e65",
+  "unplaced": [
+    {"asset_id": "M0011", "name": "The Incredible Hulk", "short_name": "Hulk"}
   ]
 }
 ```
@@ -269,7 +277,35 @@ says nothing of it, so a client learns of it by reading the machines again,
 as it does on every reconnect; it changes too rarely (a game moving) to need
 more, and a flag in this payload, read once, would never learn of it at all.
 
+`unplaced` is every FlipFix game with no place, by asset id, for an editor to
+offer; it is empty before juice has first reached FlipFix. `version` names
+this exact layout; a save carries it.
+
 The same for every caller: where a game stands is not sensitive.
+
+### `PUT /api/v2/floor-map` — save the layout
+
+Operators only (`control_power`). The body is the **whole** layout, every
+place, and the `version` of the read it was edited from:
+
+```json
+{"version": "3f9a0c41d2b87e65",
+ "places": [{"asset_id": "M0037", "column": 1, "row": 1}, …]}
+```
+
+A game left out is taken off the map. The room's size is not the editor's to
+change. The answer is **200 with the map** as a read now gives it, new
+`version` included, and everyone on the stream is sent a `floor_map` frame
+(§5). Refused, changing nothing:
+
+- **409 `layout_changed`** when someone has saved since that read, with the
+  current `detail.version`. Read the map again; nothing is merged for you.
+- **400 `bad_request`** for a layout that cannot stand: two games on one spot,
+  one game twice, a spot outside the room.
+- **400 `unknown_machine`** for a game being placed that FlipFix doesn't know,
+  or any game being placed before juice has reached FlipFix, with
+  `detail.asset_ids`. A game already on the map may stay where it is (or
+  move) whether FlipFix knows it or not.
 
 ---
 
@@ -318,6 +354,13 @@ all null. Everyone receives it; `locked_by` is there for operators only.
 {"seq": 9, "type": "lock", "asset_id": "M0003", "lock_mode": "off",
  "lock_message": "Left flipper coil out",
  "locked_since": "2026-12-03T20:15:02+00:00", "locked_by": "dana@example.org"}
+```
+
+**`floor_map`** — the layout was saved (§4). It carries only the new
+`version`: read `GET /api/v2/floor-map` again. Everyone receives it.
+
+```json
+{"seq": 12, "type": "floor_map", "version": "a81c55e07f3d2b90"}
 ```
 
 **`resync_required`** — you fell behind and events were dropped. Refetch

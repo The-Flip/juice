@@ -124,12 +124,26 @@ class Place(Wire):
     short_name: str | None
 
 
+class UnplacedGame(Wire):
+    """A FlipFix game with no place on the map, for the editor to offer."""
+
+    asset_id: str
+    name: str
+    short_name: str | None
+
+
 class FloorMap(Wire):
     """The room as a grid, and every game's place in it, in reading order."""
 
     columns: int
     rows: int
     places: list[Place]
+    # Names this layout: a save carries the version it was based on, and is
+    # refused once another has replaced it.
+    version: str
+    # Every FlipFix game not in `places`, by asset id. Empty before juice has
+    # first reached FlipFix.
+    unplaced: list[UnplacedGame]
 
 
 # --- Bulk operations: /operations/*, the hello and the operation frame (§6) ---
@@ -309,6 +323,28 @@ class LockFrame(Wire, tag_field="type", tag="lock"):
     locked_by: str | None | UnsetType = UNSET
 
 
+class PlaceEdit(Wire):
+    asset_id: str
+    column: int
+    row: int
+
+
+class FloorMapEdit(Wire):
+    """`PUT /api/v2/floor-map`'s body: the whole layout, and the `version` of
+    the one it was edited from."""
+
+    version: str
+    places: list[PlaceEdit]
+
+
+class FloorMapFrame(Wire, tag_field="type", tag="floor_map"):
+    """The layout was saved: read `GET /api/v2/floor-map` again. Everyone is
+    sent it, since everyone sees the map."""
+
+    seq: int
+    version: str
+
+
 StreamFrame = (
     StreamHello
     | ReadingTick
@@ -317,6 +353,7 @@ StreamFrame = (
     | ResyncRequired
     | InfrastructureFrame
     | LockFrame
+    | FloorMapFrame
 )
 
 
@@ -373,6 +410,10 @@ class ErrorContext(Wire):
     requested_days: int | UnsetType = UNSET
     max_days: int | UnsetType = UNSET
     allowed: list[str] | UnsetType = UNSET
+    # layout_changed: the floor map's version now, to read again.
+    version: str | UnsetType = UNSET
+    # unknown_machine on a floor-map save: the asset ids FlipFix doesn't know.
+    asset_ids: list[str] | UnsetType = UNSET
 
 
 class ErrorDetail(Wire):
@@ -443,6 +484,8 @@ RESPONSES: dict[str, Any] = {
     # 200, the machine as it now stands.
     "PUT /api/v2/machines/{asset_id}/lock": Machine,
     "DELETE /api/v2/machines/{asset_id}/lock": Machine,
+    # 200, the map as it now stands.
+    "PUT /api/v2/floor-map": FloorMap,
     "GET /api/v2/power-events": PowerEventList,
     "GET /api/v2/operations/current": CurrentOperation,
     "GET /api/v2/operations/preview": OperationPlan,
@@ -453,5 +496,6 @@ RESPONSES: dict[str, Any] = {
 UNION_NAMES: dict[str, str] = {"GET /api/v2/stream": "StreamFrame"}
 
 # Shapes no single route owns, which the schema carries all the same: the 200
-# of a write that had nothing to do, and the error body every route can send.
-SHARED: list[Any] = [AlreadyThere, ErrorBody]
+# of a write that had nothing to do, the error body every route can send, and
+# the one request body the app builds that is more than a field or two.
+SHARED: list[Any] = [AlreadyThere, ErrorBody, FloorMapEdit]

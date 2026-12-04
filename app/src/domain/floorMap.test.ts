@@ -31,6 +31,8 @@ describe('floorTiles', () => {
     columns: 3,
     rows: 2,
     places: [place({ asset_id: 'M0013', column: 1, row: 1 }), place({ asset_id: 'M0025', column: 3, row: 2 })],
+    version: 'v1',
+    unplaced: [],
   }
 
   it('makes a game juice monitors a monitored tile, and the rest not monitored', () => {
@@ -139,6 +141,8 @@ describe('rowSizes', () => {
       columns: 2,
       rows: 4,
       places: [place({ asset_id: 'M0001', column: 1, row: 1 }), place({ asset_id: 'M0002', column: 2, row: 3 })],
+      version: 'v1',
+      unplaced: [],
     }
     expect(rowSizes(map)).toEqual(['game', 'empty', 'game', 'empty'])
   })
@@ -217,7 +221,7 @@ describe('textSizes', () => {
 })
 
 describe('openTile', () => {
-  const MAP: FloorMap = { columns: 2, rows: 1, places: [place({ asset_id: 'M1', column: 1, row: 1 }), place({ asset_id: 'M2', column: 2, row: 1 })] }
+  const MAP: FloorMap = { columns: 2, rows: 1, places: [place({ asset_id: 'M1', column: 1, row: 1 }), place({ asset_id: 'M2', column: 2, row: 1 })], version: 'v1', unplaced: [] }
   const tiles = floorTiles(MAP, [game('M1')])
 
   it('is the tile for the game in the address', () => {
@@ -235,30 +239,28 @@ describe('openTile', () => {
 
 describe('gameName', () => {
   /** The one tile on a one-game map. */
-  function only(map: FloorMap, games: Game[]) {
-    const [tile] = floorTiles(map, games)
+  function only(onlyPlace: Place, games: Game[]) {
+    const [tile] = floorTiles({ columns: 1, rows: 1, places: [onlyPlace], version: 'v1', unplaced: [] }, games)
     if (!tile) throw new Error('no tile')
     return tile
   }
 
   it("is juice's name for a juice game, in full", () => {
-    const tile = only(
-      { columns: 1, rows: 1, places: [place({ asset_id: 'M1', column: 1, row: 1, name: 'Godzilla (Premium)', short_name: 'Godzilla' })] },
+    const tile = only(place({ asset_id: 'M1', column: 1, row: 1, name: 'Godzilla (Premium)', short_name: 'Godzilla' }),
       [game('M1')],
     )
     expect(gameName(tile)).toBe('Game M1')
   })
 
   it("is FlipFix's full name for a game juice doesn't monitor, not the short one", () => {
-    const tile = only(
-      { columns: 1, rows: 1, places: [place({ asset_id: 'M1', column: 1, row: 1, name: 'Fireball (Home)', short_name: 'Fireball' })] },
+    const tile = only(place({ asset_id: 'M1', column: 1, row: 1, name: 'Fireball (Home)', short_name: 'Fireball' }),
       [],
     )
     expect(gameName(tile)).toBe('Fireball (Home)')
   })
 
   it('is the asset tag for a game nobody has named', () => {
-    const tile = only({ columns: 1, rows: 1, places: [place({ asset_id: 'M1', column: 1, row: 1, name: null })] }, [])
+    const tile = only(place({ asset_id: 'M1', column: 1, row: 1, name: null }), [])
     expect(gameName(tile)).toBe('M1')
   })
 })

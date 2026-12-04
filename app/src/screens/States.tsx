@@ -421,6 +421,8 @@ const MAP_EXAMPLE: Layout = {
     { asset_id: 'M0025', column: 1, row: 4, name: 'The Sports Zone', short_name: null },
     { asset_id: 'M0099', column: 2, row: 4, name: null, short_name: null },
   ],
+  version: 'v1',
+  unplaced: [],
 }
 
 const MAP_PLACE = { asset_id: 'M0018', column: 1, row: 1, name: 'Godzilla (Premium)', short_name: 'Godzilla' }

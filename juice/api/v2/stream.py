@@ -37,7 +37,16 @@ if TYPE_CHECKING:
 # Exactly the frames `wire.StreamFrame` types: a frame with no wire type is
 # one the web app has no generated type for. Add the type before the frame.
 V2_EVENT_TYPES = frozenset(
-    {"hello", "reading_tick", "command", "operation", "resync_required", "infrastructure", "lock"}
+    {
+        "hello",
+        "reading_tick",
+        "command",
+        "operation",
+        "resync_required",
+        "infrastructure",
+        "lock",
+        "floor_map",
+    }
 )
 
 # Renames applied on the way out. The v1 name stays on the bus untouched.
@@ -48,8 +57,8 @@ _RENAMES = {"readings": "reading_tick", "lock_change": "lock"}
 # public viewer, and so is a lock, whose message staff write for the floor to
 # read (it goes without who set it). Command and operation traffic names
 # people, and unreachable strips are operational detail (`/floor` sends
-# visitors none), so they stay out.
-PUBLIC_V2_EVENTS = frozenset({"hello", "reading_tick", "resync_required", "lock"})
+# visitors none), so they stay out. A saved layout is public: visitors see the map.
+PUBLIC_V2_EVENTS = frozenset({"hello", "reading_tick", "resync_required", "lock", "floor_map"})
 
 
 def project(

@@ -135,3 +135,13 @@ class TestTheStore:
             ]
         finally:
             con.close()
+
+
+def test_a_layout_names_itself_by_what_it_holds() -> None:
+    """The same places in any order are the same version; any move is a new one."""
+    a = FloorLayout(2, 2, (FloorPlace("M1", 1, 1), FloorPlace("M2", 2, 2)))
+    shuffled = FloorLayout(2, 2, (FloorPlace("M2", 2, 2), FloorPlace("M1", 1, 1)))
+    moved = FloorLayout(2, 2, (FloorPlace("M1", 1, 2), FloorPlace("M2", 2, 2)))
+    bigger = FloorLayout(3, 2, a.places)
+    assert a.version() == shuffled.version()
+    assert len({a.version(), moved.version(), bigger.version()}) == 3
