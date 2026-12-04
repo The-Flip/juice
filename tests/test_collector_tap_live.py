@@ -272,6 +272,67 @@ class TestAbsenceIsOffline:
 
         assert set(state.offline_since) == {DEV, OTHER}
 
+    async def test_a_strip_tap_no_longer_reports_is_forgotten(self, state, store) -> None:
+        """Taken out of tap's roster (unplugged and removed from its config),
+        a strip with no games on it stops being unreachable: there is nothing
+        left to go and look at. Its outlets stay in the store, so it would
+        otherwise be listed as unreachable for ever, restarts included."""
+        _plug(state, store, "A", device=OTHER)
+        reported: list[set[str] | None] = [{DEV, OTHER}]
+        clock = [NOW]
+        projector = LiveProjector(state, store, now=lambda: clock[0], reported=lambda: reported[0])
+        queue: asyncio.Queue = asyncio.Queue()
+        state.event_subscribers.add(queue)
+
+        clock[0] = NOW + timedelta(seconds=LIVE_STALE_S + 1)
+        assert projector.sweep() is True
+        assert OTHER in state.offline_since
+
+        reported[0] = {DEV}
+        assert projector.sweep() is True
+        assert OTHER not in state.offline_since
+        assert queue.qsize() == 2, "going, and being forgotten, are both news"
+        assert projector.sweep() is False
+
+    async def test_a_strip_tap_never_reported_is_not_unreachable(self, state, store) -> None:
+        """Known only from the store -- removed before this start -- and
+        absent from tap's roster: nothing to report."""
+        _plug(state, store, "A", device=OTHER)
+        clock = [NOW]
+        projector = LiveProjector(state, store, now=lambda: clock[0], reported=lambda: {DEV})
+
+        clock[0] = NOW + timedelta(seconds=LIVE_STALE_S + 1)
+        projector.sweep()
+
+        assert OTHER not in state.offline_since
+
+    async def test_a_strip_with_a_game_on_it_stays_unreachable_when_tap_drops_it(
+        self, state, store
+    ) -> None:
+        """A game is still assigned to one of its outlets: forgetting the strip
+        would leave the game showing its last reading as if all were well."""
+        plug = _plug(state, store, "A", device=OTHER)
+        state.assignments[plug] = ("Blackout", "M0013", 1980)
+        clock = [NOW]
+        projector = LiveProjector(state, store, now=lambda: clock[0], reported=lambda: {DEV})
+
+        clock[0] = NOW + timedelta(seconds=LIVE_STALE_S + 1)
+        projector.sweep()
+
+        assert OTHER in state.offline_since
+
+    async def test_until_tap_has_sent_its_roster_every_known_strip_is_watched(
+        self, state, store
+    ) -> None:
+        _plug(state, store, "A", device=OTHER)
+        clock = [NOW]
+        projector = LiveProjector(state, store, now=lambda: clock[0], reported=lambda: None)
+
+        clock[0] = NOW + timedelta(seconds=LIVE_STALE_S + 1)
+        projector.sweep()
+
+        assert OTHER in state.offline_since
+
     async def test_the_sweep_publishes_only_when_something_changed(self, state, store) -> None:
         _plug(state, store, "A")
         queue: asyncio.Queue = asyncio.Queue()

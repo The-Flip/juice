@@ -645,10 +645,14 @@ class LiveProjector:
         *,
         now: Callable[[], datetime] | None = None,
         publish_interval_s: float = LIVE_PUBLISH_INTERVAL_S,
+        reported: Callable[[], set[str] | None] | None = None,
     ) -> None:
         self._state = state
         self._store = store
         self._now = now or (lambda: datetime.now(UTC))
+        # The strips tap says it has (`TapControl.reported_devices`), or None
+        # until it has said: then every strip juice knows is watched.
+        self._reported = reported or (lambda: None)
         self._started = self._now()
         self._inflight: asyncio.Task[None] | None = None
         self._inflight_since: datetime | None = None
@@ -799,6 +803,23 @@ class LiveProjector:
             self._held_tick.cancel()
         self._held_tick = None
 
+    def _watched(self) -> set[str]:
+        """The strips whose silence means unreachable. Every one juice knows
+        until tap has sent its roster; after that, the ones tap reports, and
+        any with a game on it. A strip out of the roster with no game is one
+        that was taken away: its outlets stay in the store, and would
+        otherwise be unreachable for good, restarts included. One with a game
+        stays, so that game reads unreachable rather than as it last was."""
+        state = self._state
+        known = {info[0] for info in state.plugs.values()} | set(self.last_seen)
+        reported = self._reported()
+        if reported is None:
+            return known
+        with_games = {
+            info[0] for plug_id, info in state.plugs.items() if plug_id in state.assignments
+        }
+        return reported | with_games
+
     def sweep(self, now: datetime | None = None) -> bool:
         """Take devices unseen for `LIVE_STALE_S` offline. True if any changed."""
         now = now or self._now()
@@ -816,8 +837,15 @@ class LiveProjector:
                 (now - self._inflight_since).total_seconds(),
             )
             self._inflight.cancel()
-        devices = {info[0] for info in state.plugs.values()} | set(self.last_seen)
+        devices = self._watched()
         changed = False
+        for device_id in sorted(set(state.offline_since) - devices):
+            # Out of tap's roster with no game on it: removed, not broken.
+            del state.offline_since[device_id]
+            log.info(
+                "Device %s is no longer in tap's roster; no longer reported unreachable", device_id
+            )
+            changed = True
         for device_id in sorted(devices):
             if device_id in state.offline_since:
                 continue
@@ -887,6 +915,8 @@ class _Session:
     tap_id: str
     send: Sender
     devices: set[str] = field(default_factory=set)
+    # Whether `devices` is a roster tap sent, rather than the empty set it starts as.
+    rostered: bool = False
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -994,6 +1024,13 @@ class TapControl:
         session = self._sessions.get(tap_id)
         if session is not None:
             session.devices = set(device_ids)
+            session.rostered = True
+
+    def reported_devices(self) -> set[str] | None:
+        """Every strip the connected taps say they have, or None until one has
+        sent its roster: nothing heard is not the same as no strips."""
+        rosters = [session.devices for session in self._sessions.values() if session.rostered]
+        return set().union(*rosters) if rosters else None
 
     def resolve(self, result: tuple[str, str, str | None]) -> None:
         command_id, status, error = result

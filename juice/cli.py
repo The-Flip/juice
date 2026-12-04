@@ -460,7 +460,7 @@ async def _serve(
         floor_state = FloorState()
         rollups = RollupWorker(store)
         control = TapControl()
-        projector = LiveProjector(floor_state, store)
+        projector = LiveProjector(floor_state, store, reported=control.reported_devices)
         runner = await start_server(
             floor_state,
             store,
