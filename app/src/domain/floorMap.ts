@@ -2,6 +2,7 @@
 // the place it stands, as plain functions.
 import type { FloorMap, Place } from '@/api/schema'
 import type { Game } from '@/domain/games'
+import { lockLabel } from './games'
 import { statusLabel, type Status } from './status'
 
 /**
@@ -145,6 +146,12 @@ export function rowSizes(map: FloorMap): RowSize[] {
 /** The game whose sheet is open: the one the address names, if it is on the map. */
 export function openTile(tiles: readonly Tile[], assetId: string | null): Tile | null {
   return tiles.find((tile) => tile.place.asset_id === assetId) ?? null
+}
+
+/** What a screen reader hears after a juice game's name on its tile: its status, and its lock, which the tile shows as an icon. */
+export function tileStatusText(game: Game): string {
+  const lock = lockLabel(game.lock_mode)
+  return `, ${statusLabel(game.status)}${lock ? `, ${lock.toLowerCase()}` : ''}`
 }
 
 /** A game's name in full, as its sheet heads it: never the short one a tile makes do with. */

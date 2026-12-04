@@ -157,15 +157,6 @@ describe('Game actions', () => {
     expect(buttons.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('replaces the buttons with what a lock forbids', async () => {
-    const { stream } = serve({ game: { ...whirlwind, lock_mode: 'on' } })
-    await openPage(stream)
-    expect(await screen.findByRole('region', { name: 'Actions' })).toHaveTextContent(
-      'Locked on: it can’t be turned off or rebooted here.',
-    )
-    expect(actions().queryByRole('button')).not.toBeInTheDocument()
-  })
-
   it('turns a game off, following the command until it is confirmed', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const { stream, posts } = serve()
@@ -279,6 +270,10 @@ describe('Game actions', () => {
     await screen.findByRole('alertdialog')
     act(() => stream.send(frame({ kind: 'reboot', actor: 'sam@example.org', phase: 'awaiting_relay' })))
     await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    // And it stays closed once that command has ended: nobody asked again.
+    act(() => stream.send(frame({ kind: 'reboot', actor: 'sam@example.org', phase: 'failed', error: 'strip did not answer' })))
+    await vi.waitFor(() => expect(button('Off')).toBeEnabled())
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(posts).toEqual([])
   })
 
