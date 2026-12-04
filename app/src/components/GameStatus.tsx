@@ -1,8 +1,8 @@
-import { Lock } from 'lucide-react'
 import type { Game } from '@/domain/games'
+import { LockNote } from '@/components/LockNote'
 import { StatusChip } from '@/components/StatusChip'
 import { asOfText } from '@/domain/clock'
-import { activityNote, drawText, lockLabel, statusSinceText } from '@/domain/games'
+import { activityNote, drawText, statusSinceText } from '@/domain/games'
 
 /**
  * A game's status as its own page shows it: the status as the headline,
@@ -13,7 +13,6 @@ import { activityNote, drawText, lockLabel, statusSinceText } from '@/domain/gam
 export function GameStatus({ game, now, asOf }: { game: Game; now: number; asOf: number | null }) {
   const since = statusSinceText(game, now)
   const note = activityNote(game)
-  const lock = lockLabel(game.lock_mode)
   return (
     <section aria-label="Status" className="space-y-1 rounded-md border p-4">
       <p className="text-3xl font-semibold">
@@ -21,12 +20,7 @@ export function GameStatus({ game, now, asOf }: { game: Game; now: number; asOf:
       </p>
       {since && <p className="text-lg">{since}</p>}
       {note && <p className="text-muted-foreground">{note}</p>}
-      {lock && (
-        <p className="inline-flex items-center gap-1 font-medium">
-          <Lock aria-hidden className="size-4" />
-          {lock}
-        </p>
-      )}
+      <LockNote game={game} now={now} />
       <dl className="mt-3 flex gap-2 border-t pt-3">
         <dt className="text-muted-foreground">Draw now</dt>
         <dd className="font-medium">{drawText(game.draw_watts)}</dd>

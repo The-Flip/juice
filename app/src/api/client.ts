@@ -29,12 +29,12 @@ export async function getJson<T>(path: string): Promise<T> {
 const POST_TIMEOUT_MS = 30_000
 
 /**
- * POSTs `body` as JSON; resolves with the response for the caller to read by
- * its status. Rejects with a DOMException named TimeoutError after 30 s.
+ * Sends a write, `body` as JSON; resolves with the response for the caller to
+ * read by its status. Rejects with a DOMException named TimeoutError after 30 s.
  */
-export async function postJson(path: string, body?: unknown): Promise<Response> {
+export async function sendJson(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<Response> {
   const response = await fetch(path, {
-    method: 'POST',
+    method,
     signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     headers: { accept: 'application/json', 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -69,7 +69,7 @@ export function isJuiceAnswer(error: unknown): boolean {
  * its own way. An answer came: the session ended, the account may not, or
  * another error with its message (juice refusing for its own reason, or a 5xx
  * from juice or the proxy in front of it). Or none did: not in time
- * (`postJson`'s timeout), not at all, or something nobody expected.
+ * (`sendJson`'s timeout), not at all, or something nobody expected.
  */
 export type RequestProblem =
   | { kind: 'session_ended' | 'not_allowed' | 'answered'; error: ApiError }

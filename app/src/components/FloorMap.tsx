@@ -7,10 +7,11 @@ import {
   type CSSProperties,
   type RefObject,
 } from 'react'
+import { Lock } from 'lucide-react'
 import type { FloorMap as Layout } from '@/api/schema'
-import { fitName, gameName, rowSizes, textSizes, tileNames, type TextSize, type Tile } from '@/domain/floorMap'
+import { fitName, gameName, rowSizes, textSizes, tileNames, tileStatusText, type TextSize, type Tile } from '@/domain/floorMap'
 import type { Game } from '@/domain/games'
-import { statusColour, statusLabel, statusTextColour } from '@/domain/status'
+import { statusColour, statusTextColour } from '@/domain/status'
 import { useGameNow } from '@/floor/store'
 import { GAP, mapSize } from '@/components/mapSize'
 
@@ -168,14 +169,17 @@ function MonitoredTile({
   button: ComponentProps<'button'>
   className: string
 }) {
-  const { status } = useGameNow(read)
+  const game = useGameNow(read)
+  const { status } = game
   return (
     <button
       {...button}
       style={{ ...button.style, backgroundColor: statusColour(status), color: statusTextColour(status) }}
-      className={className}
+      className={`relative ${className}`}
     >
-      <TileText {...text} after={`, ${statusLabel(status)}`} />
+      <TileText {...text} after={tileStatusText(game)} />
+      {/* Its colour is still its status; the message waits in its sheet. */}
+      {game.lock_mode && <Lock aria-hidden className="absolute top-0.5 right-0.5 size-3" />}
     </button>
   )
 }

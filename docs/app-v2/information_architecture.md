@@ -187,13 +187,19 @@ here, and the front desk can reboot from it.
 1. **Status** in large type, with how long it has been that way, and the
    reason when juice cannot say more ("uncalibrated — play time not
    measurable").
-2. **Actions:** On, Off, Reboot, and **Lock** (lock on / lock off / unlock).
-   A command in progress shows *pending → confirmed / failed*, with the retry
-   count, and disables the buttons; a reboot while the game is in play asks
-   first. A locked game shows who locked it and when, and its On, Off and
-   Reboot are replaced by Unlock: the server refuses a reboot of a locked
-   game in either direction, and refuses power in the direction the lock
-   forbids.
+2. **Actions:** On, Off, Reboot, and **Lock**. A command in progress shows
+   *pending → confirmed / failed*, with the retry count, and disables the
+   buttons; a reboot while the game is in play asks first. Lock pins the
+   game the way its outlet is now ("Lock Junk Yard off?"), with an optional
+   message of up to 200 characters; to lock a running game off, turn it off
+   first. It waits for a relay juice can vouch for, so it is greyed out
+   while a command is under way and while juice can't reach the game. A
+   locked game's On, Off and Reboot are replaced by **Unlock**, one tap with
+   no question: the server refuses a reboot of a locked game in either
+   direction, and power in the direction the lock forbids. With the status,
+   the lock says which way, by whom and when ("Locked off by Dana · 2 min
+   ago"), and its message. The message is for everyone; who locked it, only
+   for someone signed in.
 3. **Who did what recently:** the last few power events with actor and time
    ("Dana turned this off 2 min ago"), so two people converging on one game
    can see what has been tried.
@@ -320,8 +326,8 @@ or a server change to make before building the screen that depends on it.
 
 1. **Lock and unlock.** Closed: `PUT` / `DELETE /api/v2/machines/{id}/lock`
    (`api_v2.md` §6, "Locks"), with who, when and an optional public message,
-   a `lock` stream frame, and lock rows in the audit log. The app doesn't use
-   them yet.
+   a `lock` stream frame, and lock rows in the audit log, used by the Game
+   screen and its sheet (§4 "Game" item 2).
 2. **Outlet assignment.** The README says administrators, maintainers and
    front desk will adjust assignments. Today assignment is driven entirely by
    the Kasa outlet alias, and `user_needs.md` J7 deliberately says the UI

@@ -8,8 +8,8 @@ import {
   asksFirst,
   commandLine,
   currentCommand,
-  lockText,
   gameActions,
+  newerNotice,
   refusalText,
   pressNotice,
   isSending,
@@ -65,35 +65,43 @@ describe('gameActions', () => {
     expect(gameActions({ ...game, lock_mode: 'off' }, null, operator)).toEqual({ kind: 'locked', mode: 'off' })
   })
 
-  it('greys out On while the outlet is on', () => {
+  it('greys out On while the outlet is on, and would lock it on', () => {
     expect(gameActions(game, null, operator)).toEqual({
       kind: 'buttons',
       enabled: { turn_on: false, turn_off: true, reboot: true },
+      lockAs: 'on',
     })
   })
 
-  it('greys out Off and Reboot while the outlet is off', () => {
+  it('greys out Off and Reboot while the outlet is off, and would lock it off', () => {
     expect(gameActions({ ...game, relay: 'off' }, null, operator)).toEqual({
       kind: 'buttons',
       enabled: { turn_on: true, turn_off: false, reboot: false },
+      lockAs: 'off',
     })
   })
 
-  it('leaves all three to try when juice can’t tell whether the outlet is on', () => {
+  it('leaves all three to try when juice can’t tell whether the outlet is on, but can’t lock it', () => {
     expect(gameActions({ ...game, relay: null }, null, operator)).toEqual({
       kind: 'buttons',
       enabled: { turn_on: true, turn_off: true, reboot: true },
+      lockAs: null,
     })
   })
 
-  it('greys out all three while a command is under way, and not once it has ended', () => {
+  it('can’t lock a game juice can’t reach: the relay it last saw may not be the relay now', () => {
+    expect(gameActions({ ...game, status: 'unreachable' }, null, operator)).toMatchObject({ lockAs: null })
+  })
+
+  it('greys out all four while a command is under way, and not once it has ended', () => {
     const none = { turn_on: false, turn_off: false, reboot: false }
     for (const phase of ['accepted', 'dispatching', 'retrying', 'awaiting_relay'] as const) {
-      expect(gameActions(game, command({ phase }), operator)).toEqual({ kind: 'buttons', enabled: none })
+      expect(gameActions(game, command({ phase }), operator)).toEqual({ kind: 'buttons', enabled: none, lockAs: null })
     }
     expect(gameActions(game, command({ phase: 'failed' }), operator)).toEqual({
       kind: 'buttons',
       enabled: { turn_on: false, turn_off: true, reboot: true },
+      lockAs: 'on',
     })
   })
 })
@@ -249,6 +257,19 @@ describe('currentCommand', () => {
   })
 })
 
+describe('newerNotice', () => {
+  const press = { text: 'Already off.', tone: 'done', at: 1_000 } as const
+  const lock = { text: 'It’s on now, so it wasn’t locked.', tone: 'problem', at: 2_000 } as const
+
+  it('says whichever came last: a press’s answer, or a lock’s', () => {
+    expect(newerNotice(press, lock)).toBe(lock)
+    expect(newerNotice({ ...press, at: 3_000 }, lock)).toEqual({ ...press, at: 3_000 })
+    expect(newerNotice(null, lock)).toBe(lock)
+    expect(newerNotice(press, null)).toBe(press)
+    expect(newerNotice(null, null)).toBeNull()
+  })
+})
+
 describe('shownLine', () => {
   const me = 'dana@example.org'
   it('shows whichever is newer: a notice from pressing a button, or word of the command', () => {
@@ -304,13 +325,6 @@ describe('refusalText', () => {
     expect(refusalText(new TypeError('Failed to fetch'), 'turn_on')).toBe(
       'Couldn’t reach juice, so it may not have been sent. Check the status.',
     )
-  })
-})
-
-describe('lockText', () => {
-  it('says what each lock forbids', () => {
-    expect(lockText('on')).toBe('Locked on: it can’t be turned off or rebooted here.')
-    expect(lockText('off')).toBe('Locked off: it can’t be turned on or rebooted here.')
   })
 })
 

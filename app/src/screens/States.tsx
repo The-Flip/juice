@@ -18,6 +18,7 @@ import { StatusChip } from '@/components/StatusChip'
 import { SessionEndedBanner } from '@/components/SessionEndedBanner'
 import { recentEntries, recentLoadProblem } from '@/domain/events'
 import { planText, startRefusalText, type HeardOperation, type OpenAndClose, type StopButton } from '@/domain/operations'
+import { lockRefusalText } from '@/domain/locks'
 import { commandLine, hasEnded, refusalText, type Kind, type Phase, type TrackedCommand } from '@/domain/commands'
 import { STATUSES, statusLabel, type Status } from '@/domain/status'
 import { floorTiles, type Tile } from '@/domain/floorMap'
@@ -67,7 +68,7 @@ export function States() {
         </Example>
       </Section>
       <Section title="Floor map">
-        <Example label="every status; not monitored; a long name, shortened in the middle; a game nobody has named; an empty row at half height">
+        <Example label="every status, Off locked off and Powered locked on; not monitored; a long name, shortened in the middle; a game nobody has named; an empty row at half height">
           <FloorMap layout={MAP_EXAMPLE} tiles={floorTiles(MAP_EXAMPLE, MAP_GAMES)} open={null} clearance={null} onOpen={ignore} />
         </Example>
         <Example label="one game open: outlined">
@@ -101,6 +102,9 @@ export function States() {
                 relay: 'off',
                 draw_watts: 0,
                 lock_mode: 'off',
+                lock_message: 'Waiting on a new playfield glass',
+                locked_by: 'lee@example.org',
+                locked_since: minutesAgo(now, 60 * 26),
                 status_since: minutesAgo(now, 60 * 26),
                 strip: 'Strip 2',
                 outlet: 6,
@@ -191,9 +195,44 @@ export function States() {
             asOf={now}
           />
         </Example>
-        <Example label="locked off, a day off">
+        <Example label="locked off by someone, with the longest message">
           <GameStatus
-            game={example({ status: 'off', activity: null, relay: 'off', draw_watts: 0, lock_mode: 'off', status_since: minutesAgo(now, 60 * 26) })}
+            game={example({
+              status: 'off',
+              activity: null,
+              relay: 'off',
+              draw_watts: 0,
+              lock_mode: 'off',
+              lock_message: // Near the 200 juice keeps.
+              'Left flipper coil burnt out and the replacement is on order. Please don’t turn it on until it’s fitted: it blows the playfield fuse. Ask Dana or Lee at the front desk if you need it for an event.',
+              locked_by: 'lee@example.org',
+              locked_since: minutesAgo(now, 60 * 26),
+              status_since: minutesAgo(now, 60 * 26),
+            })}
+            now={now}
+            asOf={now}
+          />
+        </Example>
+        <Example label="locked on, to a visitor: no who, no message">
+          <GameStatus
+            game={example({ lock_mode: 'on', locked_since: minutesAgo(now, 5) })}
+            now={now}
+            asOf={now}
+          />
+        </Example>
+        <Example label="locked off by juice, after an overload">
+          <GameStatus
+            game={example({
+              status: 'off',
+              activity: null,
+              relay: 'off',
+              draw_watts: 0,
+              lock_mode: 'off',
+              lock_message: 'Drew too much power: 812 W sustained against a 140 W baseline',
+              locked_by: 'system',
+              locked_since: minutesAgo(now, 3),
+              status_since: minutesAgo(now, 3),
+            })}
             now={now}
             asOf={now}
           />
@@ -201,15 +240,17 @@ export function States() {
       </Section>
       <Section title="Game actions">
         <ActionsExample label="on, nothing under way">
-          <ActionsPanel game={example({})} actions={buttons({ turn_on: false })} line={null} sending={false} onPress={ignore} />
+          <ActionsPanel game={example({})} actions={buttons({ turn_on: false })} line={null} sending={false} onPress={ignore}
+            onLock={ignore} />
         </ActionsExample>
         <ActionsExample label="off, nothing under way">
           <ActionsPanel
             game={example({ status: 'off', relay: 'off' })}
-            actions={buttons({ turn_off: false, reboot: false })}
+            actions={buttons({ turn_off: false, reboot: false }, 'off')}
             line={null}
             sending={false}
             onPress={ignore}
+            onLock={ignore}
           />
         </ActionsExample>
         {COMMAND_EXAMPLES.map(([label, phase, over]) => (
@@ -220,6 +261,7 @@ export function States() {
               line={commandLine(trackedExample(phase, over), 'dana@example.org')}
               sending={false}
               onPress={ignore}
+            onLock={ignore}
             />
           </ActionsExample>
         ))}
@@ -238,6 +280,7 @@ export function States() {
             }}
             sending={false}
             onPress={ignore}
+            onLock={ignore}
           />
         </ActionsExample>
         <ActionsExample label="refused: the collector is offline">
@@ -253,6 +296,7 @@ export function States() {
             }}
             sending={false}
             onPress={ignore}
+            onLock={ignore}
           />
         </ActionsExample>
         <ActionsExample label="no answer from juice">
@@ -262,14 +306,45 @@ export function States() {
             line={{ tone: 'problem', text: refusalText(new TypeError('Failed to fetch'), 'turn_off') }}
             sending={false}
             onPress={ignore}
+            onLock={ignore}
           />
         </ActionsExample>
-        <ActionsExample label="locked on, locked off">
-          <ActionsPanel game={example({})} actions={{ kind: 'locked', mode: 'on' }} line={null} sending={false} onPress={ignore} />
-          <ActionsPanel game={example({})} actions={{ kind: 'locked', mode: 'off' }} line={null} sending={false} onPress={ignore} />
+        <ActionsExample label="juice can’t reach it: Lock greyed out">
+          <ActionsPanel
+            game={example({ status: 'unreachable' })}
+            actions={buttons({}, null)}
+            line={null}
+            sending={false}
+            onPress={ignore}
+            onLock={ignore}
+          />
+        </ActionsExample>
+        <ActionsExample label="lock refused: switched meanwhile">
+          <ActionsPanel
+            game={example({})}
+            actions={buttons({ turn_on: false })}
+            line={{ tone: 'problem', text: lockRefusalText(new ApiError(409, 'relay_mismatch', 'relay is on', { relay: 'on' }), 'lock') }}
+            sending={false}
+            onPress={ignore}
+            onLock={ignore}
+          />
+        </ActionsExample>
+        <ActionsExample label="locked: Unlock">
+          <ActionsPanel game={example({})} actions={{ kind: 'locked', mode: 'off' }} line={null} sending={false} onPress={ignore} onLock={ignore} />
+        </ActionsExample>
+        <ActionsExample label="unlock refused">
+          <ActionsPanel
+            game={example({})}
+            actions={{ kind: 'locked', mode: 'on' }}
+            line={{ tone: 'problem', text: lockRefusalText(new ApiError(500, 'internal', 'the store is read-only'), 'unlock') }}
+            sending={false}
+            onPress={ignore}
+            onLock={ignore}
+          />
         </ActionsExample>
         <ActionsExample label="signed in without power control">
-          <ActionsPanel game={example({})} actions={{ kind: 'not_allowed' }} line={null} sending={false} onPress={ignore} />
+          <ActionsPanel game={example({})} actions={{ kind: 'not_allowed' }} line={null} sending={false} onPress={ignore}
+            onLock={ignore} />
         </ActionsExample>
       </Section>
       <Section title="Open and close">
@@ -362,7 +437,15 @@ function SheetExample({ tile }: { tile: Tile }) {
 }
 
 const MAP_GAMES: Game[] = [
-  ...STATUSES.map((status, i) => example({ asset_id: `S${i}`, name: statusLabel(status), status })),
+  // Off locked off, and Powered locked on.
+  ...STATUSES.map((status, i) =>
+    example({
+      asset_id: `S${i}`,
+      name: statusLabel(status),
+      status,
+      lock_mode: status === 'off' ? 'off' : status === 'powered' ? 'on' : null,
+    }),
+  ),
   example({ asset_id: 'M0028', name: 'Indiana Jones: The Pinball Adventure', status: 'playing', activity: 'playing' }),
 ]
 
@@ -385,11 +468,11 @@ function example(fields: Partial<Game>): Game {
   }
 }
 
-function buttons(off: Partial<Record<Kind, false>>) {
-  return { kind: 'buttons', enabled: { turn_on: true, turn_off: true, reboot: true, ...off } } as const
+function buttons(off: Partial<Record<Kind, false>>, lockAs: 'on' | 'off' | null = 'on') {
+  return { kind: 'buttons', enabled: { turn_on: true, turn_off: true, reboot: true, ...off }, lockAs } as const
 }
 
-const busy = { kind: 'buttons', enabled: { turn_on: false, turn_off: false, reboot: false } } as const
+const busy = { kind: 'buttons', enabled: { turn_on: false, turn_off: false, reboot: false }, lockAs: null } as const
 
 /** A command in each phase worth seeing, with what makes that example. */
 const COMMAND_EXAMPLES: [string, Phase, Partial<TrackedCommand>][] = [

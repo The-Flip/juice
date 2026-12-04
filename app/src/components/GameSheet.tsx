@@ -1,12 +1,12 @@
-import { Lock } from 'lucide-react'
 import { useCallback, type CSSProperties } from 'react'
 import { Link } from 'react-router'
 import type { Game } from '@/domain/games'
 import { GameActions } from '@/components/GameActions'
+import { LockNote } from '@/components/LockNote'
 import { StatusChip } from '@/components/StatusChip'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { gameName, NOT_MONITORED_TEXT, type Tile } from '@/domain/floorMap'
-import { lockLabel, gamePath, statusSinceText, wiringText } from '@/domain/games'
+import { gamePath, statusSinceText, wiringText } from '@/domain/games'
 import { useGameNow } from '@/floor/store'
 import { useNow } from '@/lib/useNow'
 
@@ -106,8 +106,8 @@ export function GameSheetBody({ tile, readAt }: { tile: Tile; readAt: number }) 
  */
 function MonitoredContents({ game: read, readAt }: { game: Game; readAt: number }) {
   const game = useGameNow(read)
-  const since = statusSinceText(game, useNow())
-  const lock = lockLabel(game.lock_mode)
+  const now = useNow()
+  const since = statusSinceText(game, now)
   const wiring = wiringText(game)
   return (
     <>
@@ -122,12 +122,7 @@ function MonitoredContents({ game: read, readAt }: { game: Game; readAt: number 
             <StatusChip status={game.status} large />
           </p>
           {since && <p className="text-lg md:text-xl">{since}</p>}
-          {lock && (
-            <p className="inline-flex items-center gap-1 font-medium">
-              <Lock aria-hidden className="size-4" />
-              {lock}
-            </p>
-          )}
+          <LockNote game={game} now={now} />
           {wiring && <p className="text-muted-foreground">{wiring}</p>}
         </div>
       </SheetDescription>

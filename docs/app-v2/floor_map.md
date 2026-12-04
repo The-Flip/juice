@@ -56,7 +56,13 @@ this document wins.
 
 ### Tiles
 
-- **A tile shows the game's name and nothing else.** Status is its colour.
+- **A tile shows the game's name and nothing else**, but for a lock. Status
+  is its colour.
+- **A locked game's tile has a small lock in its corner** (December 2026), in
+  the tile's own text colour, so its status still reads from across the room.
+  A screen reader hears which way ("Junk Yard, Off, locked off"). Why it is
+  locked waits in its sheet, which shows the lock's message to everyone,
+  signed in or not, and who locked it to someone signed in.
 - **Names are FlipFix's names**, the same as everywhere else in the app.
   FlipFix keeps a **short name** for many games ("Godzilla" for "Godzilla
   (Premium)", "Push-On" for "Push-On: The Prophets of the Extra-Life"), and a
@@ -101,8 +107,8 @@ this document wins.
   The user's word for the outlet was "plug"; the app says outlet
   (`app/CLAUDE.md`, one word per concept).
 - **The game's name in the sheet links to its page** (`/m/:asset_id`).
-- The sheet's buttons are the **On, Off and Reboot** from the game's page, with the
-  same command lifecycle, locks and refusals. Reuse that component; don't
+- The sheet's buttons are the **On, Off, Reboot and Lock** (or Unlock) from
+  the game's page, with the same command lifecycle, locks and refusals. Reuse that component; don't
   build a second one. They sit at the bottom of the sheet, within reach of a
   thumb (the game's page has them above the status). A press belongs to
   its game, not to the sheet: switch to another game mid-press and back,
@@ -251,4 +257,3 @@ now, it is a juice game on the map with no change to the layout.
   shortened: in the fixture, "Tales of the Arabian Nights" at 360 and 375 px,
   and "Getaway: High Speed II" at 375 × 667. FlipFix short names would do
   better.
-- **Locked games.** How a locked tile looks on the map isn't decided.

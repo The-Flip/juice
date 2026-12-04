@@ -588,4 +588,17 @@ test.describe('switching Jurassic Park', () => {
     // Nothing to scroll inside it.
     expect(await open.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(true)
   })
+
+  test('four buttons across the narrowest phone each show their whole label', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.goto('/app/')
+    await signIn(page)
+    await openSheet(page, 'Jurassic Park')
+    const buttons = sheet(page, 'Jurassic Park').getByRole('region', { name: 'Actions' }).getByRole('button')
+    await expect(buttons).toHaveCount(4)
+    const clipped = await buttons.evaluateAll((all) =>
+      all.filter((button) => button.scrollWidth > button.clientWidth).map((button) => button.textContent),
+    )
+    expect(clipped).toEqual([])
+  })
 })

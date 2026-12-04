@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { FloorMap, Place } from '@/api/schema'
 import type { Game } from '@/domain/games'
 import { statusColour, STATUSES } from './status'
-import { fitName, floorTiles, gameName, MAP_KEY, openTile, rowSizes, shortenInMiddle, textSizes, tileNames, wrapsWithin } from './floorMap'
+import { fitName, floorTiles, gameName, MAP_KEY, tileStatusText, openTile, rowSizes, shortenInMiddle, textSizes, tileNames, wrapsWithin } from './floorMap'
 
 function place(fields: Partial<Place> & Pick<Place, 'asset_id' | 'column' | 'row'>): Place {
   return { name: `Game ${fields.asset_id}`, short_name: null, ...fields }
@@ -269,5 +269,13 @@ describe('MAP_KEY', () => {
     expect(new Set(colours)).toEqual(new Set(STATUSES.map(statusColour)))
     expect(colours).toHaveLength(new Set(colours).size)
     expect(MAP_KEY.filter((entry) => entry.status === null).map((entry) => entry.label)).toEqual(['Not monitored by juice'])
+  })
+})
+
+describe('tileStatusText', () => {
+  it('says a game’s status after its name, and its lock if it has one', () => {
+    expect(tileStatusText({ ...game('M0001'), status: 'playing' })).toBe(', Playing')
+    expect(tileStatusText({ ...game('M0001'), status: 'off', lock_mode: 'off' })).toBe(', Off, locked off')
+    expect(tileStatusText({ ...game('M0001'), status: 'powered', lock_mode: 'on' })).toBe(', Powered, locked on')
   })
 })

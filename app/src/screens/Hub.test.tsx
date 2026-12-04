@@ -108,6 +108,14 @@ describe('the floor map on the hub', () => {
     buttons.forEach((button, i) => expect(button).toHaveAccessibleName(spoken[i]))
   })
 
+  it('says on the tile that a game is locked, and which way, and only in its sheet why', async () => {
+    serve({ games: async () => json({ machines: [GAMES[0], { ...GAMES[1], lock_mode: 'off', lock_message: 'Coil out' }] }) })
+    renderAt('/')
+    const map = await floorMap()
+    expect(within(map).getByRole('button', { name: 'Godzilla (Premium), Playing, locked off' })).not.toHaveTextContent('Coil out')
+    expect(within(map).getByRole('button', { name: 'Blackout, No draw' })).toBeInTheDocument()
+  })
+
   it('stands each game in its column and row', async () => {
     serve()
     renderAt('/')
@@ -216,10 +224,11 @@ describe("a game's sheet", () => {
   })
 
   it('says when a game is locked', async () => {
-    serve({ games: async () => json({ machines: [GAMES[0], { ...GAMES[1], lock_mode: 'off' }] }) })
+    serve({ games: async () => json({ machines: [GAMES[0], { ...GAMES[1], lock_mode: 'off', lock_message: 'Coil out' }] }) })
     renderAt('/')
     await tap(/^Godzilla/)
     expect(screen.getByRole('dialog')).toHaveTextContent('Locked off')
+    expect(screen.getByRole('dialog')).toHaveTextContent('“Coil out”')
   })
 
   it("says a game juice doesn't monitor is not, and links nowhere", async () => {

@@ -2,7 +2,7 @@
 // run as it stands; how it goes comes on the stream.
 import { queryOptions } from '@tanstack/react-query'
 import type { BulkOperation, CurrentOperation, OperationPlan } from '@/api/schema'
-import { getJson, postJson } from '@/api/client'
+import { getJson, sendJson } from '@/api/client'
 import type { OperationKind } from '@/domain/operations'
 
 /** What a start would do now. Never kept: the floor moves. */
@@ -17,12 +17,12 @@ export function previewQuery(kind: OperationKind) {
 
 /** Starts a museum-wide run. Throws an ApiError when refused. */
 export async function startOperation(kind: OperationKind): Promise<BulkOperation | null> {
-  const response = await postJson('/api/v2/operations', { kind })
+  const response = await sendJson('POST', '/api/v2/operations', { kind })
   return ((await response.json()) as CurrentOperation).operation
 }
 
 /** Asks a run to stop; it does so between games. */
 export async function stopOperation(operationId: string): Promise<BulkOperation | null> {
-  const response = await postJson(`/api/v2/operations/${encodeURIComponent(operationId)}/cancel`)
+  const response = await sendJson('POST', `/api/v2/operations/${encodeURIComponent(operationId)}/cancel`)
   return ((await response.json()) as CurrentOperation).operation
 }

@@ -2,7 +2,7 @@
 // says whether there is a command to follow; how it ends comes on the stream.
 import { useMutationState, type MutationState } from '@tanstack/react-query'
 import type { CommandAccepted } from '@/api/schema'
-import { postJson } from '@/api/client'
+import { sendJson } from '@/api/client'
 import type { Kind, Press } from '@/domain/commands'
 
 export type Answer = { kind: 'accepted'; accepted: CommandAccepted } | { kind: 'already' }
@@ -11,7 +11,7 @@ export type Answer = { kind: 'accepted'; accepted: CommandAccepted } | { kind: '
 export async function sendCommand(assetId: string, kind: Kind): Promise<Answer> {
   const game = `/api/v2/machines/${encodeURIComponent(assetId)}`
   const response =
-    kind === 'reboot' ? await postJson(`${game}/reboot`) : await postJson(`${game}/power`, { on: kind === 'turn_on' })
+    kind === 'reboot' ? await sendJson('POST', `${game}/reboot`) : await sendJson('POST', `${game}/power`, { on: kind === 'turn_on' })
   // 202: a command to follow. 200: the game was already that way (an AlreadyThere).
   if (response.status === 202) return { kind: 'accepted', accepted: (await response.json()) as CommandAccepted }
   return { kind: 'already' }

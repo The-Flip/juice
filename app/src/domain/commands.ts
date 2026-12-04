@@ -3,7 +3,7 @@
 // once it has ended. The lifecycle comes from the stream, never from the POST.
 import type { PendingCommand } from '@/api/schema'
 import type { Game } from '@/domain/games'
-import { requestProblem } from '@/api/client'
+import { requestProblem, type ApiError } from '@/api/client'
 import type { Session } from './session'
 
 export type Kind = PendingCommand['kind']
@@ -38,7 +38,8 @@ export type GameActions =
   | { kind: 'hidden' }
   | { kind: 'not_allowed' }
   | { kind: 'locked'; mode: 'on' | 'off' }
-  | { kind: 'buttons'; enabled: Record<Kind, boolean> }
+  /** `lockAs`: which way Lock would lock it (the way its outlet is now), or null when it can't be locked now. */
+  | { kind: 'buttons'; enabled: Record<Kind, boolean>; lockAs: 'on' | 'off' | null }
 
 /** Whether a game is being switched: its command is still under way. */
 export function isBeingSwitched(command: TrackedCommand | null): boolean {
@@ -69,20 +70,23 @@ export function hasEnded(phase: Phase): boolean {
 
 /**
  * What this person can do to the game. Visitors see nothing (IA §6). A lock
- * replaces the buttons: unlocking has no endpoint yet (IA §8, gap 1). The
- * button that would change nothing is greyed out, and all three are while a
- * command is under way.
+ * replaces the buttons with Unlock. The button that would change nothing is
+ * greyed out, and all of them are while a command is under way. Lock pins
+ * the game the way its outlet is now (api_v2.md §6, "Locks"), so it waits
+ * for a relay juice can vouch for: not one it last saw on a strip it can't
+ * reach.
  */
 export function gameActions(game: Game, command: TrackedCommand | null, session: Session): GameActions {
   if (session.kind !== 'signed_in') return { kind: 'hidden' }
   if (!session.canControlPower) return { kind: 'not_allowed' }
   if (game.lock_mode) return { kind: 'locked', mode: game.lock_mode }
   if (isBeingSwitched(command)) {
-    return { kind: 'buttons', enabled: { turn_on: false, turn_off: false, reboot: false } }
+    return { kind: 'buttons', enabled: { turn_on: false, turn_off: false, reboot: false }, lockAs: null }
   }
   return {
     kind: 'buttons',
     enabled: { turn_on: game.relay !== 'on', turn_off: game.relay !== 'off', reboot: game.relay !== 'off' },
+    lockAs: game.status === 'unreachable' ? null : game.relay,
   }
 }
 
@@ -206,6 +210,12 @@ export interface Notice extends Line {
   at: number
 }
 
+/** Of a press's answer and a lock's, the one given last. */
+export function newerNotice(press: Notice | null, lock: Notice | null): Notice | null {
+  if (!press || !lock) return press ?? lock
+  return lock.at > press.at ? lock : press
+}
+
 /**
  * The line under the buttons: the newer of a notice and word of the command,
  * or "Sending…" while a press waits for its answer with no word yet.
@@ -247,8 +257,7 @@ export function refusalText(error: unknown, kind: Kind): string {
     case 'answered': {
       const { error } = problem
       if (error.code !== 'command_in_flight') return `Couldn’t ${WORDS[kind].verb}: ${error.message}`
-      const holder = error.detail?.command
-      return holder ? `${who(holder.actor)} ${WORDS[holder.kind].theirs}.` : 'Someone else is switching this game.'
+      return inFlightText(error)
     }
     case 'no_answer':
       return 'No answer from juice, so it may not have been sent. Check the status.'
@@ -263,11 +272,10 @@ export function refusalText(error: unknown, kind: Kind): string {
   }
 }
 
-/** What a lock means for the buttons it replaces. */
-export function lockText(mode: 'on' | 'off'): string {
-  return mode === 'on'
-    ? 'Locked on: it can’t be turned off or rebooted here.'
-    : 'Locked off: it can’t be turned on or rebooted here.'
+/** Who is switching the game, from a `command_in_flight` refusal. */
+export function inFlightText(error: ApiError): string {
+  const holder = error.detail?.command
+  return holder ? `${who(holder.actor)} ${WORDS[holder.kind].theirs}.` : 'Someone else is switching this game.'
 }
 
 /** The question asked before turning off or rebooting a game being played, and its button. */

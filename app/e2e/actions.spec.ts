@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import { expectNoAxeViolations, signIn } from './fixtures.ts'
+import { expectNoAxeViolations, signIn, signOut } from './fixtures.ts'
 
 // Junk Yard (S0001) is this file's game: it has no meter, so it reads
 // Powered while on and is never Playing (which would ask first), and nothing
@@ -9,6 +9,7 @@ test.describe.configure({ mode: 'serial' })
 
 test.afterEach(async ({ request }: { request: APIRequestContext }) => {
   await request.get('/login')
+  expect((await request.delete(`/api/v2/machines/${JUNK_YARD}/lock`)).status()).toBe(200)
   const response = await request.post(`/api/v2/machines/${JUNK_YARD}/power`, { data: { on: true } })
   expect([200, 202]).toContain(response.status())
 })
@@ -65,4 +66,54 @@ test('a visitor sees what a game is doing, and no way to switch it', async ({ pa
   await expect(page.getByRole('button', { name: 'Reboot' })).toHaveCount(0)
   // Who did what names people: not for visitors.
   await expect(page.getByRole('region', { name: 'Recently' })).toHaveCount(0)
+})
+
+const MESSAGE = 'Flipper coil burnt out; parts on order'
+
+test('an operator locks a game off with a message, and a visitor reads it from the map', async ({ page }) => {
+  await page.goto(`/app/m/${JUNK_YARD}`)
+  await signIn(page)
+  await actions(page).getByRole('button', { name: 'Off' }).click()
+  await expect(actions(page).getByRole('status')).toHaveText('Turned off')
+
+  await actions(page).getByRole('button', { name: 'Lock' }).click()
+  const ask = page.getByRole('alertdialog', { name: 'Lock Junk Yard off?' })
+  await ask.getByRole('textbox', { name: /Message/ }).fill(MESSAGE)
+  await expectNoAxeViolations(page)
+  await ask.getByRole('button', { name: 'Lock off' }).click()
+
+  await expect(status(page)).toContainText('Locked off by you')
+  await expect(status(page)).toContainText(`“${MESSAGE}”`)
+  // Unlock is all there is to press.
+  await expect(actions(page).getByRole('button', { name: 'On' })).toHaveCount(0)
+  await expect(actions(page).getByRole('button', { name: 'Unlock' })).toBeEnabled()
+  await expect(latest(page)).toContainText(`You locked this off: “${MESSAGE}”`)
+  await expectNoAxeViolations(page)
+
+  // Signed out, on the map: the tile says it is locked; its sheet says why, not who.
+  await signOut(page)
+  await page.goto('/app/')
+  await page
+    .getByRole('list', { name: 'Floor map' })
+    .getByRole('button', { name: /^Junk Yard ?, Off, locked off$/ })
+    .click()
+  const sheet = page.getByRole('dialog', { name: 'Junk Yard' })
+  await expect(sheet).toContainText('Locked off')
+  await expect(sheet).toContainText(`“${MESSAGE}”`)
+  await expect(sheet).not.toContainText('Locked off by')
+  await expect(sheet.getByRole('button', { name: 'Unlock' })).toHaveCount(0)
+})
+
+test('unlocking a game brings its buttons back', async ({ page, request }) => {
+  await request.get('/login')
+  // The last test's afterEach turned it on; juice locks it only once a reading has said so.
+  await expect.poll(async () => (await request.put(`/api/v2/machines/${JUNK_YARD}/lock`, { data: { mode: 'on' } })).status()).toBe(200)
+  await page.goto(`/app/m/${JUNK_YARD}`)
+  await signIn(page)
+  await expect(status(page)).toContainText('Locked on')
+
+  await actions(page).getByRole('button', { name: 'Unlock' }).click()
+  await expect(actions(page).getByRole('button', { name: 'Off' })).toBeEnabled()
+  await expect(status(page)).not.toContainText('Locked')
+  await expect(latest(page)).toContainText('You unlocked this')
 })
