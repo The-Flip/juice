@@ -5,8 +5,10 @@ from __future__ import annotations
 import math
 from datetime import UTC, date, datetime, timedelta
 
+import duckdb
 import pytest
 
+from juice.locks import LockNote
 from juice.state import Calibration
 from juice.store import Store
 
@@ -927,6 +929,68 @@ class TestSchemaMigration:
             assert row[0] is False
             assert row[1] is None
             assert s.get_lock_modes() == {}
+
+    def test_adds_what_a_lock_says_to_a_db_from_before_it(self, tmp_path) -> None:
+        """A lock already set keeps holding, with no message, who or when; the
+        audit log's existing rows read as no lock."""
+        import duckdb
+
+        db_path = str(tmp_path / "legacy.duckdb")
+        conn = duckdb.connect(db_path)
+        conn.execute(
+            """
+            CREATE TABLE machines (
+                machine_id SMALLINT PRIMARY KEY,
+                asset_id   VARCHAR NOT NULL UNIQUE,
+                name       VARCHAR NOT NULL,
+                locked     BOOLEAN NOT NULL DEFAULT FALSE,
+                lock_mode  VARCHAR
+            );
+            CREATE SEQUENCE power_event_id_seq START 2;
+            CREATE TABLE power_events (
+                event_id BIGINT PRIMARY KEY, ts TIMESTAMP NOT NULL, plug_id SMALLINT NOT NULL,
+                action VARCHAR NOT NULL, source VARCHAR NOT NULL, operation_id VARCHAR,
+                actor VARCHAR NOT NULL, result VARCHAR NOT NULL, error VARCHAR
+            );
+            """
+        )
+        conn.execute("INSERT INTO machines VALUES (1, 'M0013', 'Blackout', FALSE, 'off')")
+        conn.execute(
+            "INSERT INTO power_events VALUES "
+            "(1, '2026-11-01 12:00', 1, 'turn_off', 'individual', NULL, 'sam', 'ok', NULL)"
+        )
+        conn.close()
+
+        with Store(db_path) as s:
+            assert s.get_lock_modes() == {"M0013": "off"}
+            assert s.get_lock_notes() == {"M0013": LockNote(message=None, by=None, since=None)}
+            (event,) = s.recent_power_events()
+            assert event["lock_mode"] is None and event["message"] is None
+
+    def test_a_lock_and_its_audit_row_are_one_change(self, store: Store) -> None:
+        """A lock the log doesn't show would mislead the next person reading it."""
+        machine_id = store.ensure_machine("M0013", "Blackout")
+        at = datetime(2026, 12, 3, 20, 0, tzinfo=UTC)
+        store.record_lock(
+            machine_id, 1, "off", message="Coil out", by="dana", at=at, source="individual"
+        )
+        assert store.get_lock_notes() == {
+            "M0013": LockNote(message="Coil out", by="dana", since=at)
+        }
+        (event,) = store.recent_power_events()
+        assert (event["action"], event["lock_mode"], event["message"]) == (
+            "lock",
+            "off",
+            "Coil out",
+        )
+
+        # The audit row can't be written: the lock doesn't take either.
+        store._conn.execute("DROP TABLE power_events")
+        with pytest.raises(duckdb.Error):
+            store.record_lock(
+                machine_id, 1, None, message=None, by="dana", at=at, source="individual"
+            )
+        assert store.get_lock_modes() == {"M0013": "off"}
 
     def test_backfills_lock_mode_from_legacy_locked(self, tmp_path) -> None:
         import duckdb

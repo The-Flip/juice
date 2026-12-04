@@ -23,7 +23,7 @@ def _is_public(request: web.Request) -> bool:
     return not is_authenticated(request)
 
 
-def _view_for(state, plug_id: int, *, public: bool) -> dict | None:
+def view_for(state, plug_id: int, *, public: bool) -> dict | None:
     assignment = state.assignments.get(plug_id)
     if assignment is None:
         return None
@@ -62,6 +62,7 @@ def _view_for(state, plug_id: int, *, public: bool) -> dict | None:
         strip_name=_strip_display_name(state, device_id),
         outlet_number=outlet_number(plug_info[1]) if plug_info else None,
         lock_mode=state.lock_modes.get(asset_id),
+        lock_note=state.lock_notes.get(asset_id),
         calibrated=calibration is not None,
         public=public,
         status_since=tracked[1] if tracked else None,
@@ -90,7 +91,7 @@ async def handle_machines(request: web.Request) -> web.Response:
             # imply we know which is which; the machine endpoint reports it.
             continue
         seen.add(asset_id)
-        view = _view_for(state, resolution.plug_id or plug_id, public=public)
+        view = view_for(state, resolution.plug_id or plug_id, public=public)
         if view is not None:
             machines.append(view)
     return web.json_response({"machines": machines})
@@ -115,7 +116,7 @@ async def handle_machine(request: web.Request) -> web.Response:
         )
 
     assert resolution.plug_id is not None
-    view = _view_for(state, resolution.plug_id, public=_is_public(request))
+    view = view_for(state, resolution.plug_id, public=_is_public(request))
     if view is None:  # pragma: no cover - resolution guarantees an assignment
         return errors.error(404, errors.UNKNOWN_MACHINE, f"no machine with asset id {asset_id}")
     return web.json_response(view)

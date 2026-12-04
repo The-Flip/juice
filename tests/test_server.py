@@ -2316,6 +2316,9 @@ class TestHandleLock:
         await handle_lock(req)
 
         ev = q.get_nowait()
+        # `message` and `since` are v2's (its `lock` frame); the old pages ignore them.
+        since = ev.pop("since")
+        assert since.endswith("+00:00")
         assert ev == {
             "type": "lock_change",
             "plug_id": plug_id,
@@ -2323,6 +2326,7 @@ class TestHandleLock:
             "locked": True,
             "mode": "off",
             "actor": "w@theflip.museum",
+            "message": None,
         }
 
 
@@ -2903,6 +2907,40 @@ class TestStripOperations:
 
 
 class TestRunOperation:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("on", "mode", "reason"), [(True, "off", "locked_off"), (False, "on", "locked_on")]
+    )
+    async def test_a_game_locked_during_the_run_is_left_alone(
+        self, store: Store, on: bool, mode: str, reason: str
+    ) -> None:
+        """The plan reads locks when the run starts, and a staggered run takes
+        minutes: a game found broken and locked meanwhile must not be switched."""
+        state = FloorState()
+        a = _seed_machine(store, state, ("hs", "c01", "A"), "M1", "A", 1980, watts=0)
+        b = _seed_machine(store, state, ("hs", "c02", "B"), "M2", "B", 1990, watts=0)
+        fake_a, fake_b = _FakePlug(alias="A"), _FakePlug(alias="B")
+        state.plug_objects[a] = fake_a
+        state.plug_objects[b] = fake_b
+        op = Operation(
+            id="op1",
+            kind="all_on" if on else "all_off",
+            started_at=datetime(2026, 5, 25, 12, 0, 0, tzinfo=UTC),
+            started_by="william@theflip.museum",
+            targets=[a, b],
+        )
+        state.current_operation = op
+        # Locked after the plan, before B's step.
+        state.lock_modes["M2"] = mode
+        async with relays_follow(state):
+            await run_operation(state, store, op, on=on, sleep=0.0)
+
+        switch_b = fake_b.turn_on if on else fake_b.turn_off
+        switch_b.assert_not_awaited()
+        assert op.completed == [a]
+        assert op.skipped == [(b, reason)]
+        assert op.state == "complete"
+
     @pytest.mark.asyncio
     async def test_runs_steps_and_publishes_events(self, store: Store) -> None:
         state = FloorState()
@@ -3613,6 +3651,26 @@ class TestPowerEventsAPI:
         # ts serialized as ISO string
         assert isinstance(events[0]["ts"], str)
         assert events[0]["ts"].startswith("2026-05-25")
+
+    @pytest.mark.asyncio
+    async def test_leaves_out_locks_which_the_old_pages_would_call_turned_off(
+        self, store: Store
+    ) -> None:
+        """The old pages read any action but `turn_on` as OFF (web/events.js).
+        They are frozen, so a lock row is not theirs to show, and it must not
+        take a place in their page of events either."""
+        state = FloorState()
+        pid = store.ensure_plug("d1", "c01", "P1")
+        mid = store.ensure_machine("M0001", "Blackout")
+        at = datetime(2026, 5, 25, 12, 0, 0, tzinfo=UTC)
+        store.record_power_event(at, pid, "turn_off", "individual", "sam", "ok")
+        store.record_lock(mid, pid, "off", message="Coil out", by="sam", at=at, source="individual")
+        store.record_lock(mid, pid, None, message=None, by="sam", at=at, source="individual")
+
+        req = _make_request(None, state, store)
+        req.query = {"limit": "1"}
+        body = await _json(await handle_power_events(req))
+        assert [e["action"] for e in body["events"]] == ["turn_off"]
 
     @pytest.mark.asyncio
     async def test_respects_limit(self, store: Store) -> None:

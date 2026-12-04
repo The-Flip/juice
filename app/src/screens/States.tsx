@@ -295,12 +295,15 @@ export function States() {
         ))}
       </Section>
       <Section title="Recently">
-        <Example label="every kind of entry, across two lists of at most five">
+        <Example label="every kind of entry, across three lists of at most five">
           <Recently>
             <RecentList entries={recentEntries(eventExamples(now).slice(0, 5), 'dana@example.org')} now={now} />
           </Recently>
           <Recently>
-            <RecentList entries={recentEntries(eventExamples(now).slice(5), 'dana@example.org')} now={now} />
+            <RecentList entries={recentEntries(eventExamples(now).slice(5, 11), 'dana@example.org')} now={now} />
+          </Recently>
+          <Recently>
+            <RecentList entries={recentEntries(eventExamples(now).slice(11), 'dana@example.org')} now={now} />
           </Recently>
         </Example>
         <Example label="nothing yet, loading, couldn’t load">
@@ -375,6 +378,8 @@ function example(fields: Partial<Game>): Game {
     draw_watts: 50,
     status_since: null,
     lock_mode: null,
+    lock_message: null,
+    locked_since: null,
     pending_command: null,
     ...fields,
   }
@@ -417,8 +422,21 @@ function eventExamples(now: number): PowerEvent[] {
     { action: 'report', source: 'flipfix', actor: 'system', error: 'FlipFix: filed unplayable report #12' },
     { source: 'overload', actor: 'system', error: '812W sustained vs 140W baseline' },
     { source: 'reboot', action: 'turn_off', result: 'error', error: 'strip did not answer' },
+    // Locks: the longest message a lock can carry, none, an unlock, and juice's after an overload.
+    {
+      action: 'lock',
+      lock_mode: 'off',
+      actor: 'sam@example.org',
+      message: 'Left flipper coil out, parts ordered from Marco, due Friday. Please leave it off until then and tell the front desk if anyone asks about it; the playfield glass is also off.',
+    },
+    { action: 'lock', lock_mode: 'on', actor: 'dana@example.org' },
+    // A message with nowhere to wrap: it must still break, not push the time off the row.
+    { action: 'lock', lock_mode: 'off', actor: 'lee@example.org', message: 'https://flipfix.theflip.museum/problems/' + 'x'.repeat(158) },
+    { action: 'unlock' },
+    { action: 'lock', lock_mode: 'off', source: 'overload', actor: 'system', message: 'Drew too much power: 812 W sustained against a 140 W baseline' },
+    { source: 'overload', actor: 'system', error: '812W sustained vs 140W baseline' },
   ]
-  const ago = [2, 40, 40, 75, 60 * 6, 60 * 30, 60 * 50, 60 * 50, 60 * 24 * 9, 60 * 24 * 9, 60 * 24 * 400]
+  const ago = [2, 40, 40, 75, 60 * 6, 60 * 30, 60 * 50, 60 * 50, 60 * 24 * 9, 60 * 24 * 9, 60 * 24 * 400, 5, 60, 75, 90, 60 * 30, 60 * 30]
   return rows.map((row, i) => ({
     event_id: 100 - i,
     ts: minutesAgo(now, ago[i] ?? 0),
@@ -430,6 +448,8 @@ function eventExamples(now: number): PowerEvent[] {
     operation_id: null,
     machine: { name: 'Example', asset_id: 'M0000' },
     plug_id: 1,
+    lock_mode: null,
+    message: null,
     ...row,
   }))
 }

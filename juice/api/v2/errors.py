@@ -26,6 +26,7 @@ OPERATION_IN_PROGRESS = "operation_in_progress"
 UNKNOWN_OPERATION = "unknown_operation"
 UNKNOWN_OUTLET = "unknown_outlet"
 UNKNOWN_STRIP = "unknown_strip"
+RELAY_MISMATCH = "relay_mismatch"
 
 
 def error(status: int, code: str, message: str, **detail: Any) -> web.Response:

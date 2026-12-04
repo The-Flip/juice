@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING
 
 from juice.control import call_with_retry
 from juice.flipfix import add_log_entry, report_unplayable
+from juice.locks import set_lock
 
 if TYPE_CHECKING:
     from juice.floor_state import FloorState
@@ -431,17 +432,25 @@ async def _trigger_overload_shutdown(
     except Exception as e:
         log.warning("Audit write failed for plug %d: %s", plug_id, e)
 
-    # Lock the machine off so it can't be re-powered until a human inspects it.
-    # Set the in-memory lock first so it holds even if the DB write fails, and
-    # don't let a persistence error escape (it would kill the recording loop).
-    state.lock_modes[asset_id] = "off"
-    try:
-        machine_id = store.ensure_machine(asset_id, name)
-        store.set_machine_lock_mode(machine_id, "off")
-    except Exception as e:
-        log.warning("Lock persistence failed for %s (%s): %s", name, asset_id, e)
-
     _publish_overload(state, plug_id, name, asset_id, mean_w, baseline, shadow=False)
+
+    # Lock the machine off so it can't be re-powered until a human inspects it,
+    # saying why, so the next person to find it off knows. If the store can't
+    # take it, hold it in memory all the same (`hold_if_unsaved`): a
+    # persistence error must not escape either, it would kill the recording loop.
+    set_lock(
+        state,
+        store,
+        plug_id=plug_id,
+        asset_id=asset_id,
+        name=name,
+        mode="off",
+        actor="system",
+        source="overload",
+        ts=ts,
+        message=f"Drew too much power: {mean_w:.0f} W sustained against a {baseline:.0f} W baseline",
+        hold_if_unsaved=True,
+    )
 
     await _report_overload_to_flipfix(
         state, store, plug_id, name, asset_id, ts, mean_w, peak_w, baseline, duration_s

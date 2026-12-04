@@ -23,6 +23,8 @@ const whirlwind: Game = {
   draw_watts: 120,
   status_since: '2026-11-30T12:00:00+00:00',
   lock_mode: null,
+  lock_message: null,
+  locked_since: null,
   pending_command: null,
 }
 
@@ -38,6 +40,8 @@ function event(over: Partial<PowerEvent>): PowerEvent {
     operation_id: null,
     machine: { name: 'Whirlwind', asset_id: 'M0021' },
     plug_id: 21,
+    lock_mode: null,
+    message: null,
     ...over,
   }
 }

@@ -753,27 +753,20 @@ async def handle_lock(request: web.Request) -> web.Response:
 
     # Lock pins the current outlet state; unlock clears it. Keys on the relay
     # (not measured watts) so locking an energized-but-idle outlet pins it 'on'.
-    mode = ("on" if _relay_on(state, plug_id) else "off") if locked else None
+    from juice.locks import LockMode, set_lock
 
-    machine_id = store.ensure_machine(asset_id, name)
-    store.set_machine_lock_mode(machine_id, mode)
-    if mode is None:
-        state.lock_modes.pop(asset_id, None)
-    else:
-        state.lock_modes[asset_id] = mode
+    mode: LockMode | None = ("on" if _relay_on(state, plug_id) else "off") if locked else None
 
-    actor = _actor(request)
-    log.info("Machine %s (%s) lock set to %s by %s", name, asset_id, mode or "none", actor)
-    publish(
+    set_lock(
         state,
-        {
-            "type": "lock_change",
-            "plug_id": plug_id,
-            "asset_id": asset_id,
-            "locked": mode is not None,
-            "mode": mode,
-            "actor": actor,
-        },
+        store,
+        plug_id=plug_id,
+        asset_id=asset_id,
+        name=name,
+        mode=mode,
+        actor=_actor(request),
+        source="individual",
+        ts=datetime.now(UTC),
     )
     return web.json_response({"ok": True, "locked": mode is not None, "mode": mode})
 
@@ -1339,11 +1332,19 @@ async def _execute_step(
     plug = state.plug_objects.get(plug_id)
     ts = datetime.now(UTC)
 
+    # The plan read the locks when the run started, and a staggered run takes
+    # minutes: a game locked since (found broken mid-opening) is left alone,
+    # for the reason the plan would have given.
+    assignment = state.assignments.get(plug_id)
+    mode = state.lock_modes.get(assignment[1]) if assignment else None
+    if mode == ("off" if on else "on"):
+        op.skipped.append((plug_id, "locked_off" if on else "locked_on"))
+        return None
+
     # A bulk step is a power action like any other, so it mints a command too.
     # Without this, an all-on run from either UI is invisible to a v2 client —
     # which during the transition means the new interface would show 31 machines
     # changing state with nothing explaining why.
-    assignment = state.assignments.get(plug_id)
     command = state.commands.open(
         kind=action,  # type: ignore[arg-type]
         plug_id=plug_id,
@@ -1852,7 +1853,8 @@ async def handle_power_events(request: web.Request) -> web.Response:
         except ValueError:
             plug_id = None
 
-    rows = store.recent_power_events(limit=limit, before=before, plug_id=plug_id)
+    # Without locks: these pages read every action but `turn_on` as OFF.
+    rows = store.recent_power_events(limit=limit, before=before, plug_id=plug_id, locks=False)
     events = [
         {
             "event_id": r["event_id"],

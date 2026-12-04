@@ -21,8 +21,9 @@ const STEADY_MS = 10_000
  * whatever the screen shows, and rejects if it couldn't; the live fields are
  * cleared only after a re-read worked, so a stale tick never sits over a
  * fresh read, and a failed re-read leaves the latest the stream said.
- * `commandEnded` is told the game whenever a command on one ends, so what
- * the screen read about it (who did what) can be read again.
+ * `commandEnded` is told the game whenever a command on one ends, or it is
+ * locked or unlocked, so what the screen read about it (who did what) can be
+ * read again.
  */
 export function startFloorStream(resync: () => Promise<unknown>, commandEnded: (assetId: string) => void): () => void {
   const stop = new AbortController()
@@ -80,6 +81,12 @@ export function startFloorStream(resync: () => Promise<unknown>, commandEnded: (
     if (frame.type === 'command') {
       floor.takeCommand(frame)
       if (frame.asset_id !== null && hasEnded(frame.phase)) commandEnded(frame.asset_id)
+    }
+    // A lock changes what the game offers and adds to what was done to it, as
+    // a command does when it ends; there is no tick to carry it. Read both again.
+    if (frame.type === 'lock') {
+      commandEnded(frame.asset_id)
+      requestResync()
     }
     // Every hello re-reads, the first one too: what the screen read before
     // this connection was subscribed may have changed in between, and a

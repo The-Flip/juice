@@ -18,6 +18,8 @@ const whirlwind: Game = {
   draw_watts: 100,
   status_since: '2026-11-30T12:00:00+00:00',
   lock_mode: null,
+  lock_message: null,
+  locked_since: null,
   pending_command: null,
 }
 
@@ -90,6 +92,29 @@ describe('the live floor', () => {
     await connect(stream)
     act(() => stream.send(offTick))
     await vi.waitFor(() => expect(whirlwindRow()).toHaveTextContent('Off'))
+  })
+
+  it('reads the list again when a game is locked or unlocked, since a lock is no tick', async () => {
+    const stream = controlledStream()
+    const { gamesReads } = serve([stream])
+    renderAt('/games')
+    await screen.findByRole('list', { name: 'Games' })
+    await connect(stream)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    gamesReads.mockImplementation(async () => json({ machines: [{ ...whirlwind, lock_mode: 'on', lock_message: 'Tournament' }] }))
+    act(() =>
+      stream.send({
+        type: 'lock',
+        seq: 2,
+        asset_id: 'M0021',
+        lock_mode: 'on',
+        lock_message: 'Tournament',
+        locked_since: '2026-11-30T12:00:00+00:00',
+      }),
+    )
+    // Re-reads are at least five seconds apart, and the hello's was the last.
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    await vi.waitFor(() => expect(whirlwindRow()).toHaveTextContent('Locked on'))
   })
 
   it('keeps what juice can’t reach: from hello, then from each change', async () => {

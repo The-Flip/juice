@@ -20,6 +20,8 @@ function game(assetId: string): Game {
     draw_watts: 50,
     status_since: null,
     lock_mode: null,
+    lock_message: null,
+    locked_since: null,
     pending_command: null,
   }
 }

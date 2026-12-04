@@ -17,7 +17,7 @@ from aiohttp import web
 
 from juice.api.access import Access, access
 from juice.api.v2.infrastructure import infrastructure
-from juice.api.v2.machines import _is_public, _view_for
+from juice.api.v2.machines import _is_public, view_for
 from juice.identity import resolve_asset
 
 # Statuses that mean a machine on the floor needs a human. `unreachable` is
@@ -39,7 +39,7 @@ def _machines(state, *, public: bool) -> list[dict[str, Any]]:
         if resolution.ambiguous:
             continue
         seen.add(asset_id)
-        view = _view_for(state, resolution.plug_id or plug_id, public=public)
+        view = view_for(state, resolution.plug_id or plug_id, public=public)
         if view is not None:
             out.append(view)
     return out

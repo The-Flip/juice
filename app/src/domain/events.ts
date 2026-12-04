@@ -19,7 +19,8 @@ export interface RecentEntry {
 
 /**
  * The newest entries, from events newest first, for the person whose actor
- * is `me`. A reboot's off and on halves become one entry.
+ * is `me`. A reboot's off and on halves become one entry, and so do an
+ * overload shutdown and the lock juice set after it.
  */
 export function recentEntries(events: readonly PowerEvent[], me: string | null): RecentEntry[] {
   const entries: RecentEntry[] = []
@@ -28,6 +29,18 @@ export function recentEntries(events: readonly PowerEvent[], me: string | null):
     if (event === paired) continue
     if (entries.length === RECENT_ENTRIES) break
     const before = events[i + 1]
+    if (before && isOverloadsLock(event, before)) {
+      // One entry, said as the shutdown, with the reading that did it.
+      paired = before
+      const reason = before.error ? `: ${before.error}` : ''
+      entries.push({
+        key: String(event.event_id),
+        text: `juice turned this off for drawing too much, and locked it off${reason}`,
+        tone: 'done',
+        at: Date.parse(event.ts),
+      })
+      continue
+    }
     if (before && areOneReboot(event, before)) paired = before
     entries.push({ key: String(event.event_id), ...describe(event, me), at: Date.parse(event.ts) })
   }
@@ -50,6 +63,17 @@ function areOneReboot(on: PowerEvent, off: PowerEvent): boolean {
   )
 }
 
+/** Whether `lock` is the lock an overload shutdown set after `off`, given they are next to each other. */
+function isOverloadsLock(lock: PowerEvent, off: PowerEvent): boolean {
+  return (
+    lock.action === 'lock' &&
+    lock.source === 'overload' &&
+    off.action === 'turn_off' &&
+    off.source === 'overload' &&
+    off.result === 'ok'
+  )
+}
+
 function describe(event: PowerEvent, me: string | null): { text: string; tone: RecentEntry['tone'] } {
   const ok = event.result === 'ok' || event.result === 'shadow'
   const tone = ok ? 'done' : 'problem'
@@ -57,6 +81,31 @@ function describe(event: PowerEvent, me: string | null): { text: string; tone: R
   const mine = me !== null && event.actor === me
   const name = mine ? 'You' : event.actor === 'system' ? 'juice' : who(event.actor)
   const whose = mine ? 'Your' : `${name}’s`
+  switch (event.action) {
+    case 'lock': {
+      // A lock moves no relay, so it says the same whatever its source: which way, and why.
+      const why = event.message ? `: “${event.message}”` : ''
+      return { tone, text: `${name} locked this ${event.lock_mode === 'on' ? 'on' : 'off'}${why}` }
+    }
+    case 'unlock':
+      return { tone, text: `${name} unlocked this` }
+    case 'turn_on':
+    case 'turn_off':
+    case 'reboot':
+    case 'report':
+      return describeSwitch(event, { tone, ok, reason, name, whose })
+    default: {
+      const unknown: never = event.action
+      throw new Error(`unknown event action: ${String(unknown)}`)
+    }
+  }
+}
+
+/** Everything but a lock: said by what started it. */
+function describeSwitch(
+  event: PowerEvent,
+  { tone, ok, reason, name, whose }: { tone: RecentEntry['tone']; ok: boolean; reason: string; name: string; whose: string },
+): { text: string; tone: RecentEntry['tone'] } {
   const to = event.action === 'turn_on' ? 'on' : 'off'
   switch (event.source) {
     case 'individual':

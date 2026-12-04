@@ -83,8 +83,16 @@ class Machine(Wire):
     relay: Literal["on", "off"] | None
     draw_watts: float | None
     lock_mode: LockMode | None
+    # What the lock says, for everyone: staff write it knowing visitors read
+    # it. Null when unlocked, and on a lock set without one.
+    lock_message: str | None
+    # When it was locked; null when unlocked, or locked before juice kept this.
+    locked_since: str | None
     status_since: str | None
     pending_command: PendingCommand | None
+    # Operator-only: who locked it, an actor as the audit log has it ("system"
+    # for an overload shutdown); null as for `locked_since`.
+    locked_by: str | None | UnsetType = UNSET
     # Operator-only: how the building is wired.
     plug_id: int | UnsetType = UNSET
     device_id: str | UnsetType = UNSET
@@ -289,8 +297,26 @@ class ResyncRequired(Wire, tag_field="type", tag="resync_required"):
     seq: int
 
 
+class LockFrame(Wire, tag_field="type", tag="lock"):
+    """A game locked or unlocked, as `Machine` has it: everyone is sent it, and
+    `locked_by` only signed in. An unlock nulls all four."""
+
+    seq: int
+    asset_id: str
+    lock_mode: LockMode | None
+    lock_message: str | None
+    locked_since: str | None
+    locked_by: str | None | UnsetType = UNSET
+
+
 StreamFrame = (
-    StreamHello | ReadingTick | CommandEvent | OperationFrame | ResyncRequired | InfrastructureFrame
+    StreamHello
+    | ReadingTick
+    | CommandEvent
+    | OperationFrame
+    | ResyncRequired
+    | InfrastructureFrame
+    | LockFrame
 )
 
 
@@ -336,6 +362,8 @@ class ErrorContext(Wire):
     command: CommandHolder | UnsetType = UNSET
     # machine_locked: which way.
     lock_mode: LockMode | UnsetType = UNSET
+    # relay_mismatch: where the relay is; null when no current reading says.
+    relay: Literal["on", "off"] | None | UnsetType = UNSET
     # ambiguous_assignment: the plug ids that claim the tag.
     candidates: list[int] | UnsetType = UNSET
     # operation_in_progress: the running operation.
@@ -374,8 +402,9 @@ class PowerEvent(Wire):
     ts: str
     # `report` is juice filing a FlipFix report about an overload shutdown;
     # `reboot`, the old pages refusing a reboot of a locked machine (one row,
-    # where a reboot that ran is two: its `turn_off` and `turn_on` halves).
-    action: Literal["turn_on", "turn_off", "report", "reboot"]
+    # where a reboot that ran is two: its `turn_off` and `turn_on` halves);
+    # `lock` and `unlock`, a lock set or cleared (by a person, or `overload`).
+    action: Literal["turn_on", "turn_off", "report", "reboot", "lock", "unlock"]
     # Who started it: one person (`individual`, or a `reboot`'s two legs), a
     # bulk run (`all_on`, `all_off`), or juice itself (`overload`, `flipfix`).
     source: Literal["individual", "reboot", "all_on", "all_off", "overload", "flipfix"]
@@ -387,6 +416,9 @@ class PowerEvent(Wire):
     # Null when no machine was on the outlet.
     machine: EventMachine | None
     plug_id: int
+    # A `lock` row: which way, and its message if it had one. Null on every other row.
+    lock_mode: LockMode | None
+    message: str | None
 
 
 class PowerEventList(Wire):
@@ -408,6 +440,9 @@ RESPONSES: dict[str, Any] = {
     # 202; a 200 is `AlreadyThere` (below), told apart by the status.
     "POST /api/v2/machines/{asset_id}/power": CommandAccepted,
     "POST /api/v2/machines/{asset_id}/reboot": CommandAccepted,
+    # 200, the machine as it now stands.
+    "PUT /api/v2/machines/{asset_id}/lock": Machine,
+    "DELETE /api/v2/machines/{asset_id}/lock": Machine,
     "GET /api/v2/power-events": PowerEventList,
     "GET /api/v2/operations/current": CurrentOperation,
     "GET /api/v2/operations/preview": OperationPlan,
