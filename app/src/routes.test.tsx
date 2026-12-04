@@ -63,7 +63,7 @@ describe('the shell', () => {
     rememberSignedIn(true)
     stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
     renderAt('/')
-    expect(await screen.findByText(/your session ended/i)).toBeInTheDocument()
+    expect(await screen.findByText('Your session ended. Sign in again to control games.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Sign in again' })).toBeInTheDocument()
   })
 
