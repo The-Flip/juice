@@ -169,7 +169,8 @@ describe('the floor map editor', () => {
       version: 'v2',
       unplaced: [MAP.unplaced[0]!, { asset_id: 'M0013', name: 'Blackout', short_name: null }],
     }
-    const { saves } = serve(operator, { saved: () => json(after) })
+    // A server that, once it has taken the save, is read as holding it.
+    const { saves } = serve(operator, { map: () => () => json(saves.length ? after : MAP), saved: () => json(after) })
     renderAt('/floor-map/edit')
     await screen.findByRole('list', { name: 'Floor map editor' })
     await userEvent.click(tile(/^Blackout, A1$/))
@@ -533,5 +534,22 @@ describe('the floor map editor', () => {
     expect(screen.getByRole('dialog', { name: 'Save 1 change?' })).toBeInTheDocument()
     await act(async () => answer())
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('ends on the map the server holds when the layout is put back while a save’s answer is on its way', async () => {
+    // A, saved as B by this person, then put back to A by someone else before B's answer arrives.
+    let answer!: () => void
+    const b: FloorMap = { ...MAP, places: [...MAP.places, { asset_id: 'M0011', column: 3, row: 1, name: 'The Incredible Hulk', short_name: 'Hulk' }], version: 'v2', unplaced: [] }
+    serve(operator, { saved: () => new Promise((resolve) => (answer = () => resolve(json(b)))) })
+    const { client } = renderAt('/floor-map/edit')
+    await screen.findByRole('list', { name: 'Floor map editor' })
+    await putHulkAt('C1')
+    await save()
+    // The stream had the map read meanwhile: A again, the very version the draft began from.
+    await act(() => client.invalidateQueries({ queryKey: ['floor-map'] }))
+    await act(async () => answer())
+    expect(await screen.findByText(/^Saved\./)).toBeInTheDocument()
+    await vi.waitFor(() => expect(client.getQueryData<FloorMap>(['floor-map'])?.places).toHaveLength(2))
+    expect(within(editor()).queryByRole('button', { name: /Hulk/ })).not.toBeInTheDocument()
   })
 })

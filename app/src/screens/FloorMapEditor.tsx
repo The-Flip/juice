@@ -286,11 +286,14 @@ function Editor({ actor }: { actor: string | null }) {
     try {
       const response = await sendJson('PUT', '/api/v2/floor-map', { version: base.version, places: placesToSave(placed) })
       const answer = (await response.json()) as FloorMap
-      // The map as saved, unless a newer one was read while the save was on
-      // its way (someone else saved after): then read again, for the latest.
+      // Shown at once as saved, unless a newer map was read while the save was
+      // on its way; and read again either way, so the map ends as the server
+      // holds it. A version names a layout's contents, so a layout put back as
+      // it was while the answer was out reads as unchanged here: only a read
+      // after the answer can tell.
       const held = queryClient.getQueryData<FloorMap>(FLOOR_MAP_KEY)
       if (!held || held.version === base.version) queryClient.setQueryData(FLOOR_MAP_KEY, answer)
-      else void queryClient.invalidateQueries({ queryKey: FLOOR_MAP_KEY })
+      void queryClient.invalidateQueries({ queryKey: FLOOR_MAP_KEY })
       setDraft(null)
       setSaid(savedSaid)
     } catch (error) {
