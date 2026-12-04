@@ -209,6 +209,7 @@ def hydrate_assignments(state: FloorState | None, store: Store) -> None:
     ) in store.list_open_assignments():
         state.assignments[plug_id] = (name, asset_id, None)
     state.lock_modes = store.get_lock_modes()
+    state.lock_notes = store.get_lock_notes()
     state.power_baselines = store.get_power_baselines()
     state.strip_names = store.get_strip_names()
     state.strip_orders = store.get_strip_orders()
@@ -1354,6 +1355,7 @@ async def housekeeping_pass(
     if flipfix_url and flipfix_key:
         await _fetch_roster(state, flipfix_url, flipfix_key)
     state.lock_modes = store.get_lock_modes()
+    state.lock_notes = store.get_lock_notes()
     state.strip_names = store.get_strip_names()
     state.strip_orders = store.get_strip_orders()
     state.circuit_devices = store.get_circuit_devices()

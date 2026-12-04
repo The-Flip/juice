@@ -320,9 +320,10 @@ A hidden spoke is left off the hub's list rather than shown locked.
 Things this map needs that `/api/v2` does not provide yet. Each is a decision
 or a server change to make before building the screen that depends on it.
 
-1. **Lock and unlock.** The API reports `lock_mode` and refuses commands a lock
-   forbids, but has no endpoint to set one. Locks also don't record who set
-   them or why, which the Game screen wants to show.
+1. **Lock and unlock.** Closed: `PUT` / `DELETE /api/v2/machines/{id}/lock`
+   (`api_v2.md` §6, "Locks"), with who, when and an optional public message,
+   a `lock` stream frame, and lock rows in the audit log. The app doesn't use
+   them yet.
 2. **Outlet assignment.** The README says administrators, maintainers and
    front desk will adjust assignments. Today assignment is driven entirely by
    the Kasa outlet alias, and `user_needs.md` J7 deliberately says the UI

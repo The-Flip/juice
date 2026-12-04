@@ -37,17 +37,19 @@ if TYPE_CHECKING:
 # Exactly the frames `wire.StreamFrame` types: a frame with no wire type is
 # one the web app has no generated type for. Add the type before the frame.
 V2_EVENT_TYPES = frozenset(
-    {"hello", "reading_tick", "command", "operation", "resync_required", "infrastructure"}
+    {"hello", "reading_tick", "command", "operation", "resync_required", "infrastructure", "lock"}
 )
 
 # Renames applied on the way out. The v1 name stays on the bus untouched.
-_RENAMES = {"readings": "reading_tick"}
+_RENAMES = {"readings": "reading_tick", "lock_change": "lock"}
 
 # Delivered to anonymous subscribers. A reading tick carries only plug ids and
 # status — no strip names, no actors — and a resync notice is equally true for a
-# public viewer. Command and operation traffic names people, and unreachable
-# strips are operational detail (`/floor` sends visitors none), so they stay out.
-PUBLIC_V2_EVENTS = frozenset({"hello", "reading_tick", "resync_required"})
+# public viewer, and so is a lock, whose message staff write for the floor to
+# read (it goes without who set it). Command and operation traffic names
+# people, and unreachable strips are operational detail (`/floor` sends
+# visitors none), so they stay out.
+PUBLIC_V2_EVENTS = frozenset({"hello", "reading_tick", "resync_required", "lock"})
 
 
 def project(
@@ -117,6 +119,17 @@ def project(
             # the wire, and the dead one would win the client's merge.
             if m.get("asset_id")
         ]
+    elif kind == "lock":
+        # v1's `lock_change`, in `Machine`'s words for the same fields.
+        out = {
+            "type": "lock",
+            "asset_id": event["asset_id"],
+            "lock_mode": event.get("mode"),
+            "lock_message": event.get("message"),
+            "locked_since": event.get("since"),
+        }
+        if not public:
+            out["locked_by"] = event.get("actor") if event.get("mode") else None
     elif kind == "command" and public:  # pragma: no cover - filtered above
         out = redact(out, public=True)
 

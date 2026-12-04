@@ -291,6 +291,8 @@ async def handle_power_events(request: web.Request) -> web.Response:
                 else {"name": r["machine_name"], "asset_id": r["machine_asset_id"]}
             ),
             "plug_id": r["plug_id"],
+            "lock_mode": r["lock_mode"],
+            "message": r["message"],
         }
         for r in rows
     ]

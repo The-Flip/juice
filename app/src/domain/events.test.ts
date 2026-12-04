@@ -19,6 +19,8 @@ function event(over: Partial<PowerEvent>): PowerEvent {
     operation_id: null,
     machine: { name: 'Whirlwind', asset_id: 'M0021' },
     plug_id: 21,
+    lock_mode: null,
+    message: null,
     ...over,
   }
 }
@@ -129,6 +131,28 @@ describe('recentEntries', () => {
       'juice couldn’t turn this off for drawing too much: strip did not answer',
       'juice couldn’t report this to FlipFix: FAILED to append to open report #12',
     ])
+  })
+
+  it('says who locked the game which way and why, and who unlocked it', () => {
+    expect(
+      texts([
+        event({ action: 'lock', lock_mode: 'off', message: 'Left flipper coil out' }),
+        event({ action: 'lock', lock_mode: 'on', actor: 'dana@example.org' }),
+        event({ action: 'unlock' }),
+      ]),
+    ).toEqual(['Sam locked this off: “Left flipper coil out”', 'You locked this on', 'Sam unlocked this'])
+  })
+
+  it('makes one entry of an overload shutdown and the lock it set', () => {
+    // Newest first: the lock, then the shutdown it followed.
+    const lock = event({ action: 'lock', lock_mode: 'off', source: 'overload', actor: 'system', message: 'Drew too much power: 812 W sustained against a 140 W baseline' })
+    const off = event({ source: 'overload', actor: 'system', error: '812W sustained vs 140W baseline' })
+    expect(texts([lock, off, event({ actor: 'sam@example.org', action: 'turn_on' })])).toEqual([
+      'juice turned this off for drawing too much, and locked it off: 812W sustained vs 140W baseline',
+      'Sam turned this on',
+    ])
+    // A lock juice set without the shutdown beside it (the log cut there) still says itself.
+    expect(texts([lock])).toEqual(['juice locked this off: “Drew too much power: 812 W sustained against a 140 W baseline”'])
   })
 
   it('says why a FlipFix report failed', () => {

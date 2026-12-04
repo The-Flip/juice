@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from juice.flipfix import ReportResult
+from juice.locks import LockNote
 from juice.overload import (
     FLOOR_WATTS,
     MAX_GAP_S,
@@ -374,7 +375,7 @@ class TestCheckOverload:
         assert state.lock_modes["M0003"] == "off"
         assert store.get_lock_modes() == {"M0003": "off"}
         rows = store.recent_power_events(limit=10)
-        overload_row = next(r for r in rows if r["source"] == "overload")
+        overload_row = next(r for r in rows if r["source"] == "overload" and r["action"] != "lock")
         assert overload_row["action"] == "turn_off"
         assert overload_row["result"] == "ok"
         # FlipFix isn't configured here, so the skip is surfaced as an error audit row.
@@ -383,6 +384,62 @@ class TestCheckOverload:
         assert ev["type"] == "overload_shutdown"
         assert ev["asset_id"] == "M0003"
         assert ev["shadow"] is False
+
+    @pytest.mark.asyncio
+    async def test_the_lock_it_sets_says_why_and_is_heard(self, store: Store) -> None:
+        """Locked off by juice, with the reading that did it: the next person
+        sees why the game is off, and every screen hears of it at once."""
+        state, plug_id, _fake = self._setup(store)
+        q: asyncio.Queue = asyncio.Queue(maxsize=8)
+        state.event_subscribers.add(q)
+
+        await self._feed(state, store, plug_id, 175.0)
+
+        note = state.lock_notes["M0003"]
+        assert note.by == "system"
+        assert note.since is not None
+        assert note.message == "Drew too much power: 175 W sustained against a 49 W baseline"
+        assert store.get_lock_notes()["M0003"] == note
+        rows = store.recent_power_events(limit=10)
+        lock_row = next(r for r in rows if r["action"] == "lock")
+        assert (lock_row["source"], lock_row["actor"], lock_row["lock_mode"]) == (
+            "overload",
+            "system",
+            "off",
+        )
+        assert lock_row["message"] == note.message
+        events = [q.get_nowait() for _ in range(q.qsize())]
+        lock_events = [e for e in events if e["type"] == "lock_change"]
+        assert len(lock_events) == 1
+        assert lock_events[0]["asset_id"] == "M0003"
+        assert lock_events[0]["mode"] == "off"
+
+    @pytest.mark.asyncio
+    async def test_the_lock_holds_and_is_heard_when_the_store_cant_take_it(
+        self, store: Store, monkeypatch
+    ) -> None:
+        """Whatever lock was there before (here, on, by a person) gives way to
+        juice's: in memory, with its reason, and on every screen."""
+        state, plug_id, _fake = self._setup(store)
+        state.lock_modes["M0003"] = "on"
+        state.lock_notes["M0003"] = LockNote(message="Keep on tonight", by="alice", since=None)
+        q: asyncio.Queue = asyncio.Queue(maxsize=8)
+        state.event_subscribers.add(q)
+
+        def refuse(*_args, **_kwargs):
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr(store, "record_lock", refuse)
+        await self._feed(state, store, plug_id, 175.0)
+
+        assert state.lock_modes["M0003"] == "off"
+        note = state.lock_notes["M0003"]
+        assert (note.by, note.message) == (
+            "system",
+            "Drew too much power: 175 W sustained against a 49 W baseline",
+        )
+        events = [q.get_nowait() for _ in range(q.qsize())]
+        assert [e["mode"] for e in events if e["type"] == "lock_change"] == ["off"]
 
     @pytest.mark.asyncio
     async def test_normal_play_does_not_shut_down(self, store: Store) -> None:

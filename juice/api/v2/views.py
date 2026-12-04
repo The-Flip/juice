@@ -17,11 +17,14 @@ from msgspec import UNSET
 
 from juice.api.v2.wire import LockMode, Machine, MachineCalibration, PendingCommand
 from juice.commands import Command
+from juice.locks import LockNote
 from juice.status import Axes, derive_status
 
 # Keys stripped for anonymous viewers: physical/operational detail that says how
 # the building is wired, not what the floor is doing.
-OPERATOR_ONLY_KEYS = frozenset({"plug_id", "device_id", "outlet", "strip", "calibration"})
+OPERATOR_ONLY_KEYS = frozenset(
+    {"plug_id", "device_id", "outlet", "strip", "calibration", "locked_by"}
+)
 
 # Fields that describe what the device is doing *right now*, and so cannot be
 # reported for a device that is not answering.
@@ -62,6 +65,7 @@ def machine_view(
     strip_name: str,
     outlet_number: int | None,
     lock_mode: str | None,
+    lock_note: LockNote | None,
     calibrated: bool,
     public: bool,
     status_since: datetime | None = None,
@@ -94,6 +98,7 @@ def machine_view(
         relay=None if unreachable else axes.relay,
         draw_watts=None if unreachable or axes.draw is None else round(axes.draw, 1),
         lock_mode=_lock_mode(lock_mode),
+        **lock_fields(lock_note if lock_mode is not None else None, public=public),
         status_since=status_since.isoformat() if status_since else None,
         pending_command=_command_view(pending_command, public=public),
         # The operator-only keys (OPERATOR_ONLY_KEYS). Anonymous callers get
@@ -107,6 +112,18 @@ def machine_view(
     # Callers (the floor, the stream's resync) still compose dicts; the wire
     # type is the shape, and the API tests decode every response back into it.
     return msgspec.to_builtins(machine)
+
+
+def lock_fields(note: LockNote | None, *, public: bool) -> dict[str, Any]:
+    """A lock's message, when and who, as `Machine` and the `lock` frame carry
+    them. Who names a person, so a visitor isn't sent it (OPERATOR_ONLY_KEYS)."""
+    fields: dict[str, Any] = {
+        "lock_message": note.message if note else None,
+        "locked_since": note.since.isoformat() if note and note.since else None,
+    }
+    if not public:
+        fields["locked_by"] = note.by if note else None
+    return fields
 
 
 def _lock_mode(value: str | None) -> LockMode | None:

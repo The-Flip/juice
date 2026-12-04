@@ -31,7 +31,7 @@ from juice.commands import Command, timeout_ms_for
 from juice.identity import Resolution, resolve_asset
 
 
-def _resolve(request: web.Request) -> tuple[Resolution | None, web.Response | None]:
+def resolve(request: web.Request) -> tuple[Resolution | None, web.Response | None]:
     """Find the outlet an asset_id is on, or the response explaining why not."""
     state = request.app["floor_state"]
     asset_id = request.match_info["asset_id"]
@@ -88,25 +88,32 @@ def _precheck(state, plug_id: int, kind: str, asset_id: str) -> web.Response | N
 
     conflict = state.commands.conflicts(plug_id, kind)
     if conflict is not None:
-        # Two operators converging on one machine is the normal case, not the
-        # edge case (user_needs J6). Say who holds it so the UI can offer to
-        # watch rather than racing a second command at the device.
-        return errors.error(
-            409,
-            errors.COMMAND_IN_FLIGHT,
-            f"a {conflict.kind} is already in flight for this machine",
-            command={
-                "command_id": conflict.id,
-                "kind": conflict.kind,
-                "phase": conflict.phase,
-                "actor": conflict.actor,
-                "attempt": conflict.attempt,
-            },
-        )
+        return command_in_flight(conflict)
     return None
 
 
-async def _body(request: web.Request) -> dict[str, Any]:
+def command_in_flight(holder: Command) -> web.Response:
+    """409: another command holds the machine.
+
+    Two operators converging on one machine is the normal case, not the edge
+    case (user_needs J6). Say who holds it so the UI can offer to watch rather
+    than racing a second command at the device.
+    """
+    return errors.error(
+        409,
+        errors.COMMAND_IN_FLIGHT,
+        f"a {holder.kind} is already in flight for this machine",
+        command={
+            "command_id": holder.id,
+            "kind": holder.kind,
+            "phase": holder.phase,
+            "actor": holder.actor,
+            "attempt": holder.attempt,
+        },
+    )
+
+
+async def body_of(request: web.Request) -> dict[str, Any]:
     try:
         body = await request.json()
     except Exception:
@@ -119,13 +126,13 @@ async def handle_power(request: web.Request) -> web.Response:
     """POST /api/v2/machines/{asset_id}/power — {"on": bool}."""
     from juice.server import handle_power as v1_handle_power
 
-    resolution, failure = _resolve(request)
+    resolution, failure = resolve(request)
     if failure is not None:
         return failure
     assert resolution is not None and resolution.plug_id is not None
 
     state = request.app["floor_state"]
-    body = await _body(request)
+    body = await body_of(request)
     on = body.get("on", True)
     if not isinstance(on, bool):
         return errors.error(400, errors.BAD_REQUEST, "'on' must be a boolean")
@@ -149,7 +156,7 @@ async def handle_reboot(request: web.Request) -> web.Response:
     """POST /api/v2/machines/{asset_id}/reboot."""
     from juice.server import handle_reboot as v1_handle_reboot
 
-    resolution, failure = _resolve(request)
+    resolution, failure = resolve(request)
     if failure is not None:
         return failure
     assert resolution is not None and resolution.plug_id is not None

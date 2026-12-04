@@ -80,11 +80,18 @@ FlipFix**, not by juice.
 | `year` | FlipFix (`model.year`) | used to order bulk power-on (oldest first) |
 | `lock_mode` | local | `NULL` \| `'on'` \| `'off'` — see below |
 | `locked` | local | legacy boolean, superseded by `lock_mode` |
+| `lock_message`, `locked_by`, `locked_at` | local | what a lock says: why, who, when; cleared on unlock |
 
 **Lock** is an operator override that exempts a machine from bulk operations:
 - `lock_mode = 'on'` — keep it on; all-off skips it.
 - `lock_mode = 'off'` — keep it off; all-on skips it. (Typical for a broken machine.)
 - Locks also block reboot in either direction.
+- A lock pins the machine **as it is**: locking off a machine whose relay is on
+  is refused, not a way to turn it off.
+- A lock may carry a short message, public, saying why ("Left flipper coil
+  out"). An overload shutdown sets one itself, by `system`.
+- Every lock and unlock is a `lock` / `unlock` row in `power_events`, and goes
+  through one function (`juice/locks.py`).
 
 Note the population is heterogeneous. Not everything is a pinball machine, and the
 non-pinball members (claw machine, video games, low-draw machines like Lightning)
@@ -255,10 +262,12 @@ machine that was off all week isn't "unpopular", it's "unavailable". The busy gr
 Every switch attempt is recorded, successful or not.
 
 ```
-power_events(event_id, ts, plug_id, action, source, operation_id, actor, result, error)
+power_events(event_id, ts, plug_id, action, source, operation_id, actor, result, error,
+             lock_mode, message)
 ```
 
-- `action` — on / off / reboot
+- `action` — on / off / reboot, or lock / unlock (a `lock` row carries its
+  `lock_mode` and `message`)
 - `source` — where it came from: manual UI, bulk operation, `reboot`, overload shutdown
 - `actor` — the authenticated user, or the system
 - `result` — `ok` / `error` / `refused` (refused = blocked by a lock)

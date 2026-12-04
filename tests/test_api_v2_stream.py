@@ -68,8 +68,30 @@ class TestProjection:
     def test_v1_action_events_are_dropped(self) -> None:
         """power_change and reboot are v1's way of saying what `command` says
         with a lifecycle; delivering both would be noise a client must dedupe."""
-        for kind in ("power_change", "reboot", "lock_change", "operation_step_retry"):
+        for kind in ("power_change", "reboot", "operation_step_retry"):
             assert project({"type": kind, "plug_id": 1}, public=False) is None
+
+    def test_a_lock_change_becomes_a_lock_in_machine_words(self) -> None:
+        """A lock has no lifecycle to supersede v1's event with: v2 renames it."""
+        event = {
+            "type": "lock_change",
+            "plug_id": 1,
+            "asset_id": "M0001",
+            "locked": True,
+            "mode": "off",
+            "actor": "dana@example.org",
+            "message": "Coil out",
+            "since": "2026-12-03T20:00:00+00:00",
+        }
+        assert project(event, public=False) == {
+            "type": "lock",
+            "asset_id": "M0001",
+            "lock_mode": "off",
+            "lock_message": "Coil out",
+            "locked_since": "2026-12-03T20:00:00+00:00",
+            "locked_by": "dana@example.org",
+        }
+        assert "locked_by" not in project(event, public=True)
 
     def test_command_events_pass_through(self) -> None:
         out = project({"type": "command", "command_id": "abc", "phase": "confirmed"}, public=False)
@@ -114,7 +136,7 @@ class TestSeqDensityUnderProjection:
         publish(state, _reading_event())
         publish(state, {"type": "reboot", "plug_id": 1, "phase": "start"})
         publish(state, {"type": "command", "command_id": "x", "phase": "accepted"})
-        publish(state, {"type": "lock_change", "plug_id": 1})
+        publish(state, {"type": "operation_step_retry", "plug_id": 1})
         for _ in range(30):
             await asyncio.sleep(0)
 

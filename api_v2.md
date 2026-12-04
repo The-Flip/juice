@@ -75,6 +75,7 @@ something actionable in it. Codes in use:
 | `unknown_machine` / `unknown_outlet` / `unknown_strip` / `unknown_operation` | no such thing |
 | `ambiguous_assignment` | two live outlets claim one asset tag — a Kasa label typo |
 | `machine_locked` | a lock forbids this direction |
+| `relay_mismatch` | a lock asked for one way, the relay is the other (or unknown); `detail.relay` says which |
 | `not_controllable` | outlet cannot be switched right now |
 | `command_in_flight` | a conflicting command is mid-dispatch |
 | `operation_in_progress` | a bulk operation is running |
@@ -219,6 +220,18 @@ A machine object:
 The last five keys are operator-only (§8). `lock_mode` is `null`, `"on"`
 (pinned on) or `"off"` (pinned off, typically broken).
 
+A locked machine also carries what the lock says (§6, "Locks"):
+
+```json
+"lock_mode": "off", "lock_message": "Left flipper coil out",
+"locked_since": "2026-12-03T20:15:02+00:00", "locked_by": "dana@example.org"
+```
+
+`lock_message` is public: staff write it knowing the floor reads it. It is
+null on a lock set without one. `locked_since` and `locked_by` are null on a
+lock set before juice kept them, and `locked_by` is operator-only (§8); it is
+`system` for a lock an overload shutdown set. All three are null when unlocked.
+
 A machine that has moved outlets appears **once**, on its live outlet. Two
 *online* outlets claiming one tag is a 409 `ambiguous_assignment` listing both —
 fix the Kasa label rather than guessing.
@@ -297,6 +310,16 @@ below is the liveness signal, and a `seq` gap is the staleness signal.
 
 **`command`** — see §6.
 
+**`lock`** — a machine locked or unlocked, by anyone or by an overload
+shutdown, with the same lock fields as the machine (§4). An unlock sends them
+all null. Everyone receives it; `locked_by` is there for operators only.
+
+```json
+{"seq": 9, "type": "lock", "asset_id": "M0003", "lock_mode": "off",
+ "lock_message": "Left flipper coil out",
+ "locked_since": "2026-12-03T20:15:02+00:00", "locked_by": "dana@example.org"}
+```
+
 **`resync_required`** — you fell behind and events were dropped. Refetch
 `/api/v2/floor`.
 
@@ -336,9 +359,9 @@ lastSeq = msg.seq;
 Show a visible "stale" indicator while resyncing, and back off on repeated
 resyncs — a client resyncing every second is what overflowed the queue.
 
-Anonymous subscribers receive `hello`, `reading_tick` and `resync_required`
-only. Command and operation traffic names people, and `infrastructure` names
-strips.
+Anonymous subscribers receive `hello`, `reading_tick`, `lock` (without
+`locked_by`) and `resync_required` only. Command and operation traffic names
+people, and `infrastructure` names strips.
 
 ---
 
@@ -381,6 +404,34 @@ this. Watch?". Once the call has landed and it is merely `awaiting_relay`, an
 opposing command is *allowed* and supersedes the first (which ends
 `superseded`). That window is deliberately narrow so an operator can always cut
 power to a machine that is smoking.
+
+### Locks
+
+### `PUT /api/v2/machines/{asset_id}/lock` — body `{"mode": "on"|"off", "message": "…"}`
+### `DELETE /api/v2/machines/{asset_id}/lock`
+
+A lock pins a machine as it is: all on skips one locked off, all off one locked
+on, power the other way is refused (`machine_locked`), and so is a reboot,
+either way. Both answer **200 with the machine** (§4) as it now stands. There is
+no command to follow: a lock moves no relay.
+
+`mode` is the way the relay is *now*, as the client was shown it. If it isn't,
+because someone switched it meanwhile, or juice has no current reading (the
+machine is unreachable or has never been read), the lock is refused, 409
+`relay_mismatch`, with `detail.relay` (`"on"`, `"off"` or `null`). To lock a
+running machine off, turn it off, then lock it. A command in flight on the
+machine is refused too (`command_in_flight`): the relay is about to move.
+
+`message` is optional, at most 200 characters, trimmed; blank means none. It
+is shown to **everyone** (§8). Locking a locked machine replaces its lock,
+message, `locked_since` and `locked_by`.
+
+`DELETE` unlocks whatever the relay, so a machine on a dead strip can be
+unlocked; unlocking clears the message. Unlocking a machine that isn't locked
+is a 200 that records nothing.
+
+Each lock and unlock is a row in the audit log (§7), and a `lock` frame on the
+stream (§5).
 
 ### Bulk operations
 
@@ -464,7 +515,10 @@ Strips carry `outlets`, `draw_watts` and `unmeasured_outlets` — a strip with a
 unmetered outlet does not report a total that silently omits it.
 
 `power-events` is the audit log: `event_id`, `ts`, `action`, `source`, `result`
-(`ok`/`error`/`refused`), `actor`, `error`, `operation_id`, `machine`.
+(`ok`/`error`/`refused`), `actor`, `error`, `operation_id`, `machine`, and for
+an `action` of `lock`, `lock_mode` and `message` (null on every other row;
+`unlock` rows carry neither). A lock's `source` is `individual`, or `overload`
+for the lock an overload shutdown sets.
 Cursor-paginate on `next_before`; when it is `null` you have reached the end.
 An oversized `limit` is a 400, never a silent clamp. `asset_id` filters by
 machine, not by its current outlet: the events on whichever outlet it was on at
@@ -537,8 +591,9 @@ Anonymous callers get `{"audience": "anonymous", "capabilities": []}` with a
 
 Anonymous callers are not rejected from public-readable endpoints — they receive
 the same object with operator-only keys **absent**: `plug_id`, `device_id`,
-`strip`, `outlet`, `calibration`, and any `actor`. Write endpoints and
-operator-only reads return 401.
+`strip`, `outlet`, `calibration`, `locked_by`, and any `actor`. Write endpoints
+and operator-only reads return 401. A lock's `lock_message` is deliberately
+public: it is the floor's answer to "why is this one off?".
 
 This is deliberate and long-standing: the museum wants a logged-out page showing
 what's on the floor. See `user_needs.md` §1.D. Note the redaction removes

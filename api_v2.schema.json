@@ -391,6 +391,19 @@
         "operation": {
           "$ref": "#/$defs/BulkOperation"
         },
+        "relay": {
+          "anyOf": [
+            {
+              "enum": [
+                "off",
+                "on"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "requested_days": {
           "type": "integer"
         }
@@ -506,6 +519,76 @@
       "title": "InfrastructureList",
       "type": "object"
     },
+    "LockFrame": {
+      "additionalProperties": false,
+      "description": "A game locked or unlocked, as `Machine` has it: everyone is sent it, and\n`locked_by` only signed in. An unlock nulls all four.",
+      "properties": {
+        "asset_id": {
+          "type": "string"
+        },
+        "lock_message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lock_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "off",
+                "on"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "locked_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "locked_since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "lock"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "asset_id",
+        "lock_mode",
+        "lock_message",
+        "locked_since"
+      ],
+      "title": "LockFrame",
+      "type": "object"
+    },
     "Machine": {
       "additionalProperties": false,
       "description": "One machine, its status derived once, server-side (\u00a73).",
@@ -559,6 +642,16 @@
             }
           ]
         },
+        "lock_message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "lock_mode": {
           "anyOf": [
             {
@@ -566,6 +659,26 @@
                 "off",
                 "on"
               ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "locked_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "locked_since": {
+          "anyOf": [
+            {
+              "type": "string"
             },
             {
               "type": "null"
@@ -656,6 +769,8 @@
         "relay",
         "draw_watts",
         "lock_mode",
+        "lock_message",
+        "locked_since",
         "status_since",
         "pending_command"
       ],
@@ -966,10 +1081,12 @@
       "properties": {
         "action": {
           "enum": [
+            "lock",
             "reboot",
             "report",
             "turn_off",
-            "turn_on"
+            "turn_on",
+            "unlock"
           ]
         },
         "actor": {
@@ -988,10 +1105,33 @@
         "event_id": {
           "type": "integer"
         },
+        "lock_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "off",
+                "on"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "machine": {
           "anyOf": [
             {
               "$ref": "#/$defs/EventMachine"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "message": {
+          "anyOf": [
+            {
+              "type": "string"
             },
             {
               "type": "null"
@@ -1043,7 +1183,9 @@
         "error",
         "operation_id",
         "machine",
-        "plug_id"
+        "plug_id",
+        "lock_mode",
+        "message"
       ],
       "title": "PowerEvent",
       "type": "object"
@@ -1140,6 +1282,9 @@
         },
         {
           "$ref": "#/$defs/InfrastructureFrame"
+        },
+        {
+          "$ref": "#/$defs/LockFrame"
         }
       ],
       "discriminator": {
@@ -1147,6 +1292,7 @@
           "command": "#/$defs/CommandEvent",
           "hello": "#/$defs/StreamHello",
           "infrastructure": "#/$defs/InfrastructureFrame",
+          "lock": "#/$defs/LockFrame",
           "operation": "#/$defs/OperationFrame",
           "reading_tick": "#/$defs/ReadingTick",
           "resync_required": "#/$defs/ResyncRequired"
@@ -1348,6 +1494,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Generated by `python -m juice.api.v2.schema` from juice/api/v2/wire.py. Do not edit.",
   "responses": {
+    "DELETE /api/v2/machines/{asset_id}/lock": {
+      "$ref": "#/$defs/Machine"
+    },
     "GET /api/v2/floor-map": {
       "$ref": "#/$defs/FloorMap"
     },
@@ -1386,6 +1535,9 @@
     },
     "POST /api/v2/operations/{operation_id}/cancel": {
       "$ref": "#/$defs/CurrentOperation"
+    },
+    "PUT /api/v2/machines/{asset_id}/lock": {
+      "$ref": "#/$defs/Machine"
     }
   },
   "title": "juice /api/v2"

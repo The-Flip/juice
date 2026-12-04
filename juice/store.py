@@ -22,6 +22,7 @@ from juice.floor_layout import (
     FloorPlace,
     in_reading_order,
 )
+from juice.locks import LockNote
 from juice.state import Activity, Calibration, classify
 
 log = logging.getLogger(__name__)
@@ -65,7 +66,10 @@ CREATE TABLE IF NOT EXISTS machines (
     asset_id   VARCHAR NOT NULL UNIQUE,
     name       VARCHAR NOT NULL,
     locked     BOOLEAN NOT NULL DEFAULT FALSE,  -- legacy, superseded by lock_mode
-    lock_mode  VARCHAR                          -- NULL=unlocked, 'on'=locked-on, 'off'=locked-off
+    lock_mode  VARCHAR,                         -- NULL=unlocked, 'on'=locked-on, 'off'=locked-off
+    lock_message VARCHAR,                       -- why, as the person who locked it wrote it
+    locked_by  VARCHAR,                         -- who locked it (an actor, as power_events has it)
+    locked_at  TIMESTAMP                        -- when (UTC)
 );
 
 CREATE TABLE IF NOT EXISTS assignments (
@@ -100,7 +104,9 @@ CREATE TABLE IF NOT EXISTS power_events (
     operation_id VARCHAR,
     actor        VARCHAR   NOT NULL,
     result       VARCHAR   NOT NULL,
-    error        VARCHAR
+    error        VARCHAR,
+    lock_mode    VARCHAR,  -- a `lock` row: which way; NULL on every other row
+    message      VARCHAR   -- a `lock` row: its message, if it had one
 );
 
 CREATE TABLE IF NOT EXISTS hourly_usage (
@@ -332,6 +338,19 @@ def _migrate(conn: duckdb.DuckDBPyConnection) -> None:
         conn.execute(
             "UPDATE machines SET lock_mode = 'on' WHERE locked = TRUE AND lock_mode IS NULL"
         )
+    # What a lock says about itself. Nullable: a lock set before these has none.
+    for column, kind in (
+        ("lock_message", "VARCHAR"),
+        ("locked_by", "VARCHAR"),
+        ("locked_at", "TIMESTAMP"),
+    ):
+        if column not in machine_cols:
+            conn.execute(f"ALTER TABLE machines ADD COLUMN {column} {kind}")
+
+    event_cols = {row[1] for row in conn.execute("PRAGMA table_info('power_events')").fetchall()}
+    for column in ("lock_mode", "message"):
+        if event_cols and column not in event_cols:
+            conn.execute(f"ALTER TABLE power_events ADD COLUMN {column} VARCHAR")
 
     strip_cols = {row[1] for row in conn.execute("PRAGMA table_info('strips')").fetchall()}
     if strip_cols and "sort_order" not in strip_cols:
@@ -1676,13 +1695,77 @@ class Store:
         rows = self._conn.execute("SELECT device_id, circuit_id FROM circuit_devices").fetchall()
         return {row[0]: int(row[1]) for row in rows}
 
-    def set_machine_lock_mode(self, machine_id: int, mode: str | None) -> None:
-        """Set the lock mode: 'on' (locked-on), 'off' (locked-off), or None (unlocked)."""
+    def set_machine_lock_mode(
+        self,
+        machine_id: int,
+        mode: str | None,
+        *,
+        message: str | None = None,
+        by: str | None = None,
+        at: datetime | None = None,
+    ) -> None:
+        """Set the lock mode: 'on' (locked-on), 'off' (locked-off), or None (unlocked),
+        with what the lock says about itself. Unlocking clears all of it.
+
+        Called through `juice.locks.set_lock`, which keeps memory, the audit log
+        and the stream in step with it.
+        """
         assert mode in (None, "on", "off")
+        if mode is None:
+            message = by = at = None
         self._conn.execute(
-            "UPDATE machines SET lock_mode = ? WHERE machine_id = ?",
-            [mode, machine_id],
+            """
+            UPDATE machines
+               SET lock_mode = ?, lock_message = ?, locked_by = ?, locked_at = ?
+             WHERE machine_id = ?
+            """,
+            [mode, message, by, at, machine_id],
         )
+
+    def record_lock(
+        self,
+        machine_id: int,
+        plug_id: int,
+        mode: str | None,
+        *,
+        message: str | None,
+        by: str,
+        at: datetime,
+        source: str,
+    ) -> None:
+        """Lock or unlock a machine and write its audit row, as one change: a lock
+        the log doesn't show, or a log row for a lock that didn't take, would
+        each mislead the next person reading the game's recent actions."""
+        with self._tx(self._conn):
+            self.set_machine_lock_mode(machine_id, mode, message=message, by=by, at=at)
+            self.record_power_event(
+                at,
+                plug_id,
+                "unlock" if mode is None else "lock",
+                source,
+                by,
+                "ok",
+                lock_mode=mode,
+                message=None if mode is None else message,
+            )
+
+    def get_lock_notes(self) -> dict[str, LockNote]:
+        """asset_id -> what its lock says about itself, for every locked machine."""
+        rows = self._conn.execute(
+            """
+            SELECT asset_id, lock_message, locked_by, locked_at
+              FROM machines WHERE lock_mode IS NOT NULL
+            """
+        ).fetchall()
+        return {
+            row[0]: LockNote(
+                message=row[1],
+                by=row[2],
+                # Stored naive, in UTC (the session's zone is pinned to it).
+                since=row[3].replace(tzinfo=UTC) if row[3] is not None else None,
+            )
+            for row in rows
+        }
 
     def get_lock_modes(self) -> dict[str, str]:
         """asset_id -> 'on'|'off' for every locked machine (unlocked machines omitted)."""
@@ -1948,16 +2031,22 @@ class Store:
         result: str,
         operation_id: str | None = None,
         error: str | None = None,
+        lock_mode: str | None = None,
+        message: str | None = None,
     ) -> int:
-        """Insert a power audit-log row and return its event_id."""
+        """Insert a power audit-log row and return its event_id.
+
+        `lock_mode` and `message` belong to a `lock` row: which way, and why.
+        """
         row = self._conn.execute(
             """
             INSERT INTO power_events
-                (event_id, ts, plug_id, action, source, operation_id, actor, result, error)
-            VALUES (nextval('power_event_id_seq'), ?, ?, ?, ?, ?, ?, ?, ?)
+                (event_id, ts, plug_id, action, source, operation_id, actor, result, error,
+                 lock_mode, message)
+            VALUES (nextval('power_event_id_seq'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             RETURNING event_id
             """,
-            [ts, plug_id, action, source, operation_id, actor, result, error],
+            [ts, plug_id, action, source, operation_id, actor, result, error, lock_mode, message],
         ).fetchone()
         return int(row[0])
 
@@ -1967,6 +2056,7 @@ class Store:
         before: int | None = None,
         plug_id: int | None = None,
         asset_id: str | None = None,
+        locks: bool = True,
     ) -> list[dict]:
         """Return recent power events (newest first), joined with machine + plug alias.
 
@@ -1976,6 +2066,8 @@ class Store:
         `asset_id`: if given, restrict to events on whichever outlet that machine was
         assigned to at the time — a machine's history, across moves, and not the history
         of the machines that were on its outlet before it.
+        `locks`: False leaves out `lock` and `unlock` rows, for the old pages, which
+        know only switching.
         """
         conditions: list[str] = []
         params: list[object] = []
@@ -1988,12 +2080,15 @@ class Store:
         if asset_id is not None:
             conditions.append("m.asset_id = ?")
             params.append(asset_id)
+        if not locks:
+            conditions.append("pe.action NOT IN ('lock', 'unlock')")
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         params.append(limit)
         rows = self._conn.execute(
             f"""
             SELECT pe.event_id, pe.ts, pe.plug_id, pe.action, pe.source,
                    pe.operation_id, pe.actor, pe.result, pe.error,
+                   pe.lock_mode, pe.message,
                    p.alias AS plug_alias,
                    m.name  AS machine_name,
                    m.asset_id AS machine_asset_id
@@ -2021,9 +2116,11 @@ class Store:
                 "actor": r[6],
                 "result": r[7],
                 "error": r[8],
-                "plug_alias": r[9],
-                "machine_name": r[10],
-                "machine_asset_id": r[11],
+                "lock_mode": r[9],
+                "message": r[10],
+                "plug_alias": r[11],
+                "machine_name": r[12],
+                "machine_asset_id": r[13],
             }
             for r in rows
         ]
