@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import type { FloorMap, Machine, Place } from '@/api/schema'
+import type { FloorMap, Place } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import { statusColour, STATUSES } from './status'
-import { floorTiles, gameName, MAP_KEY, openTile, openedHere, rowSizes, shortenInMiddle, tileName, wrapsWithin } from './floorMap'
+import { floorTiles, gameName, MAP_KEY, openTile, rowSizes, shortenInMiddle, tileName, wrapsWithin } from './floorMap'
 
 function place(fields: Partial<Place> & Pick<Place, 'asset_id' | 'column' | 'row'>): Place {
   return { name: `Game ${fields.asset_id}`, short_name: null, ...fields }
 }
 
-function machine(assetId: string): Machine {
+function game(assetId: string): Game {
   return {
     asset_id: assetId,
-    name: `Machine ${assetId}`,
+    name: `Game ${assetId}`,
     year: null,
     status: 'attract',
     activity: 'attract',
@@ -30,16 +31,16 @@ describe('floorTiles', () => {
     places: [place({ asset_id: 'M0013', column: 1, row: 1 }), place({ asset_id: 'M0025', column: 3, row: 2 })],
   }
 
-  it('makes a game juice has a machine for a machine tile, and the rest not monitored', () => {
-    const blackout = machine('M0013')
-    expect(floorTiles(map, [blackout, machine('M0099')])).toEqual([
-      { kind: 'machine', place: map.places[0], machine: blackout },
+  it('makes a game juice monitors a monitored tile, and the rest not monitored', () => {
+    const blackout = game('M0013')
+    expect(floorTiles(map, [blackout, game('M0099')])).toEqual([
+      { kind: 'monitored', place: map.places[0], game: blackout },
       { kind: 'not_monitored', place: map.places[1] },
     ])
   })
 
-  it('leaves out a machine with no place: the map only draws what stands somewhere', () => {
-    expect(floorTiles(map, [machine('M0099')]).map((tile) => tile.place.asset_id)).toEqual(['M0013', 'M0025'])
+  it('leaves out a game with no place: the map only draws what stands somewhere', () => {
+    expect(floorTiles(map, [game('M0099')]).map((tile) => tile.place.asset_id)).toEqual(['M0013', 'M0025'])
   })
 })
 
@@ -132,7 +133,7 @@ describe('wrapsWithin', () => {
 
 describe('openTile', () => {
   const MAP: FloorMap = { columns: 2, rows: 1, places: [place({ asset_id: 'M1', column: 1, row: 1 }), place({ asset_id: 'M2', column: 2, row: 1 })] }
-  const tiles = floorTiles(MAP, [machine('M1')])
+  const tiles = floorTiles(MAP, [game('M1')])
 
   it('is the tile for the game in the address', () => {
     expect(openTile(tiles, 'M2')?.place.asset_id).toBe('M2')
@@ -149,8 +150,8 @@ describe('openTile', () => {
 
 describe('gameName', () => {
   /** The one tile on a one-game map. */
-  function only(map: FloorMap, machines: Machine[]) {
-    const [tile] = floorTiles(map, machines)
+  function only(map: FloorMap, games: Game[]) {
+    const [tile] = floorTiles(map, games)
     if (!tile) throw new Error('no tile')
     return tile
   }
@@ -158,9 +159,9 @@ describe('gameName', () => {
   it("is juice's name for a juice game, in full", () => {
     const tile = only(
       { columns: 1, rows: 1, places: [place({ asset_id: 'M1', column: 1, row: 1, name: 'Godzilla (Premium)', short_name: 'Godzilla' })] },
-      [machine('M1')],
+      [game('M1')],
     )
-    expect(gameName(tile)).toBe('Machine M1')
+    expect(gameName(tile)).toBe('Game M1')
   })
 
   it("is FlipFix's full name for a game juice doesn't monitor, not the short one", () => {
@@ -174,18 +175,6 @@ describe('gameName', () => {
   it('is the asset tag for a game nobody has named', () => {
     const tile = only({ columns: 1, rows: 1, places: [place({ asset_id: 'M1', column: 1, row: 1, name: null })] }, [])
     expect(gameName(tile)).toBe('M1')
-  })
-})
-
-describe('openedHere', () => {
-  it('is true for a sheet the hub opened, which closing goes back from', () => {
-    expect(openedHere({ sheet: 'opened' })).toBe(true)
-  })
-
-  it('is false for an address that arrived with the sheet open: a link, or a reload', () => {
-    expect(openedHere(null)).toBe(false)
-    expect(openedHere({ backTo: '/games' })).toBe(false)
-    expect(openedHere('opened')).toBe(false)
   })
 })
 

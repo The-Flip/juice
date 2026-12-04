@@ -1,12 +1,12 @@
 // Needs attention (IA §3 item 2): what on the floor wants a person, above
 // the map, only when there is any. Plain functions over what the app holds.
-import type { Machine, Unreachable } from '@/api/schema'
-import { currentCommand, hasEnded, type Heard } from './commands'
-import type { LiveMachines } from './stream'
-import { withLive } from './stream'
-
-/** Abandoned first: someone walked away from a game still running. Then a game drawing nothing. */
-const ORDER = { abandoned: 0, no_draw: 1 } as const
+import type { Unreachable } from '@/api/schema'
+import type { Game } from '@/domain/games'
+import { currentCommand, isBeingSwitched, type Heard } from './commands'
+import type { LiveGames } from './stream'
+import { byTrouble } from './status'
+import { gamesNow } from './stream'
+import { count } from './words'
 
 /**
  * The games that need someone, by asset tag: abandoned, then drawing nothing,
@@ -15,28 +15,21 @@ const ORDER = { abandoned: 0, no_draw: 1 } as const
  * as it should (api_v2.md §4 `problems`, the same filter).
  */
 export function gamesNeedingAttention(
-  machines: readonly Machine[],
-  live: LiveMachines,
+  games: readonly Game[],
+  live: LiveGames,
   commands: Readonly<Record<string, Heard>>,
   readAt: number,
 ): string[] {
-  return machines
-    .map((read) => withLive(read, live[read.asset_id]))
-    .filter((machine) => {
-      if (machine.status !== 'abandoned' && machine.status !== 'no_draw') return false
-      const command = currentCommand(machine, readAt, commands[machine.asset_id] ?? null)
-      return !command || hasEnded(command.phase)
-    })
-    .sort((a, b) => order(a) - order(b) || since(a) - since(b))
-    .map((machine) => machine.asset_id)
+  return gamesNow(games, live)
+    .filter((game) => game.status === 'abandoned' || game.status === 'no_draw')
+    .filter((game) => !isBeingSwitched(currentCommand(game, readAt, commands[game.asset_id] ?? null)))
+    // Abandoned first (someone walked away from a game still running), then drawing nothing.
+    .sort((a, b) => byTrouble(a.status, b.status) || since(a) - since(b))
+    .map((game) => game.asset_id)
 }
 
-function order(machine: Machine): number {
-  return machine.status === 'abandoned' || machine.status === 'no_draw' ? ORDER[machine.status] : 2
-}
-
-function since(machine: Machine): number {
-  return machine.status_since === null ? Infinity : Date.parse(machine.status_since)
+function since(game: Game): number {
+  return game.status_since === null ? Infinity : Date.parse(game.status_since)
 }
 
 /**
@@ -46,7 +39,7 @@ function since(machine: Machine): number {
  * then fine. With how many games it darkens.
  */
 export function unreachableText(entry: Unreachable): { title: string; detail: string } {
-  const games = entry.affects.length === 1 ? '1 game' : `${entry.affects.length} games`
+  const games = count(entry.affects.length, 'game')
   switch (entry.kind) {
     case 'unreachable_device':
       return { title: `Can’t reach ${entry.name}`, detail: games }

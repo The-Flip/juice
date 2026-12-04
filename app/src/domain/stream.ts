@@ -1,7 +1,8 @@
 // The live stream's rules (api_v2.md §5), as plain functions: when what is on
-// screen must be re-read, how a reading tick changes a machine, and how long
+// screen must be re-read, how a reading tick changes a game, and how long
 // to wait before trying again.
-import type { Machine, ReadingTick, StreamFrame, TickMachine } from '@/api/schema'
+import type { ReadingTick, StreamFrame, TickMachine } from '@/api/schema'
+import type { Game } from '@/domain/games'
 
 /** Where this client is in the stream: the frame it saw last, if any. */
 export interface Link {
@@ -42,18 +43,18 @@ export function follow(link: Link, frame: StreamFrame): { link: Link; resync: bo
   }
 }
 
-/** Each machine's live fields, by asset tag. */
-export type LiveMachines = Readonly<Record<string, TickMachine>>
+/** Each game's live fields, by asset tag. */
+export type LiveGames = Readonly<Record<string, TickMachine>>
 
 /**
- * The live fields after a tick. A machine whose fields didn't change keeps its
+ * The live fields after a tick. A game whose fields didn't change keeps its
  * entry, so a screen subscribed to it doesn't redraw once a second for nothing.
  */
-export function applyTick(live: LiveMachines, tick: ReadingTick): LiveMachines {
+export function applyTick(live: LiveGames, tick: ReadingTick): LiveGames {
   const next: Record<string, TickMachine> = { ...live }
-  for (const machine of tick.machines) {
-    const before = live[machine.asset_id]
-    next[machine.asset_id] = before && sameLiveFields(before, machine) ? before : machine
+  for (const game of tick.machines) {
+    const before = live[game.asset_id]
+    next[game.asset_id] = before && sameLiveFields(before, game) ? before : game
   }
   return next
 }
@@ -70,13 +71,13 @@ function sameLiveFields(a: TickMachine, b: TickMachine): boolean {
 }
 
 /**
- * A machine as read, with the latest tick's live fields laid over it. Only the
- * live fields: a tick's operator-only keys never reach a visitor's machine.
+ * A game as read, with the latest tick's live fields laid over it. Only the
+ * live fields: a tick's operator-only keys never reach a visitor's game.
  */
-export function withLive(machine: Machine, live: TickMachine | undefined): Machine {
-  if (!live) return machine
+export function withLive(game: Game, live: TickMachine | undefined): Game {
+  if (!live) return game
   return {
-    ...machine,
+    ...game,
     status: live.status,
     activity: live.activity,
     activity_unknown_because: live.activity_unknown_because,
@@ -84,6 +85,11 @@ export function withLive(machine: Machine, live: TickMachine | undefined): Machi
     relay: live.relay,
     draw_watts: live.draw_watts,
   }
+}
+
+/** Every game as it is now: each as read, with the stream's live fields laid over it. */
+export function gamesNow(games: readonly Game[], live: LiveGames): Game[] {
+  return games.map((game) => withLive(game, live[game.asset_id]))
 }
 
 /** How long to wait before reconnecting, after `attempt` failures in a row. */

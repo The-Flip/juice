@@ -1,24 +1,26 @@
 // The floor map (docs/app-v2/floor_map.md): the room as a grid, every game in
 // the place it stands, as plain functions.
-import type { FloorMap, Machine, Place } from '@/api/schema'
+import type { FloorMap, Place } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import { statusLabel, type Status } from './status'
 
 /**
- * One game on the map. A game juice has a machine for has a status; one it
- * doesn't is "not monitored", which is not a status: it simply has none.
+ * One game on the map. A game juice monitors (one with an outlet) has a
+ * status; one it doesn't is "not monitored", which is not a status: it
+ * simply has none.
  */
-export type Tile = { kind: 'machine'; place: Place; machine: Machine } | { kind: 'not_monitored'; place: Place }
+export type Tile = { kind: 'monitored'; place: Place; game: Game } | { kind: 'not_monitored'; place: Place }
 
 /**
- * Every place on the map, joined to juice's machines by asset tag. Whether
- * juice controls a game is read from the machines, not the map: it changes
- * whenever an outlet is relabelled, and the machines are re-read when it does.
+ * Every place on the map, joined by asset tag to the games juice monitors.
+ * Whether juice monitors a game is read from those, not the map: it changes
+ * whenever an outlet is relabelled, and the games are re-read when it does.
  */
-export function floorTiles(map: FloorMap, machines: readonly Machine[]): Tile[] {
-  const byAssetId = new Map(machines.map((machine) => [machine.asset_id, machine]))
+export function floorTiles(map: FloorMap, games: readonly Game[]): Tile[] {
+  const byAssetId = new Map(games.map((game) => [game.asset_id, game]))
   return map.places.map((place) => {
-    const machine = byAssetId.get(place.asset_id)
-    return machine ? { kind: 'machine', place, machine } : { kind: 'not_monitored', place }
+    const game = byAssetId.get(place.asset_id)
+    return game ? { kind: 'monitored', place, game } : { kind: 'not_monitored', place }
   })
 }
 
@@ -88,8 +90,8 @@ export function openTile(tiles: readonly Tile[], assetId: string | null): Tile |
 /** A game's name in full, as its sheet heads it: never the short one a tile makes do with. */
 export function gameName(tile: Tile): string {
   switch (tile.kind) {
-    case 'machine':
-      return tile.machine.name
+    case 'monitored':
+      return tile.game.name
     case 'not_monitored':
       return tile.place.name ?? tile.place.asset_id
     default: {
@@ -114,16 +116,3 @@ export const MAP_KEY: readonly { label: string; status: Status | null }[] = [
   })),
   { label: 'Not monitored by juice', status: null },
 ]
-
-/** What the hub puts in the navigation's state when it opens a sheet. */
-export const OPENED_HERE = { sheet: 'opened' } as const
-
-/**
- * Whether the hub opened this sheet itself, so closing it goes back a step
- * (and the phone's back gesture does the same). One that came with the
- * address, from a link, is closed by taking the game out of the address:
- * going back would leave the app.
- */
-export function openedHere(state: unknown): boolean {
-  return typeof state === 'object' && state !== null && 'sheet' in state && state.sheet === OPENED_HERE.sheet
-}

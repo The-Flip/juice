@@ -2,13 +2,13 @@ import { focusManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Machine } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import { useFloor } from '@/floor/store'
 import { json, renderAt, stubServer } from '@/test-render'
 
 const visitor = { audience: 'anonymous', capabilities: [] }
 
-function machine(fields: Partial<Machine> & Pick<Machine, 'asset_id' | 'name'>): Machine {
+function game(fields: Partial<Game> & Pick<Game, 'asset_id' | 'name'>): Game {
   return {
     year: null,
     status: 'attract',
@@ -23,19 +23,19 @@ function machine(fields: Partial<Machine> & Pick<Machine, 'asset_id' | 'name'>):
   }
 }
 
-/** A server that answers /me as a visitor, and /machines however the test says. */
-function serve(machines: () => Promise<Response>) {
+/** A server that answers /me as a visitor, and /api/v2/machines however the test says. */
+function serve(games: () => Promise<Response>) {
   const fetchStub = vi.fn<typeof fetch>(async (input) => {
     const url = String(input)
     if (url === '/api/v2/me') return json(visitor)
-    if (url === '/api/v2/machines') return machines()
+    if (url === '/api/v2/machines') return games()
     throw new Error(`unexpected fetch: ${url}`)
   })
   stubServer(fetchStub)
   return fetchStub
 }
 
-/** The machines in the list, in order, by which of `names` each row's link is named for. */
+/** The games in the list, in order, by which of `names` each row's link is named for. */
 function rowNames(list: HTMLElement, names: readonly string[]): (string | undefined)[] {
   return within(list)
     .getAllByRole('link')
@@ -47,20 +47,20 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('Machines', () => {
+describe('Games', () => {
   it('says it is loading until the list arrives', async () => {
     serve(() => new Promise(() => {}))
     renderAt('/games')
     expect(await screen.findByText('Loading games…')).toBeInTheDocument()
   })
 
-  it('lists machines A–Z, each with its status in words', async () => {
+  it('lists games A–Z, each with its status in words', async () => {
     serve(async () =>
       json({
         machines: [
-          machine({ asset_id: 'M0004', name: 'Monopoly', status: 'playing', activity: 'playing' }),
-          machine({ asset_id: 'M0008', name: 'The Addams Family', status: 'unreachable', activity: null }),
-          machine({ asset_id: 'M0001', name: 'Blackout', status: 'no_draw', activity: null }),
+          game({ asset_id: 'M0004', name: 'Monopoly', status: 'playing', activity: 'playing' }),
+          game({ asset_id: 'M0008', name: 'The Addams Family', status: 'unreachable', activity: null }),
+          game({ asset_id: 'M0001', name: 'Blackout', status: 'no_draw', activity: null }),
         ],
       }),
     )
@@ -81,10 +81,10 @@ describe('Machines', () => {
     serve(async () =>
       json({
         machines: [
-          machine({ asset_id: 'M0004', name: 'Monopoly', status: 'off', activity: null }),
-          machine({ asset_id: 'M0003', name: 'Comet', status: 'attract' }),
-          machine({ asset_id: 'M0008', name: 'The Addams Family', status: 'unreachable', activity: null }),
-          machine({ asset_id: 'M0001', name: 'Blackout', status: 'off', activity: null }),
+          game({ asset_id: 'M0004', name: 'Monopoly', status: 'off', activity: null }),
+          game({ asset_id: 'M0003', name: 'Comet', status: 'attract' }),
+          game({ asset_id: 'M0008', name: 'The Addams Family', status: 'unreachable', activity: null }),
+          game({ asset_id: 'M0001', name: 'Blackout', status: 'off', activity: null }),
         ],
       }),
     )
@@ -123,9 +123,9 @@ describe('Machines', () => {
     serve(async () =>
       json({
         machines: [
-          machine({ asset_id: 'M0028', name: 'Pokemon (Premium)' }),
-          machine({ asset_id: 'M0001', name: 'Blackout', year: 1980 }),
-          machine({ asset_id: 'M0027', name: 'Asteroids (Arcade)', year: 1979 }),
+          game({ asset_id: 'M0028', name: 'Pokemon (Premium)' }),
+          game({ asset_id: 'M0001', name: 'Blackout', year: 1980 }),
+          game({ asset_id: 'M0027', name: 'Asteroids (Arcade)', year: 1979 }),
         ],
       }),
     )
@@ -140,16 +140,16 @@ describe('Machines', () => {
     expect(within(list).getAllByRole('link')[0]).toHaveAttribute('href', '/m/M0027')
   })
 
-  it('links each machine to its page by asset tag', async () => {
-    serve(async () => json({ machines: [machine({ asset_id: 'M0003', name: 'Comet' })] }))
+  it('links each game to its page by asset tag', async () => {
+    serve(async () => json({ machines: [game({ asset_id: 'M0003', name: 'Comet' })] }))
     renderAt('/games')
     const list = await screen.findByRole('list', { name: 'Games' })
     expect(within(list).getByRole('link', { name: /Comet/ })).toHaveAttribute('href', '/m/M0003')
   })
 
-  it('says when a machine is locked, and which way', async () => {
+  it('says when a game is locked, and which way', async () => {
     serve(async () =>
-      json({ machines: [machine({ asset_id: 'M0009', name: 'Medieval Madness', status: 'off', relay: 'off', lock_mode: 'off' })] }),
+      json({ machines: [game({ asset_id: 'M0009', name: 'Medieval Madness', status: 'off', relay: 'off', lock_mode: 'off' })] }),
     )
     renderAt('/games')
     const row = within(await screen.findByRole('list', { name: 'Games' })).getByRole('listitem')
@@ -157,11 +157,11 @@ describe('Machines', () => {
     expect(row).toHaveTextContent('Locked off')
   })
 
-  it('leaves out why juice cannot tell what a machine is doing: that is for its page', async () => {
+  it('leaves out why juice cannot tell what a game is doing: that is for its page', async () => {
     serve(async () =>
       json({
         machines: [
-          machine({ asset_id: 'S0002', name: 'No Good Gofers', status: 'powered', activity: null, activity_unknown_because: 'unmetered' }),
+          game({ asset_id: 'S0002', name: 'No Good Gofers', status: 'powered', activity: null, activity_unknown_because: 'unmetered' }),
         ],
       }),
     )
@@ -175,7 +175,7 @@ describe('Machines', () => {
     serve(async () =>
       json({
         machines: [
-          machine({
+          game({
             asset_id: 'M0003',
             name: 'Comet',
             status: 'no_draw',
@@ -191,7 +191,7 @@ describe('Machines', () => {
     expect(row).not.toHaveTextContent(/reboot/i)
   })
 
-  it('says so when there are no machines', async () => {
+  it('says so when there are no games', async () => {
     serve(async () => json({ machines: [] }))
     renderAt('/games')
     expect(await screen.findByText('No games are assigned yet.')).toBeInTheDocument()
@@ -203,7 +203,7 @@ describe('Machines', () => {
     serve(async () => {
       calls += 1
       if (calls === 1) throw new TypeError('Failed to fetch')
-      return json({ machines: [machine({ asset_id: 'M0001', name: 'Blackout' })] })
+      return json({ machines: [game({ asset_id: 'M0001', name: 'Blackout' })] })
     })
     renderAt('/games')
     expect(await screen.findByText(/can.t reach juice/i)).toBeInTheDocument()
@@ -234,7 +234,7 @@ describe('Machines', () => {
     let up = false
     const fetchStub = vi.fn<typeof fetch>(async (input) => {
       if (!up) throw new TypeError('Failed to fetch')
-      return String(input) === '/api/v2/me' ? json(visitor) : json({ machines: [machine({ asset_id: 'M0001', name: 'Blackout' })] })
+      return String(input) === '/api/v2/me' ? json(visitor) : json({ machines: [game({ asset_id: 'M0001', name: 'Blackout' })] })
     })
     stubServer(fetchStub)
     renderAt('/games')
@@ -255,13 +255,13 @@ describe('Machines', () => {
   })
 })
 
-describe('Searching Machines', () => {
+describe('Searching Games', () => {
   const three = async () =>
     json({
       machines: [
-        machine({ asset_id: 'M0011', name: 'Attack From Mars', status: 'playing', activity: 'playing' }),
-        machine({ asset_id: 'M0006', name: 'Revenge From Mars' }),
-        machine({ asset_id: 'M0021', name: 'Whirlwind' }),
+        game({ asset_id: 'M0011', name: 'Attack From Mars', status: 'playing', activity: 'playing' }),
+        game({ asset_id: 'M0006', name: 'Revenge From Mars' }),
+        game({ asset_id: 'M0021', name: 'Whirlwind' }),
       ],
     })
   const field = () => screen.getByRole('searchbox', { name: 'Search games' })
@@ -285,7 +285,7 @@ describe('Searching Machines', () => {
   })
 
   it('opens the one match on Enter', async () => {
-    const attack = machine({ asset_id: 'M0011', name: 'Attack From Mars', status: 'playing', activity: 'playing' })
+    const attack = game({ asset_id: 'M0011', name: 'Attack From Mars', status: 'playing', activity: 'playing' })
     stubServer(async (input) => {
       const url = String(input)
       if (url === '/api/v2/me') return json(visitor)
@@ -299,8 +299,8 @@ describe('Searching Machines', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Attack From Mars' })).toBeInTheDocument()
   })
 
-  it('comes back up from a machine to the list as it was left', async () => {
-    const revenge = machine({ asset_id: 'M0006', name: 'Revenge From Mars' })
+  it('comes back up from a game to the list as it was left', async () => {
+    const revenge = game({ asset_id: 'M0006', name: 'Revenge From Mars' })
     stubServer(async (input) => {
       const url = String(input)
       if (url === '/api/v2/me') return json(visitor)
@@ -319,8 +319,8 @@ describe('Searching Machines', () => {
     expect(rows()).toHaveLength(2)
   })
 
-  it('goes up to the whole list from a machine reached some other way', async () => {
-    const revenge = machine({ asset_id: 'M0006', name: 'Revenge From Mars' })
+  it('goes up to the whole list from a game reached some other way', async () => {
+    const revenge = game({ asset_id: 'M0006', name: 'Revenge From Mars' })
     stubServer(async (input) => {
       const url = String(input)
       if (url === '/api/v2/me') return json(visitor)
@@ -345,7 +345,7 @@ describe('Searching Machines', () => {
     expect(rows()).toHaveLength(2)
   })
 
-  it('shows every machine again from Machines in the bar', async () => {
+  it('shows every game again from Games in the bar', async () => {
     serve(three)
     renderAt('/games?q=mars')
     await screen.findByRole('list', { name: 'Games' })

@@ -9,10 +9,9 @@ import {
 } from 'react'
 import type { FloorMap as Layout } from '@/api/schema'
 import { rowSizes, shortenInMiddle, tileName, wrapsWithin, type Tile } from '@/domain/floorMap'
-import type { Machine } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import { statusColour, statusLabel, statusTextColour } from '@/domain/status'
-import { withLive } from '@/domain/stream'
-import { useLiveMachine } from '@/floor/store'
+import { useGameNow } from '@/floor/store'
 import { GAP, mapSize } from '@/components/mapSize'
 
 // The tile's padding and border on each side, and the gap between tiles, in
@@ -115,10 +114,10 @@ function MapTile({ tile, room, open, clearance, onOpen }: TileProps) {
     onClick: () => onOpen(tile.place.asset_id),
   }
   switch (tile.kind) {
-    case 'machine':
+    case 'monitored':
       return (
-        <MachineTile
-          machine={tile.machine}
+        <MonitoredTile
+          game={tile.game}
           text={{ name, shown, lines }}
           button={button}
           className={`${TILE} border-transparent ${open ? OPEN : ''}`}
@@ -138,18 +137,18 @@ function MapTile({ tile, room, open, clearance, onOpen }: TileProps) {
 }
 
 /** A juice game: live, so a tick redraws this tile alone. */
-function MachineTile({
-  machine: read,
+function MonitoredTile({
+  game: read,
   text,
   button,
   className,
 }: {
-  machine: Machine
+  game: Game
   text: Omit<TileTextProps, 'after'>
   button: ComponentProps<'button'>
   className: string
 }) {
-  const { status } = withLive(read, useLiveMachine(read.asset_id))
+  const { status } = useGameNow(read)
   return (
     <button
       {...button}

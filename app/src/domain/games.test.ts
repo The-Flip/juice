@@ -1,25 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '@/api/client'
-import type { Machine } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import {
   activityNote,
   drawText,
   identityText,
   lockLabel,
-  machinePath,
-  machineLoadProblem,
+  gamePath,
+  gameLoadProblem,
   twoOutletsText,
-  machineCount,
-  machinesByName,
-  machinesSorted,
-  machineSortFrom,
+  gameCount,
+  gamesByName,
+  gamesSorted,
+  gameSortFrom,
   sortLabel,
   sortName,
   statusSinceText,
   wiringText,
-} from './machines'
+} from './games'
 
-function machine(name: string, asset_id = name): Machine {
+function game(name: string, asset_id = name): Game {
   return {
     asset_id,
     name,
@@ -50,25 +50,25 @@ describe('sortName', () => {
   })
 })
 
-describe('machinesByName', () => {
+describe('gamesByName', () => {
   it('sorts A–Z on the name without its article, ignoring case', () => {
-    const sorted = machinesByName([
-      machine('Theatre of Magic'),
-      machine('attack from Mars'),
-      machine('The Addams Family'),
-      machine('Asteroids'),
+    const sorted = gamesByName([
+      game('Theatre of Magic'),
+      game('attack from Mars'),
+      game('The Addams Family'),
+      game('Asteroids'),
     ])
     expect(sorted.map((m) => m.name)).toEqual(['The Addams Family', 'Asteroids', 'attack from Mars', 'Theatre of Magic'])
   })
 
   it('breaks a tie on the asset tag, so the order never shuffles', () => {
-    const sorted = machinesByName([machine('Godzilla', 'M0031'), machine('Godzilla', 'M0016')])
+    const sorted = gamesByName([game('Godzilla', 'M0031'), game('Godzilla', 'M0016')])
     expect(sorted.map((m) => m.asset_id)).toEqual(['M0016', 'M0031'])
   })
 
   it('leaves the list it was given alone', () => {
-    const given = [machine('B'), machine('A')]
-    machinesByName(given)
+    const given = [game('B'), game('A')]
+    gamesByName(given)
     expect(given.map((m) => m.name)).toEqual(['B', 'A'])
   })
 })
@@ -81,61 +81,61 @@ describe('lockLabel', () => {
   })
 })
 
-describe('machineCount', () => {
+describe('gameCount', () => {
   it('counts in words', () => {
-    expect(machineCount(0)).toBe('No games')
-    expect(machineCount(1)).toBe('1 game')
-    expect(machineCount(31)).toBe('31 games')
+    expect(gameCount(0)).toBe('No games')
+    expect(gameCount(1)).toBe('1 game')
+    expect(gameCount(31)).toBe('31 games')
   })
 })
 
 describe('statusSinceText', () => {
   const now = Date.parse('2026-11-30T12:30:00+00:00')
-  const since = (status: Machine['status']) =>
-    statusSinceText({ ...machine('Comet'), status, status_since: '2026-11-30T12:18:00+00:00' }, now)
+  const since = (status: Game['status']) =>
+    statusSinceText({ ...game('Comet'), status, status_since: '2026-11-30T12:18:00+00:00' }, now)
 
-  it('says how long a machine has been off, drawing nothing, or out of reach', () => {
+  it('says how long a game has been off, drawing nothing, or out of reach', () => {
     expect(since('off')).toBe('Off for 12 min')
     expect(since('no_draw')).toBe('No draw for 12 min')
     expect(since('unreachable')).toBe('Not heard from for 12 min')
   })
 
-  it('says how long a drawing machine has drawn, which is all the time means for those statuses', () => {
+  it('says how long a drawing game has drawn, which is all the time means for those statuses', () => {
     for (const status of ['powered', 'attract', 'playing', 'abandoned'] as const) {
       expect(since(status)).toBe('Drawing power for 12 min')
     }
   })
 
-  it('says "on" for a machine juice can’t measure: the time is when its relay closed', () => {
-    const powered = { ...machine('No Good Gofers'), status: 'powered', activity: null, status_since: '2026-11-30T12:18:00+00:00' } as const
+  it('says "on" for a game juice can’t measure: the time is when its relay closed', () => {
+    const powered = { ...game('No Good Gofers'), status: 'powered', activity: null, status_since: '2026-11-30T12:18:00+00:00' } as const
     expect(statusSinceText({ ...powered, activity_unknown_because: 'unmetered' }, now)).toBe('On for 12 min')
     expect(statusSinceText({ ...powered, activity_unknown_because: 'no_measurement' }, now)).toBe('On for 12 min')
     expect(statusSinceText({ ...powered, activity_unknown_because: 'uncalibrated' }, now)).toBe('Drawing power for 12 min')
   })
 
   it('reads the server’s fractional seconds', () => {
-    const m = { ...machine('Blackout'), status: 'no_draw' as const, status_since: '2026-11-30T12:11:23.819676+00:00' }
+    const m = { ...game('Blackout'), status: 'no_draw' as const, status_since: '2026-11-30T12:11:23.819676+00:00' }
     expect(statusSinceText(m, now)).toBe('No draw for 18 min')
   })
 
   it('says nothing when juice doesn’t know since when', () => {
-    expect(statusSinceText({ ...machine('Comet'), status_since: null }, now)).toBeNull()
+    expect(statusSinceText({ ...game('Comet'), status_since: null }, now)).toBeNull()
   })
 })
 
 describe('activityNote', () => {
-  it('says why juice cannot tell what a powered machine is doing', () => {
-    const powered = { ...machine('Junk Yard'), status: 'powered', activity: null } as const
+  it('says why juice cannot tell what a powered game is doing', () => {
+    const powered = { ...game('Junk Yard'), status: 'powered', activity: null } as const
     expect(activityNote({ ...powered, activity_unknown_because: 'uncalibrated' })).toBe('Uncalibrated: play time not measurable')
     expect(activityNote({ ...powered, activity_unknown_because: 'unmetered' })).toBe('No meter: play time not measurable')
     expect(activityNote({ ...powered, activity_unknown_because: 'no_measurement' })).toBe('No reading yet')
   })
 
   it('adds nothing when the status already says it', () => {
-    expect(activityNote(machine('Godzilla'))).toBeNull()
-    expect(activityNote({ ...machine('Junk Yard'), status: 'off', activity: null, activity_unknown_because: 'not_drawing' })).toBeNull()
+    expect(activityNote(game('Godzilla'))).toBeNull()
+    expect(activityNote({ ...game('Junk Yard'), status: 'off', activity: null, activity_unknown_because: 'not_drawing' })).toBeNull()
     expect(
-      activityNote({ ...machine('Twilight Zone'), status: 'unreachable', activity: null, activity_unknown_because: 'unreachable' }),
+      activityNote({ ...game('Twilight Zone'), status: 'unreachable', activity: null, activity_unknown_because: 'unreachable' }),
     ).toBeNull()
   })
 })
@@ -150,28 +150,28 @@ describe('drawText', () => {
 
 describe('identityText', () => {
   it('gives the asset tag, and the year when FlipFix has one', () => {
-    expect(identityText({ ...machine('Twilight Zone', 'M0010'), year: 1993 })).toBe('M0010 · 1993')
-    expect(identityText(machine('Comet', 'M0003'))).toBe('M0003')
+    expect(identityText({ ...game('Twilight Zone', 'M0010'), year: 1993 })).toBe('M0010 · 1993')
+    expect(identityText(game('Comet', 'M0003'))).toBe('M0003')
   })
 })
 
 describe('wiringText', () => {
   it('names the strip and outlet, for someone signed in', () => {
-    expect(wiringText({ ...machine('Comet'), strip: 'Row 1', outlet: 3 })).toBe('Strip Row 1 · outlet 3')
-    expect(wiringText({ ...machine('Comet'), strip: 'Row 1', outlet: null })).toBe('Strip Row 1')
+    expect(wiringText({ ...game('Comet'), strip: 'Row 1', outlet: 3 })).toBe('Strip Row 1 · outlet 3')
+    expect(wiringText({ ...game('Comet'), strip: 'Row 1', outlet: null })).toBe('Strip Row 1')
   })
 
   it('is nothing for a visitor, who isn’t sent the wiring', () => {
-    expect(wiringText(machine('Comet'))).toBeNull()
+    expect(wiringText(game('Comet'))).toBeNull()
   })
 })
 
-describe('machineLoadProblem', () => {
+describe('gameLoadProblem', () => {
   it('tells an unknown asset tag and a mislabelled outlet from a failure to load', () => {
-    expect(machineLoadProblem(new ApiError(404, 'unknown_machine', 'no machine'))).toBe('no_such_machine')
-    expect(machineLoadProblem(new ApiError(409, 'ambiguous_assignment', 'two outlets'))).toBe('two_outlets')
-    expect(machineLoadProblem(new ApiError(500, 'internal', 'boom'))).toBe('failed')
-    expect(machineLoadProblem(new TypeError('Failed to fetch'))).toBe('failed')
+    expect(gameLoadProblem(new ApiError(404, 'unknown_machine', 'no machine'))).toBe('no_such_game')
+    expect(gameLoadProblem(new ApiError(409, 'ambiguous_assignment', 'two outlets'))).toBe('two_outlets')
+    expect(gameLoadProblem(new ApiError(500, 'internal', 'boom'))).toBe('failed')
+    expect(gameLoadProblem(new TypeError('Failed to fetch'))).toBe('failed')
   })
 })
 
@@ -182,20 +182,20 @@ describe('twoOutletsText', () => {
   })
 })
 
-describe('machinePath', () => {
-  it('addresses a machine by its asset tag', () => {
-    expect(machinePath('M0021')).toBe('/m/M0021')
-    expect(machinePath('M 1/2')).toBe('/m/M%201%2F2')
+describe('gamePath', () => {
+  it('addresses a game by its asset tag', () => {
+    expect(gamePath('M0021')).toBe('/m/M0021')
+    expect(gamePath('M 1/2')).toBe('/m/M%201%2F2')
   })
 })
 
-describe('machinesSorted', () => {
-  const at = (name: string, status: Machine['status'], year: number | null = null): Machine => ({ ...machine(name), status, year })
-  const names = (list: readonly Machine[]) => list.map((m) => m.name)
-  const asIs = (m: Machine) => m.status
+describe('gamesSorted', () => {
+  const at = (name: string, status: Game['status'], year: number | null = null): Game => ({ ...game(name), status, year })
+  const names = (list: readonly Game[]) => list.map((m) => m.name)
+  const asIs = (m: Game) => m.status
 
   it('A–Z is by name, as the list always was', () => {
-    expect(names(machinesSorted([at('Comet', 'off'), at('The Addams Family', 'off')], 'name', asIs))).toEqual([
+    expect(names(gamesSorted([at('Comet', 'off'), at('The Addams Family', 'off')], 'name', asIs))).toEqual([
       'The Addams Family',
       'Comet',
     ])
@@ -213,7 +213,7 @@ describe('machinesSorted', () => {
       at('Asteroids', 'unreachable'),
       at('Black Knight', 'off'),
     ]
-    expect(names(machinesSorted(floor, 'status', asIs))).toEqual([
+    expect(names(gamesSorted(floor, 'status', asIs))).toEqual([
       'Asteroids',
       'Cyclone',
       'Monopoly',
@@ -226,24 +226,24 @@ describe('machinesSorted', () => {
     ])
   })
 
-  it('by status reads each machine’s status as it is now, not as the list was read', () => {
-    const live: Record<string, Machine['status']> = { Comet: 'unreachable' }
+  it('by status reads each game’s status as it is now, not as the list was read', () => {
+    const live: Record<string, Game['status']> = { Comet: 'unreachable' }
     const floor = [at('Asteroids', 'abandoned'), at('Comet', 'off')]
-    expect(names(machinesSorted(floor, 'status', (m) => live[m.name] ?? m.status))).toEqual(['Comet', 'Asteroids'])
+    expect(names(gamesSorted(floor, 'status', (m) => live[m.name] ?? m.status))).toEqual(['Comet', 'Asteroids'])
   })
 
-  it('by year is oldest first, A–Z within a year, and a machine with no year last', () => {
+  it('by year is oldest first, A–Z within a year, and a game with no year last', () => {
     const floor = [at('Pokemon', 'off'), at('Blackout', 'off', 1980), at('Asteroids', 'off', 1979), at('Black Knight', 'off', 1980)]
-    expect(names(machinesSorted(floor, 'year', asIs))).toEqual(['Asteroids', 'Black Knight', 'Blackout', 'Pokemon'])
+    expect(names(gamesSorted(floor, 'year', asIs))).toEqual(['Asteroids', 'Black Knight', 'Blackout', 'Pokemon'])
   })
 })
 
-describe('machineSortFrom', () => {
+describe('gameSortFrom', () => {
   it('reads the sort from the address, A–Z for anything else', () => {
-    expect(machineSortFrom('status')).toBe('status')
-    expect(machineSortFrom('year')).toBe('year')
-    expect(machineSortFrom(null)).toBe('name')
-    expect(machineSortFrom('colour')).toBe('name')
+    expect(gameSortFrom('status')).toBe('status')
+    expect(gameSortFrom('year')).toBe('year')
+    expect(gameSortFrom(null)).toBe('name')
+    expect(gameSortFrom('colour')).toBe('name')
   })
 
   it('has a label for each', () => {

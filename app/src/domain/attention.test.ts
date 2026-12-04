@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { Machine, TickMachine, Unreachable } from '@/api/schema'
+import type { TickMachine, Unreachable } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import type { Heard } from './commands'
 import { gamesNeedingAttention, unreachableText } from './attention'
 
-function machine(fields: Partial<Machine> & Pick<Machine, 'asset_id'>): Machine {
+function game(fields: Partial<Game> & Pick<Game, 'asset_id'>): Game {
   return {
     name: `Game ${fields.asset_id}`,
     year: null,
@@ -24,15 +25,15 @@ const minutesAgo = (minutes: number) => new Date(NOW - minutes * 60_000).toISOSt
 
 describe('gamesNeedingAttention', () => {
   it('is the abandoned games, then the ones drawing nothing, each longest first', () => {
-    const machines = [
-      machine({ asset_id: 'A', status: 'no_draw', status_since: minutesAgo(5) }),
-      machine({ asset_id: 'B', status: 'abandoned', status_since: minutesAgo(3) }),
-      machine({ asset_id: 'C', status: 'playing' }),
-      machine({ asset_id: 'D', status: 'abandoned', status_since: minutesAgo(30) }),
-      machine({ asset_id: 'E', status: 'no_draw', status_since: minutesAgo(50) }),
-      machine({ asset_id: 'F', status: 'unreachable' }),
+    const games = [
+      game({ asset_id: 'A', status: 'no_draw', status_since: minutesAgo(5) }),
+      game({ asset_id: 'B', status: 'abandoned', status_since: minutesAgo(3) }),
+      game({ asset_id: 'C', status: 'playing' }),
+      game({ asset_id: 'D', status: 'abandoned', status_since: minutesAgo(30) }),
+      game({ asset_id: 'E', status: 'no_draw', status_since: minutesAgo(50) }),
+      game({ asset_id: 'F', status: 'unreachable' }),
     ]
-    expect(gamesNeedingAttention(machines, {}, {}, NOW)).toEqual(['D', 'B', 'E', 'A'])
+    expect(gamesNeedingAttention(games, {}, {}, NOW)).toEqual(['D', 'B', 'E', 'A'])
   })
 
   it('goes by the live status, not the read', () => {
@@ -40,8 +41,8 @@ describe('gamesNeedingAttention', () => {
       A: { asset_id: 'A', status: 'abandoned', activity: 'abandoned', activity_unknown_because: null, status_since: minutesAgo(1), relay: 'on', draw_watts: 120 },
       B: { asset_id: 'B', status: 'playing', activity: 'playing', activity_unknown_because: null, status_since: minutesAgo(1), relay: 'on', draw_watts: 200 },
     }
-    const machines = [machine({ asset_id: 'A' }), machine({ asset_id: 'B', status: 'no_draw' })]
-    expect(gamesNeedingAttention(machines, live, {}, NOW)).toEqual(['A'])
+    const games = [game({ asset_id: 'A' }), game({ asset_id: 'B', status: 'no_draw' })]
+    expect(gamesNeedingAttention(games, live, {}, NOW)).toEqual(['A'])
   })
 
   it('leaves out a game being switched: one five seconds into a reboot draws nothing, as it should', () => {
@@ -49,8 +50,8 @@ describe('gamesNeedingAttention', () => {
       seen: 'command',
       command: { command_id: 'c1', kind: 'reboot', phase: 'accepted', attempt: 1, actor: null, error: null, heardAt: NOW },
     }
-    const machines = [machine({ asset_id: 'A', status: 'no_draw' }), machine({ asset_id: 'B', status: 'no_draw' })]
-    expect(gamesNeedingAttention(machines, {}, { A: switching }, NOW - 1_000)).toEqual(['B'])
+    const games = [game({ asset_id: 'A', status: 'no_draw' }), game({ asset_id: 'B', status: 'no_draw' })]
+    expect(gamesNeedingAttention(games, {}, { A: switching }, NOW - 1_000)).toEqual(['B'])
   })
 
   it('lists one again once its command has ended and it still needs attention', () => {
@@ -58,11 +59,11 @@ describe('gamesNeedingAttention', () => {
       seen: 'command',
       command: { command_id: 'c1', kind: 'reboot', phase: 'failed', attempt: 1, actor: null, error: 'x', heardAt: NOW },
     }
-    expect(gamesNeedingAttention([machine({ asset_id: 'A', status: 'no_draw' })], {}, { A: ended }, NOW - 1_000)).toEqual(['A'])
+    expect(gamesNeedingAttention([game({ asset_id: 'A', status: 'no_draw' })], {}, { A: ended }, NOW - 1_000)).toEqual(['A'])
   })
 
   it('is empty on a floor where all is well', () => {
-    expect(gamesNeedingAttention([machine({ asset_id: 'A' })], {}, {}, NOW)).toEqual([])
+    expect(gamesNeedingAttention([game({ asset_id: 'A' })], {}, {}, NOW)).toEqual([])
   })
 })
 

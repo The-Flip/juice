@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { STATUSES, statusColour, statusLabel, statusTextColour } from './status'
+import { byTrouble, STATUSES, statusColour, statusLabel, statusTextColour } from './status'
 
 describe('statusLabel', () => {
   it('names each status as status_vocabulary.md does', () => {
@@ -38,5 +38,11 @@ describe('statusTextColour', () => {
     for (const status of STATUSES.filter((s) => s !== 'off')) {
       expect(statusTextColour(status)).toBe('var(--foreground)')
     }
+  })
+})
+
+describe('byTrouble', () => {
+  it('puts trouble first, then what is in use, then on, then off: what the front desk looks for', () => {
+    expect([...STATUSES].sort(byTrouble)).toEqual(['unreachable', 'abandoned', 'no_draw', 'playing', 'attract', 'powered', 'off'])
   })
 })

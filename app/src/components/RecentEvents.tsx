@@ -1,18 +1,18 @@
 import { useId, type ReactNode } from 'react'
-import { useMachineEvents } from '@/api/events'
+import { useGameEvents } from '@/api/events'
 import { useSession } from '@/api/me'
 import { recentEntries, recentLoadProblem, whenText, type RecentEntry } from '@/domain/events'
 import { useNow } from '@/lib/useNow'
 import { cn } from '@/lib/utils'
 
 /**
- * Who did what to this machine recently (IA §4 "Machine" item 3). Signed in
+ * Who did what to this game recently (IA §4 "Game" item 3). Signed in
  * only: every entry names someone, and juice refuses visitors the audit log.
  */
 export function RecentEvents({ assetId }: { assetId: string }) {
   const session = useSession().data
   const me = session?.kind === 'signed_in' ? session : null
-  const events = useMachineEvents(assetId, me !== null)
+  const events = useGameEvents(assetId, me !== null)
   const now = useNow()
   if (!me) return null
   // One section throughout, so what a screen reader is on isn't replaced when the list arrives.

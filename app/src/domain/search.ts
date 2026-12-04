@@ -1,7 +1,8 @@
-// Finding a machine on Games (IA §1, §4): by name or asset tag, as the
+// Finding a game on Games (IA §1, §4): by name or asset tag, as the
 // front desk types it, quickly and roughly.
-import type { Machine } from '@/api/schema'
-import { machineCount, type MachineSort } from './machines'
+import type { Game } from '@/domain/games'
+import { gameCount, type GameSort } from './games'
+import { count } from './words'
 
 /** Lower case, no accents, no punctuation: "Ms. Pac-Man" → "ms pacman". */
 function plain(text: string): string {
@@ -12,43 +13,43 @@ function plain(text: string): string {
     .toLowerCase()
 }
 
-/** Whether `word` is in the machine's name or tag, or is its tag without the zeros ("m21" for M0021, and only M0021). */
-function findsIt(machine: Machine, word: string): boolean {
-  const tag = machine.asset_id.toLowerCase()
-  return plain(machine.name).includes(word) || tag.includes(word) || tag.replace(/^([a-z]+)0+(?=\d)/, '$1') === word
+/** Whether `word` is in the game's name or tag, or is its tag without the zeros ("m21" for M0021, and only M0021). */
+function findsIt(game: Game, word: string): boolean {
+  const tag = game.asset_id.toLowerCase()
+  return plain(game.name).includes(word) || tag.includes(word) || tag.replace(/^([a-z]+)0+(?=\d)/, '$1') === word
 }
 
-/** The machines with every word of `query` somewhere in their name or tag, in the order given. */
-export function machinesMatching(machines: readonly Machine[], query: string): readonly Machine[] {
+/** The games with every word of `query` somewhere in their name or tag, in the order given. */
+export function gamesMatching(games: readonly Game[], query: string): readonly Game[] {
   const words = plain(query).split(/\s+/).filter(Boolean)
-  if (words.length === 0) return machines
-  return machines.filter((machine) => words.every((word) => findsIt(machine, word)))
+  if (words.length === 0) return games
+  return games.filter((game) => words.every((word) => findsIt(game, word)))
 }
 
-/** Whether `query` asks for anything: a blank one shows every machine. */
+/** Whether `query` asks for anything: a blank one shows every game. */
 function isSearching(query: string): boolean {
   return query.trim() !== ''
 }
 
-/** The machine a search found, when it found exactly one: Enter opens it. */
-export function theOnlyMatch(query: string, matching: readonly Machine[]): Machine | null {
+/** The game a search found, when it found exactly one: Enter opens it. */
+export function theOnlyMatch(query: string, matching: readonly Game[]): Game | null {
   return isSearching(query) && matching.length === 1 ? (matching[0] ?? null) : null
 }
 
-/** Whether a search found nothing (a blank one finds every machine). */
-export function nothingMatches(query: string, matching: readonly Machine[]): boolean {
+/** Whether a search found nothing (a blank one finds every game). */
+export function nothingMatches(query: string, matching: readonly Game[]): boolean {
   return isSearching(query) && matching.length === 0
 }
 
-/** The line under the search field: "31 machines", "2 of 31 machines", or that nothing matched. */
+/** The line under the search field: "31 games", "2 of 31 games", or that nothing matched. */
 export function searchSummary(query: string, shown: number, total: number): string {
-  if (!isSearching(query)) return machineCount(total)
+  if (!isSearching(query)) return gameCount(total)
   if (shown === 0) return `No game matches “${query.trim()}”.`
-  return `${shown} of ${total} ${total === 1 ? 'game' : 'games'}`
+  return `${shown} of ${count(total, 'game')}`
 }
 
-/** The Games list showing `query`, sorted by `sort`: where a machine's page goes back up to. */
-export function machinesListPath(query: string, sort: MachineSort = 'name'): string {
+/** The Games list showing `query`, sorted by `sort`: where a game's page goes back up to. */
+export function gamesListPath(query: string, sort: GameSort = 'name'): string {
   const params = new URLSearchParams()
   if (isSearching(query)) params.set('q', query)
   if (sort !== 'name') params.set('sort', sort)
@@ -56,11 +57,11 @@ export function machinesListPath(query: string, sort: MachineSort = 'name'): str
 }
 
 /**
- * Where a machine's page goes back up to: the list as it was left, when the
+ * Where a game's page goes back up to: the list as it was left, when the
  * list sent you there (its address in the navigation's state), or else the
  * whole list. Only ever the Games list: the state is the browser's to keep.
  */
-export function backToMachines(state: unknown): string {
+export function backToGames(state: unknown): string {
   if (typeof state === 'object' && state !== null && 'backTo' in state) {
     const backTo = state.backTo
     if (typeof backTo === 'string' && /^\/games(\?|$)/.test(backTo)) return backTo

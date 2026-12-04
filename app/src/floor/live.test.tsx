@@ -1,12 +1,13 @@
 import { act, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Machine, StreamFrame, Unreachable } from '@/api/schema'
+import type { StreamFrame, Unreachable } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import { useFloor } from '@/floor/store'
 import { controlledStream, json, renderAt } from '@/test-render'
 
 const visitor = { audience: 'anonymous', capabilities: [] }
 
-const whirlwind: Machine = {
+const whirlwind: Game = {
   asset_id: 'M0021',
   name: 'Whirlwind',
   year: null,
@@ -31,9 +32,9 @@ const offTick: StreamFrame = {
 /** /me as a visitor, the list, and the given streams one connection at a time. */
 function serve(
   streams: ReturnType<typeof controlledStream>[],
-  machines: () => Promise<Response> = async () => json({ machines: [whirlwind] }),
+  games: () => Promise<Response> = async () => json({ machines: [whirlwind] }),
 ) {
-  const machinesReads = vi.fn<() => Promise<Response>>(machines)
+  const gamesReads = vi.fn<() => Promise<Response>>(games)
   const infrastructureReads = vi.fn<() => Promise<Response>>(async () => json({ infrastructure: unreachableNow }))
   const connections = { count: 0 }
   vi.stubGlobal(
@@ -41,7 +42,7 @@ function serve(
     vi.fn<typeof fetch>(async (input) => {
       const url = String(input)
       if (url === '/api/v2/me') return json(visitor)
-      if (url === '/api/v2/machines') return machinesReads()
+      if (url === '/api/v2/machines') return gamesReads()
       if (url === '/api/v2/machines/M0021') return json(whirlwind)
       if (url === '/api/v2/infrastructure') return infrastructureReads()
       if (url === '/api/v2/stream') {
@@ -51,7 +52,7 @@ function serve(
       throw new Error(`unexpected fetch: ${url}`)
     }),
   )
-  return { machinesReads, connections, infrastructureReads }
+  return { gamesReads, connections, infrastructureReads }
 }
 
 /** What `GET /api/v2/infrastructure` answers. */
@@ -79,7 +80,7 @@ afterEach(() => {
 })
 
 describe('the live floor', () => {
-  it('changes a row when a tick says the machine changed', async () => {
+  it('changes a row when a tick says the game changed', async () => {
     const stream = controlledStream()
     serve([stream])
     renderAt('/games')
@@ -146,15 +147,15 @@ describe('the live floor', () => {
 
   it('re-reads once connected, for what changed before the stream was following', async () => {
     const stream = controlledStream()
-    const { machinesReads } = serve([stream])
+    const { gamesReads } = serve([stream])
     renderAt('/games')
     await screen.findByRole('list', { name: 'Games' })
-    expect(machinesReads).toHaveBeenCalledTimes(1)
+    expect(gamesReads).toHaveBeenCalledTimes(1)
     act(() => stream.send(hello))
-    await vi.waitFor(() => expect(machinesReads).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(gamesReads).toHaveBeenCalledTimes(2))
   })
 
-  it('doesn’t ask again about a machine juice has said doesn’t exist', async () => {
+  it('doesn’t ask again about a game juice has said doesn’t exist', async () => {
     const stream = controlledStream()
     const reads = vi.fn<() => Promise<Response>>(async () =>
       json({ error: { code: 'unknown_machine', message: 'no machine with asset id NOPE' } }, 404),
@@ -179,7 +180,7 @@ describe('the live floor', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const first = controlledStream()
     const second = controlledStream()
-    const { machinesReads } = serve([first, second])
+    const { gamesReads } = serve([first, second])
     renderAt('/games')
     await screen.findByRole('list', { name: 'Games' })
     act(() => first.send(hello))
@@ -189,12 +190,12 @@ describe('the live floor', () => {
     await vi.waitFor(() => expect(notLive()).toBeInTheDocument())
 
     await act(() => vi.advanceTimersByTimeAsync(1_000))
-    const readsBefore = machinesReads.mock.calls.length
+    const readsBefore = gamesReads.mock.calls.length
     act(() => second.send(hello))
     await vi.waitFor(() => expect(notLive()).not.toBeInTheDocument())
     // At least 5 s after the re-read the first connection made.
     await act(() => vi.advanceTimersByTimeAsync(5_000))
-    await vi.waitFor(() => expect(machinesReads.mock.calls.length).toBeGreaterThan(readsBefore))
+    await vi.waitFor(() => expect(gamesReads.mock.calls.length).toBeGreaterThan(readsBefore))
   })
 
   it('gives up on the connection the moment the device goes offline, and retries when it is back', async () => {
@@ -288,13 +289,13 @@ describe('the live floor', () => {
     const second = controlledStream()
     const failing = { response: Promise.reject(new TypeError('Failed to fetch')) }
     failing.response.catch(() => {})
-    const { machinesReads } = serve([failing as unknown as ReturnType<typeof controlledStream>, second])
+    const { gamesReads } = serve([failing as unknown as ReturnType<typeof controlledStream>, second])
     renderAt('/games')
     await screen.findByRole('list', { name: 'Games' })
     await act(() => vi.advanceTimersByTimeAsync(1_000))
-    const readsBefore = machinesReads.mock.calls.length
+    const readsBefore = gamesReads.mock.calls.length
     act(() => second.send(hello))
-    await vi.waitFor(() => expect(machinesReads.mock.calls.length).toBeGreaterThan(readsBefore))
+    await vi.waitFor(() => expect(gamesReads.mock.calls.length).toBeGreaterThan(readsBefore))
   })
 
   it('checks the connection at once when the page comes back into view after a long sleep', async () => {
@@ -312,7 +313,7 @@ describe('the live floor', () => {
     await vi.waitFor(() => expect(notLive()).toBeInTheDocument())
   })
 
-  it('says how old a machine’s page is once the stream drops: as of its last tick', async () => {
+  it('says how old a game’s page is once the stream drops: as of its last tick', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(2026, 10, 30, 10, 2).getTime() })
     const first = controlledStream()
     serve([first])

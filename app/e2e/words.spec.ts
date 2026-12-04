@@ -53,7 +53,9 @@ test('no screen says machine, signed in or not', async ({ page, context }) => {
   for (const button of ['Turn all on', 'Turn all off']) {
     await page.getByRole('button', { name: button }).click()
     const ask = page.getByRole('alertdialog')
-    await expect(ask).toContainText(/one at a time/)
+    // Settled once the server's preview is in: what it would turn on or off.
+    // Not "one at a time": with every game already on, it turns on only outlets, or nothing.
+    await expect(ask).toContainText(/Turns (on|off) |Nothing to turn/)
     await expectNoMachines(page, `the ${button} question`)
     await ask.getByRole('button', { name: 'Cancel' }).click()
     await expect(ask).toHaveCount(0)

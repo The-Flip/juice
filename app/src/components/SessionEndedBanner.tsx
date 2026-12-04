@@ -7,7 +7,7 @@ export function SessionEndedBanner({ signInHref }: { signInHref: string }) {
       aria-label="Session ended"
       className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-notice-border bg-notice px-4 py-3 text-notice-foreground"
     >
-      <p className="font-medium">Your session ended. Sign in again to control games.</p>
+      <p className="font-medium">Your session ended. Sign in again to switch games.</p>
       <Button asChild>
         <a href={signInHref}>Sign in again</a>
       </Button>

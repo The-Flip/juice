@@ -2,12 +2,12 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { expectNoAxeViolations, signIn } from './fixtures.ts'
 
 // The hub's floor map (docs/app-v2/floor_map.md). The fixture puts its 31
-// machines in the production room's spots, and nine games juice has no outlet
+// games in the production room's spots, and nine games juice has no outlet
 // for after them (tests/e2e/seed.py, UNMONITORED_GAMES): 40 tiles.
 // `--with-problems` makes Blackout No draw, Comet Abandoned and The Addams
 // Family Unreachable for the whole run.
 
-// Jurassic Park (M0018) is this file's machine: nothing else switches it, and
+// Jurassic Park (M0018) is this file's game: nothing else switches it, and
 // it isn't on the strip `--with-problems` makes unreachable.
 const JURASSIC_PARK = 'M0018'
 
@@ -267,7 +267,7 @@ test.describe('tapping a game', () => {
     await comet.getByRole('link', { name: 'Comet' }).click()
     await expect(page).toHaveURL(/\/app\/m\/M\d+$/)
     await expect(page.getByRole('heading', { level: 1, name: 'Comet' })).toBeVisible()
-    // Back from the machine page: the sheet is open as it was left.
+    // Back from the game page: the sheet is open as it was left.
     await page.goBack()
     await expect(sheet(page, 'Comet')).toBeVisible()
   })
@@ -447,7 +447,7 @@ test.describe('switching Jurassic Park', () => {
   })
 
   test('a game switched off elsewhere changes colour on the map without a reload', async ({ page, request }) => {
-    // The seeded readings can leave any machine off: start from on.
+    // The seeded readings can leave any game off: start from on.
     await power(request, true)
     await page.goto('/app/')
     const jurassic = tile(page, 'Jurassic Park')

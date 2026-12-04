@@ -1,9 +1,10 @@
-// Turn all on / Turn all off at the bottom of Machines (IA §3 item 3), through
+// Turn all on / Turn all off at the bottom of Games (IA §3 item 3), through
 // the real page: the preview, the start, the run from the stream, the summary.
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BulkOperation, Machine, Me, OperationPlan, StreamFrame } from '@/api/schema'
+import type { BulkOperation, Me, OperationPlan, StreamFrame } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import { useFloor } from '@/floor/store'
 import { controlledStream, json, renderAt } from '@/test-render'
 
@@ -11,7 +12,7 @@ const operator: Me = { audience: 'control_power', capabilities: ['control_power'
 const viewer: Me = { audience: 'authenticated', capabilities: [], name: 'Sam', email: 'sam@example.org' }
 const visitor: Me = { audience: 'anonymous', capabilities: [] }
 
-const whirlwind: Machine = {
+const whirlwind: Game = {
   asset_id: 'M0021',
   name: 'Whirlwind',
   year: 1990,
@@ -103,7 +104,7 @@ function section() {
 beforeEach(() => useFloor.getState().reset())
 afterEach(() => vi.unstubAllGlobals())
 
-describe('Open and close, on Machines', () => {
+describe('Open and close, on Games', () => {
   it('asks first, saying what it will do and which games in play it leaves on, then starts', async () => {
     const stream = controlledStream()
     const server = serve(operator, [stream], {
@@ -249,12 +250,12 @@ describe('Open and close, on Machines', () => {
 
     await userEvent.click(section().getByRole('button', { name: 'Stop' }))
     expect(server.mock.calls.some(([url, init]) => url === '/api/v2/operations/op1/cancel' && init?.method === 'POST')).toBe(true)
-    // juice stops between machines: until it has, the run says so and Stop can't be pressed twice.
+    // juice stops between games: until it has, the run says so and Stop can't be pressed twice.
     expect(await section().findByText('Stopping after this game…')).toBeInTheDocument()
     expect(section().getByRole('button', { name: 'Stop' })).toBeDisabled()
     act(() => stream.send(frame(operation({ state: 'cancelled', switched: [WHIRLWIND] }))))
     expect(await section().findByText('Stopped after 1 of 2. Turned off 1 game.')).toBeInTheDocument()
-    // Skipped, and why, with the machine linked.
+    // Skipped, and why, with the game linked.
     expect(section().getByRole('link', { name: 'Monopoly' })).toHaveAttribute('href', '/m/M0003')
 
     await userEvent.click(section().getByRole('button', { name: 'Dismiss' }))

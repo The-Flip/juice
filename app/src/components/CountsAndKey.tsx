@@ -1,4 +1,4 @@
-import type { Machine } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import { MAP_KEY } from '@/domain/floorMap'
 import { statusColour } from '@/domain/status'
 import { useFloorCounts } from '@/floor/store'
@@ -9,8 +9,8 @@ import { useFloorCounts } from '@/floor/store'
  * juice doesn't monitor are in the key and not in the counts: nobody acts on
  * how many there are.
  */
-export function CountsAndKey({ machines, readAt }: { machines: readonly Machine[]; readAt: number }) {
-  const counts = useFloorCounts(machines, readAt)
+export function CountsAndKey({ games, readAt }: { games: readonly Game[]; readAt: number }) {
+  const counts = useFloorCounts(games, readAt)
   return (
     <div className="@container mt-3 space-y-3 px-2 md:px-0 wide:mt-4">
       <ul aria-label="Counts" className="flex flex-wrap gap-x-6 gap-y-1 text-lg tabular-nums md:text-2xl">

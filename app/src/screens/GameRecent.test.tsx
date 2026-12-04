@@ -1,8 +1,9 @@
-// Who did what recently on a machine's page (IA §4 "Machine" item 3), through
+// Who did what recently on a game's page (IA §4 "Game" item 3), through
 // the real page: the audit log read, and read again when a command ends.
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { CommandEvent, Machine, Me, PowerEvent, PowerEventList } from '@/api/schema'
+import type { CommandEvent, Me, PowerEvent, PowerEventList } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import { controlledStream, json, renderAt } from '@/test-render'
 
 const operator: Me = { audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'dana@example.org' }
@@ -11,7 +12,7 @@ const visitor: Me = { audience: 'anonymous', capabilities: [] }
 
 const NOW = Date.parse('2026-11-30T20:30:00Z')
 
-const whirlwind: Machine = {
+const whirlwind: Game = {
   asset_id: 'M0021',
   name: 'Whirlwind',
   year: 1990,
@@ -63,7 +64,7 @@ function ended(over: Partial<CommandEvent>): CommandEvent {
   }
 }
 
-/** /me as `me`, the machine, a stream the test drives, and each audit-log read answered by `events` in turn. */
+/** /me as `me`, the game, a stream the test drives, and each audit-log read answered by `events` in turn. */
 function serve({ me = operator, events = [async () => json(page([event({})]))] }: { me?: Me; events?: (() => Promise<Response>)[] } = {}) {
   const stream = controlledStream()
   const reads: string[] = []
@@ -119,7 +120,7 @@ describe('Who did what recently', () => {
     expect(reads).toEqual([])
   })
 
-  it('lists what was done to this machine, newest first, with when', async () => {
+  it('lists what was done to this game, newest first, with when', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW })
     const { stream, reads } = serve({
       events: [
@@ -144,7 +145,7 @@ describe('Who did what recently', () => {
     expect(await entries()).toEqual([expect.stringContaining('You turned this off')])
   })
 
-  it('says so when nothing has been done to the machine', async () => {
+  it('says so when nothing has been done to the game', async () => {
     const { stream } = serve({ events: [async () => json(page([]))] })
     await openPage(stream)
     expect(await within(await screen.findByRole('region', { name: 'Recently' })).findByText('Nothing switched yet.')).toBeInTheDocument()
@@ -169,7 +170,7 @@ describe('Who did what recently', () => {
     expect(within(recently()).getAllByRole('listitem')[0]).toHaveTextContent('Sam turned this off')
   })
 
-  it('reads the audit log again when a command on this machine ends, and not before', async () => {
+  it('reads the audit log again when a command on this game ends, and not before', async () => {
     const { stream, reads } = serve({
       events: [async () => json(page([event({})])), async () => json(page([event({ event_id: 2, actor: 'dana@example.org', action: 'turn_on' }), event({})]))],
     })

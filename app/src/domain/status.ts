@@ -1,8 +1,8 @@
-// A machine's status: one label and one colour each, the same on every screen
+// A game's status: one label and one colour each, the same on every screen
 // (status_vocabulary.md §2). The server derives the status; nothing here does.
-import type { Machine } from '@/api/schema'
+import type { Game } from '@/domain/games'
 
-export type Status = Machine['status']
+export type Status = Game['status']
 
 /** Every status, from "we know nothing" to "a game nobody is playing". */
 export const STATUSES: readonly Status[] = ['unreachable', 'off', 'no_draw', 'powered', 'attract', 'playing', 'abandoned']
@@ -31,7 +31,7 @@ export function statusLabel(status: Status): string {
 /**
  * The status's colour, as a CSS value from the theme (`src/index.css`).
  * Powered and Attract share one: both are the normal case, and only the label
- * says whether juice could tell what the machine is doing.
+ * says whether juice could tell what the game is doing.
  */
 export function statusColour(status: Status): string {
   switch (status) {
@@ -72,6 +72,22 @@ export function statusTextColour(status: Status): string {
     default:
       return unknownStatus(status)
   }
+}
+
+// A table, not a list, so a status the API adds fails the type check here.
+const TROUBLE_RANK: Readonly<Record<Status, number>> = {
+  unreachable: 0,
+  abandoned: 1,
+  no_draw: 2,
+  playing: 3,
+  attract: 4,
+  powered: 5,
+  off: 6,
+}
+
+/** Trouble first, then what's in use, then on, then off: what the front desk looks for. To sort with. */
+export function byTrouble(a: Status, b: Status): number {
+  return TROUBLE_RANK[a] - TROUBLE_RANK[b]
 }
 
 function unknownStatus(status: never): never {

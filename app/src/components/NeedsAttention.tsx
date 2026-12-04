@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import type { Machine } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import { unreachableText } from '@/domain/attention'
-import { machinePath } from '@/domain/machines'
+import { gamePath } from '@/domain/games'
 import { statusColour, statusLabel, type Status } from '@/domain/status'
-import { withLive } from '@/domain/stream'
-import { useGamesNeedingAttention, useLiveMachine, useUnreachable } from '@/floor/store'
+import { useGamesNeedingAttention, useGameNow, useUnreachable } from '@/floor/store'
 
 /**
  * Needs attention (IA §3 item 2): what juice can't reach, then the games that
@@ -16,20 +15,20 @@ import { useGamesNeedingAttention, useLiveMachine, useUnreachable } from '@/floo
  * its page for a game with no place on the map.
  */
 export function NeedsAttention({
-  machines,
+  games,
   readAt,
   onTheMap,
   onOpen,
 }: {
-  machines: readonly Machine[]
+  games: readonly Game[]
   readAt: number
   onTheMap: (assetId: string) => boolean
   onOpen: (assetId: string) => void
 }) {
-  const games = useGamesNeedingAttention(machines, readAt)
+  const needing = useGamesNeedingAttention(games, readAt)
   const unreachable = useUnreachable()
-  if (games.length === 0 && unreachable.length === 0) return null
-  const byAssetId = new Map(machines.map((machine) => [machine.asset_id, machine]))
+  if (needing.length === 0 && unreachable.length === 0) return null
+  const byAssetId = new Map(games.map((game) => [game.asset_id, game]))
   return (
     <section aria-labelledby="needs-attention" className="@container mb-2 px-2 md:px-0">
       <h2 id="needs-attention" className="sr-only">
@@ -47,12 +46,12 @@ export function NeedsAttention({
             </li>
           )
         })}
-        {games.map((assetId) => {
-          const machine = byAssetId.get(assetId)
-          if (!machine) return null
+        {needing.map((assetId) => {
+          const game = byAssetId.get(assetId)
+          if (!game) return null
           return (
             <li key={assetId}>
-              <GameRow machine={machine} onTheMap={onTheMap(assetId)} onOpen={onOpen} />
+              <AttentionRow game={game} onTheMap={onTheMap(assetId)} onOpen={onOpen} />
             </li>
           )
         })}
@@ -62,30 +61,30 @@ export function NeedsAttention({
 }
 
 /** A game that needs someone: live, so it changes (or leaves) with the reading that says so. */
-function GameRow({
-  machine: read,
+function AttentionRow({
+  game: read,
   onTheMap,
   onOpen,
 }: {
-  machine: Machine
+  game: Game
   onTheMap: boolean
   onOpen: (assetId: string) => void
 }) {
-  const machine = withLive(read, useLiveMachine(read.asset_id))
-  const row = <Row title={machine.name} detail={statusLabel(machine.status)} status={machine.status} />
+  const game = useGameNow(read)
+  const row = <Row title={game.name} detail={statusLabel(game.status)} status={game.status} />
   return onTheMap ? (
     <button
       type="button"
       aria-haspopup="dialog"
       // As on a tile: an open sheet stays up for this tap, and switches to this game.
-      data-game={machine.asset_id}
+      data-game={game.asset_id}
       className={`${ROW} ${TAPPABLE}`}
-      onClick={() => onOpen(machine.asset_id)}
+      onClick={() => onOpen(game.asset_id)}
     >
       {row}
     </button>
   ) : (
-    <Link to={machinePath(machine.asset_id)} className={`${ROW} ${TAPPABLE}`}>
+    <Link to={gamePath(game.asset_id)} className={`${ROW} ${TAPPABLE}`}>
       {row}
     </Link>
   )

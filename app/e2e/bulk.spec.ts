@@ -1,7 +1,7 @@
 import { devices, expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { expectNoAxeViolations, signIn } from './fixtures.ts'
 
-// Turn all on / Turn all off at the bottom of Machines (IA §3 item 3). These
+// Turn all on / Turn all off at the bottom of Games (IA §3 item 3). These
 // switch the whole floor, so they run in their own project, after every other
 // spec has finished with it (playwright.config.ts), and one at a time.
 test.describe.configure({ mode: 'serial' })

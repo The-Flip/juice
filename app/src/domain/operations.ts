@@ -3,10 +3,11 @@
 // are counted apart from empty outlets: "turned off 18 games" is what the
 // front desk cares about.
 import type { BulkOperation, OperationFailure, OperationPlan, OperationSkip, OperationTarget } from '@/api/schema'
-import { ApiError, describeLoadError } from '@/api/client'
-import { who } from './commands'
+import { describeLoadError, requestProblem } from '@/api/client'
+import { NOT_ALLOWED_TEXT, SESSION_ENDED_TEXT, who } from './commands'
 import { whenText } from './events'
 import type { Session } from './session'
+import { count } from './words'
 
 export type OperationKind = BulkOperation['kind']
 
@@ -22,7 +23,7 @@ const WORDS: Record<OperationKind, { on: string; doing: string; done: string; ev
   all_off: { on: 'off', doing: 'Turning off', done: 'Turned off', everything: 'turning everything off' },
 }
 
-/** Why a machine was left alone, in a list of counts ("2 being played"). Also the order they're listed in. */
+/** Why a game was left alone, in a list of counts ("2 being played"). Also the order they're listed in. */
 const SKIP_WHY: Record<OperationSkip['reason'], string> = {
   playing: 'being played',
   locked_on: 'locked on',
@@ -32,20 +33,16 @@ const SKIP_WHY: Record<OperationSkip['reason'], string> = {
   already_off: 'already off',
 }
 
-function count(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`
-}
-
-const machines = (n: number) => count(n, 'game')
+const games = (n: number) => count(n, 'game')
 const emptyOutlets = (n: number) => count(n, 'empty outlet')
-const isMachine = (target: OperationTarget) => target.asset_id !== null
+const isGame = (target: OperationTarget) => target.asset_id !== null
 
-/** What was switched: "3 machines and 1 empty outlet", or null for nothing. */
+/** What was switched: "3 games and 1 empty outlet", or null for nothing. */
 function switchedText(targets: readonly OperationTarget[]): string | null {
-  const m = targets.filter(isMachine).length
+  const m = targets.filter(isGame).length
   const o = targets.length - m
-  if (m && o) return `${machines(m)} and ${emptyOutlets(o)}`
-  if (m) return machines(m)
+  if (m && o) return `${games(m)} and ${emptyOutlets(o)}`
+  if (m) return games(m)
   if (o) return emptyOutlets(o)
   return null
 }
@@ -56,13 +53,13 @@ function skipsText(skipped: readonly OperationSkip[]): string | null {
   return `Skips ${groups.map((group) => `${group.count} ${SKIP_WHY[group.reason]}`).join(', ')}.`
 }
 
-function skipGroups(skipped: readonly OperationSkip[]): { reason: OperationSkip['reason']; count: number; machines: OperationSkip[] }[] {
+function skipGroups(skipped: readonly OperationSkip[]): { reason: OperationSkip['reason']; count: number; games: OperationSkip[] }[] {
   return (Object.keys(SKIP_WHY) as OperationSkip['reason'][])
     .map((reason) => {
       const these = skipped.filter((skip) => skip.reason === reason)
       // Already that way is the expected case, and can be 31 long: a count is enough.
       const named = reason === 'already_on' || reason === 'already_off' ? [] : these
-      return { reason, count: these.length, machines: named }
+      return { reason, count: these.length, games: named }
     })
     .filter((group) => group.count > 0)
 }
@@ -87,11 +84,11 @@ export function askTitle(kind: OperationKind): string {
 /** The confirmation, from the server's preview of what a start would do now. */
 export function planText(plan: OperationPlan): PlanText {
   const words = WORDS[plan.kind]
-  const m = plan.targets.filter(isMachine).length
+  const m = plan.targets.filter(isGame).length
   const o = plan.targets.length - m
   let does: string
-  if (m && o) does = `Turns ${words.on} ${emptyOutlets(o)} at once, then ${machines(m)}, one at a time, oldest first.`
-  else if (m) does = `Turns ${words.on} ${machines(m)}, one at a time, oldest first.`
+  if (m && o) does = `Turns ${words.on} ${emptyOutlets(o)} at once, then ${games(m)}, one at a time, oldest first.`
+  else if (m) does = `Turns ${words.on} ${games(m)}, one at a time, oldest first.`
   else if (o) does = `Turns ${words.on} ${emptyOutlets(o)}.`
   else does = `Nothing to turn ${words.on}.`
   return {
@@ -125,8 +122,8 @@ export interface Summary {
   failed: OperationFailure[]
   /** What the list of failures is called: "Didn’t turn off". */
   failedLabel: string
-  /** What was left alone, by why: machines named, except those already that way. */
-  skipped: { why: string; count: number; machines: OperationSkip[] }[]
+  /** What was left alone, by why: games named, except those already that way. */
+  skipped: { why: string; count: number; games: OperationSkip[] }[]
 }
 
 /** What a run did, once it has ended (or this client lost track of it). */
@@ -152,10 +149,10 @@ export function summaryOf(heard: HeardOperation): Summary {
     tone: heard.heard === 'lost' || operation.failed.length ? 'problem' : 'done',
     failed: operation.failed,
     failedLabel: `Didn’t turn ${words.on}`,
-    skipped: skipGroups(operation.skipped).map(({ reason, count, machines }) => ({
+    skipped: skipGroups(operation.skipped).map(({ reason, count, games }) => ({
       why: SKIP_WHY[reason].charAt(0).toUpperCase() + SKIP_WHY[reason].slice(1),
       count,
-      machines,
+      games,
     })),
   }
 }
@@ -214,14 +211,14 @@ export type OpenAndClose =
 
 /**
  * Stop, while a run goes: `offered`; `asked` once juice has taken the stop,
- * which happens between machines, so the run goes on a little; `not_allowed`
+ * which happens between games, so the run goes on a little; `not_allowed`
  * for someone who can't switch games.
  */
 export type StopButton = 'offered' | 'asked' | 'not_allowed'
 
 /**
  * The bottom of Games. Staff only: a visitor isn't told of runs at all
- * (the stream doesn't send them). Someone who can't switch machines sees a
+ * (the stream doesn't send them). Someone who can't switch games sees a
  * run, but no buttons. How a run ended is shown only on the device that
  * started it (`mine`), until it is dismissed there; while it runs, it shows
  * as any run does.
@@ -245,36 +242,57 @@ export function openAndClosePanel(
 
 /** What to say when a start was refused, or never answered. */
 export function startRefusalText(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 401) return 'Your session ended. Sign in again to switch games.'
-    if (error.status === 403) return 'Your account can’t switch games.'
-    const running = error.detail?.operation
-    if (error.code === 'operation_in_progress' && running) {
-      return `${who(running.started_by)} is already ${WORDS[running.kind].everything}.`
+  const problem = requestProblem(error)
+  switch (problem.kind) {
+    case 'session_ended':
+      return SESSION_ENDED_TEXT
+    case 'not_allowed':
+      return NOT_ALLOWED_TEXT
+    case 'answered': {
+      const { error } = problem
+      const running = error.detail?.operation
+      if (error.code === 'operation_in_progress' && running) {
+        return `${who(running.started_by)} is already ${WORDS[running.kind].everything}.`
+      }
+      return `Couldn’t start: ${error.message}`
     }
-    return `Couldn’t start: ${error.message}`
+    case 'no_answer':
+      return 'No answer from juice, so it may not have started. Check the games above.'
+    case 'unreachable':
+      return 'Couldn’t reach juice, so it may not have started. Check the games above.'
+    case 'unknown':
+      return 'Something went wrong. Check the games above before trying again.'
+    default: {
+      const unknown: never = problem
+      throw new Error(`unknown problem: ${JSON.stringify(unknown)}`)
+    }
   }
-  if (error instanceof DOMException && error.name === 'TimeoutError') {
-    return 'No answer from juice, so it may not have started. Check the games above.'
-  }
-  if (error instanceof TypeError) return 'Couldn’t reach juice, so it may not have started. Check the games above.'
-  return 'Something went wrong. Check the games above before trying again.'
 }
 
 /** What to say when Stop was refused, or never answered: the run may well go on. */
 export function stopRefusalText(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 401) return 'Your session ended. Sign in again to stop it.'
-    if (error.status === 403) return 'Your account can’t stop it.'
-    // It ended between the last word of it and the stop.
-    if (error.code === 'unknown_operation') return 'It had already finished.'
-    return `Couldn’t stop it: ${error.message}`
+  const problem = requestProblem(error)
+  switch (problem.kind) {
+    case 'session_ended':
+      return 'Your session ended. Sign in again to stop it.'
+    case 'not_allowed':
+      return 'Your account can’t stop it.'
+    case 'answered':
+      // It ended between the last word of it and the stop.
+      if (problem.error.code === 'unknown_operation') return 'It had already finished.'
+      return `Couldn’t stop it: ${problem.error.message}`
+    case 'no_answer':
+    case 'unreachable':
+    case 'unknown':
+      return 'Couldn’t reach juice, so it may still be running.'
+    default: {
+      const unknown: never = problem
+      throw new Error(`unknown problem: ${JSON.stringify(unknown)}`)
+    }
   }
-  return 'Couldn’t reach juice, so it may still be running.'
 }
 
 /** Why the confirmation can't say what a start would do. */
 export function previewProblem(error: unknown): string {
-  if (error instanceof ApiError && error.status === 401) return 'Your session ended. Sign in again to switch games.'
-  return describeLoadError(error)
+  return requestProblem(error).kind === 'session_ended' ? SESSION_ENDED_TEXT : describeLoadError(error)
 }

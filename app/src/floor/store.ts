@@ -1,22 +1,23 @@
 // The floor as the live stream last described it (app/CLAUDE.md "Data"):
-// whether the stream is live, and each machine's live fields. Components read
+// whether the stream is live, and each game's live fields. Components read
 // it through the hooks below, each selecting only what it shows.
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import type { Status } from '@/domain/status'
-import type { BulkOperation, CommandAccepted, CommandEvent, Machine, ReadingTick, TickMachine, Unreachable } from '@/api/schema'
+import type { BulkOperation, CommandAccepted, CommandEvent, ReadingTick, Unreachable } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import { gamesNeedingAttention } from '@/domain/attention'
 import { hasEnded, type Heard, type TrackedCommand } from '@/domain/commands'
 import { floorCounts, type FloorCounts } from '@/domain/counts'
 import { hearMine, keptOperation, laterWord, type HeardOperation } from '@/domain/operations'
-import { applyTick, type LiveMachines } from '@/domain/stream'
+import { applyTick, withLive, type LiveGames } from '@/domain/stream'
 
 // How long "Turned off" stays: the status says it from then on.
 const CONFIRMED_SHOWN_MS = 5_000
 // Beyond the server's own timeout, for its timed_out frame to arrive first.
 const GIVE_UP_GRACE_MS = 5_000
 
-// One timer per machine: the clearing of "Turned off", or the giving up on a
+// One timer per game: the clearing of "Turned off", or the giving up on a
 // command the stream has gone quiet about. Outside the state: nothing renders it.
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -38,10 +39,10 @@ export type Connection = 'connecting' | 'live' | 'down'
 
 interface FloorStore {
   connection: Connection
-  live: LiveMachines
+  live: LiveGames
   /** When the last tick came: how old the live fields are once the stream is down. */
   lastTickAt: number | null
-  /** Each machine's command, as last heard, by asset tag. */
+  /** Each game's command, as last heard, by asset tag. */
   commands: Readonly<Record<string, Heard>>
   setConnection: (connection: Connection) => void
   takeTick: (tick: ReadingTick) => void
@@ -50,7 +51,7 @@ interface FloorStore {
   takeCommand: (event: CommandEvent) => void
   /** The 202 to a press: a command to follow, unless the stream already told of it. */
   takeAccepted: (assetId: string, accepted: CommandAccepted, actor: string | null) => void
-  /** Puts a machine's command out of sight: a new press is about to say something. */
+  /** Puts a game's command out of sight: a new press is about to say something. */
   dismissCommand: (assetId: string) => void
   /** The bulk run, as last heard, whoever started it. */
   operation: HeardOperation | null
@@ -122,7 +123,7 @@ export const useFloor = create<FloorStore>()((set, get) => {
     takeTick: (tick) => set((state) => ({ live: applyTick(state.live, tick), lastTickAt: Date.now() })),
     clearLive: () => set({ live: {} }),
     takeCommand: (event) => {
-      // A command on an outlet no machine is on: nothing on screen to update.
+      // A command on an outlet no game is on: nothing on screen to update.
       if (event.asset_id === null) return
       const { command_id, kind, phase, attempt, actor, error } = event
       hear(event.asset_id, { command_id, kind, phase, attempt, actor, error, heardAt: Date.now() }, event.timeout_ms)
@@ -163,9 +164,9 @@ export const useFloor = create<FloorStore>()((set, get) => {
   }
 })
 
-/** One machine's live fields, or undefined before a tick has named it. */
-export function useLiveMachine(assetId: string): TickMachine | undefined {
-  return useFloor((state) => state.live[assetId])
+/** A game as it is now (`withLive`): redrawn when its own live fields change, not on every tick. */
+export function useGameNow(read: Game): Game {
+  return withLive(read, useFloor((state) => state.live[read.asset_id]))
 }
 
 export function useConnection(): Connection {
@@ -198,7 +199,7 @@ useFloor.subscribe((state, previous) => {
   else localStorage.removeItem(MINE_KEY)
 })
 
-/** What this client last heard of a machine's command, or null if nothing. */
+/** What this client last heard of a game's command, or null if nothing. */
 export function useHeardCommand(assetId: string): Heard | null {
   return useFloor((state) => state.commands[assetId] ?? null)
 }
@@ -209,7 +210,7 @@ export function useHeardOperation(): HeardOperation | null {
 }
 
 /**
- * Every machine's status as the stream last said, by asset tag: for sorting
+ * Every game's status as the stream last said, by asset tag: for sorting
  * a list by status. Changes only when a status does, not on every tick; and
  * not at all unless `wanted`, so a list in another order isn't redrawn whole
  * for a change one row shows by itself.
@@ -238,11 +239,11 @@ export function useUnreachable(): readonly Unreachable[] {
  * The games that need someone, in order (`gamesNeedingAttention`): the list
  * changes only when a game joins it, leaves it or moves in it, not on every tick.
  */
-export function useGamesNeedingAttention(machines: readonly Machine[], readAt: number): string[] {
-  return useFloor(useShallow((state) => gamesNeedingAttention(machines, state.live, state.commands, readAt)))
+export function useGamesNeedingAttention(games: readonly Game[], readAt: number): string[] {
+  return useFloor(useShallow((state) => gamesNeedingAttention(games, state.live, state.commands, readAt)))
 }
 
 /** The floor's headline counts (`floorCounts`), redrawn only when one of them changes. */
-export function useFloorCounts(machines: readonly Machine[], readAt: number): FloorCounts {
-  return useFloor(useShallow((state) => floorCounts(machines, state.live, state.commands, readAt)))
+export function useFloorCounts(games: readonly Game[], readAt: number): FloorCounts {
+  return useFloor(useShallow((state) => floorCounts(games, state.live, state.commands, readAt)))
 }

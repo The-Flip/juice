@@ -1,8 +1,9 @@
-// Switching a machine (api_v2.md §6, IA §4 "Machine" item 2): which of On,
+// Switching a game (api_v2.md §6, IA §4 "Game" item 2): which of On,
 // Off and Reboot a person may press, and what to say while a command runs and
 // once it has ended. The lifecycle comes from the stream, never from the POST.
-import type { Machine, PendingCommand } from '@/api/schema'
-import { ApiError } from '@/api/client'
+import type { PendingCommand } from '@/api/schema'
+import type { Game } from '@/domain/games'
+import { requestProblem } from '@/api/client'
 import type { Session } from './session'
 
 export type Kind = PendingCommand['kind']
@@ -27,17 +28,22 @@ export interface TrackedCommand {
 }
 
 /**
- * What this client last heard about a machine's command: the command, or
+ * What this client last heard about a game's command: the command, or
  * that it was put out of sight (by a new press, or once "Turned off" has been
  * on screen long enough) at `at`.
  */
 export type Heard = { seen: 'command'; command: TrackedCommand } | { seen: 'dismissed'; at: number }
 
-export type MachineActions =
+export type GameActions =
   | { kind: 'hidden' }
   | { kind: 'not_allowed' }
   | { kind: 'locked'; mode: 'on' | 'off' }
   | { kind: 'buttons'; enabled: Record<Kind, boolean> }
+
+/** Whether a game is being switched: its command is still under way. */
+export function isBeingSwitched(command: TrackedCommand | null): boolean {
+  return command !== null && !hasEnded(command.phase)
+}
 
 /** Whether a command has ended, one way or another. */
 export function hasEnded(phase: Phase): boolean {
@@ -62,27 +68,27 @@ export function hasEnded(phase: Phase): boolean {
 }
 
 /**
- * What this person can do to the machine. Visitors see nothing (IA §6). A lock
+ * What this person can do to the game. Visitors see nothing (IA §6). A lock
  * replaces the buttons: unlocking has no endpoint yet (IA §8, gap 1). The
  * button that would change nothing is greyed out, and all three are while a
  * command is under way.
  */
-export function machineActions(machine: Machine, command: TrackedCommand | null, session: Session): MachineActions {
+export function gameActions(game: Game, command: TrackedCommand | null, session: Session): GameActions {
   if (session.kind !== 'signed_in') return { kind: 'hidden' }
   if (!session.canControlPower) return { kind: 'not_allowed' }
-  if (machine.lock_mode) return { kind: 'locked', mode: machine.lock_mode }
-  if (command && !hasEnded(command.phase)) {
+  if (game.lock_mode) return { kind: 'locked', mode: game.lock_mode }
+  if (isBeingSwitched(command)) {
     return { kind: 'buttons', enabled: { turn_on: false, turn_off: false, reboot: false } }
   }
   return {
     kind: 'buttons',
-    enabled: { turn_on: machine.relay !== 'on', turn_off: machine.relay !== 'off', reboot: machine.relay !== 'off' },
+    enabled: { turn_on: game.relay !== 'on', turn_off: game.relay !== 'off', reboot: game.relay !== 'off' },
   }
 }
 
-/** Turning off or rebooting a machine someone is playing asks first. */
-export function asksFirst(machine: Machine, kind: Kind): kind is Exclude<Kind, 'turn_on'> {
-  return machine.status === 'playing' && kind !== 'turn_on'
+/** Turning off or rebooting a game someone is playing asks first. */
+export function asksFirst(game: Game, kind: Kind): kind is Exclude<Kind, 'turn_on'> {
+  return game.status === 'playing' && kind !== 'turn_on'
 }
 
 export type Tone = 'progress' | 'done' | 'problem'
@@ -176,11 +182,11 @@ export function commandLine(command: TrackedCommand, me: string | null): Line {
  * ended. A read that finds a different command in flight shows that one.
  * Nothing shows after a dismissal, until a read after it.
  */
-export function currentCommand(machine: Machine, readAt: number, heardOf: Heard | null): TrackedCommand | null {
+export function currentCommand(game: Game, readAt: number, heardOf: Heard | null): TrackedCommand | null {
   if (heardOf?.seen === 'dismissed' && heardOf.at >= readAt) return null
   const heard = heardOf?.seen === 'command' ? heardOf.command : null
   if (heard && heard.heardAt > readAt) return heard
-  const pending = machine.pending_command
+  const pending = game.pending_command
   // `lost` is only this page not knowing; a read since knows better.
   if (!pending) return heard && hasEnded(heard.phase) && heard.phase !== 'lost' ? heard : null
   if (heard && heard.command_id === pending.command_id) return heard
@@ -226,24 +232,35 @@ export function alreadyText(kind: Kind): string {
   }
 }
 
+/** Why someone can't switch games, as a press, a run or its preview says it. */
+export const SESSION_ENDED_TEXT = 'Your session ended. Sign in again to switch games.'
+export const NOT_ALLOWED_TEXT = 'Your account can’t switch games.'
+
 /** What to say when a press was refused, or never answered. */
 export function refusalText(error: unknown, kind: Kind): string {
-  if (error instanceof ApiError) {
-    if (error.status === 401) return 'Your session ended. Sign in again to switch games.'
-    if (error.status === 403) return 'Your account can’t switch games.'
-    if (error.code === 'command_in_flight') {
+  const problem = requestProblem(error)
+  switch (problem.kind) {
+    case 'session_ended':
+      return SESSION_ENDED_TEXT
+    case 'not_allowed':
+      return NOT_ALLOWED_TEXT
+    case 'answered': {
+      const { error } = problem
+      if (error.code !== 'command_in_flight') return `Couldn’t ${WORDS[kind].verb}: ${error.message}`
       const holder = error.detail?.command
       return holder ? `${who(holder.actor)} ${WORDS[holder.kind].theirs}.` : 'Someone else is switching this game.'
     }
-    return `Couldn’t ${WORDS[kind].verb}: ${error.message}`
+    case 'no_answer':
+      return 'No answer from juice, so it may not have been sent. Check the status.'
+    case 'unreachable':
+      return 'Couldn’t reach juice, so it may not have been sent. Check the status.'
+    case 'unknown':
+      return 'Something went wrong. Check the status before trying again.'
+    default: {
+      const unknown: never = problem
+      throw new Error(`unknown problem: ${JSON.stringify(unknown)}`)
+    }
   }
-  // postJson gives up on an answer that takes longer than the server's own budget.
-  if (error instanceof DOMException && error.name === 'TimeoutError') {
-    return 'No answer from juice, so it may not have been sent. Check the status.'
-  }
-  // fetch rejects with a TypeError, and only that, when no answer came.
-  if (error instanceof TypeError) return 'Couldn’t reach juice, so it may not have been sent. Check the status.'
-  return 'Something went wrong. Check the status before trying again.'
 }
 
 /** What a lock means for the buttons it replaces. */
@@ -253,7 +270,7 @@ export function lockText(mode: 'on' | 'off'): string {
     : 'Locked off: it can’t be turned on or rebooted here.'
 }
 
-/** The question asked before turning off or rebooting a machine being played, and its button. */
+/** The question asked before turning off or rebooting a game being played, and its button. */
 export function askFirstText(kind: Exclude<Kind, 'turn_on'>): { question: string; confirm: string } {
   return kind === 'reboot'
     ? { question: 'Reboot it anyway?', confirm: 'Reboot' }
@@ -261,10 +278,10 @@ export function askFirstText(kind: Exclude<Kind, 'turn_on'>): { question: string
 }
 
 /**
- * The latest press of On, Off or Reboot on a machine, as its answer stands:
+ * The latest press of On, Off or Reboot on a game, as its answer stands:
  * waiting for it, a command accepted (the stream says how that goes),
- * nothing to do because the machine was already that way, or refused. `at`
- * is when it was pressed. Kept per machine, not per screen, so a sheet
+ * nothing to do because the game was already that way, or refused. `at`
+ * is when it was pressed. Kept per game, not per screen, so a sheet
  * closed mid-press and opened again finds it where it got to.
  */
 export type Press =

@@ -3,7 +3,7 @@ import { Power, PowerOff } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import type { BulkOperation, OperationTarget } from '@/api/schema'
-import { ApiError } from '@/api/client'
+import { ApiError, requestProblem } from '@/api/client'
 import { useSession } from '@/api/me'
 import { previewQuery, startOperation, stopOperation } from '@/api/operations'
 import { Button } from '@/components/ui/button'
@@ -17,7 +17,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import type { Line } from '@/domain/commands'
-import { machinePath } from '@/domain/machines'
+import { gamePath } from '@/domain/games'
 import {
   askTitle,
   openAndClosePanel,
@@ -49,7 +49,7 @@ export function OpenAndClose() {
   const mine = useMyOperation()
   const me = session?.kind === 'signed_in' ? session.actor : null
   const [problem, setProblem] = useState<string | null>(null)
-  // The run juice has agreed to stop: it does so between machines.
+  // The run juice has agreed to stop: it does so between games.
   const [stopAskedFor, setStopAskedFor] = useState<string | null>(null)
   // A start confirmed here: bring its Stop into view once the run shows.
   const [reveal, setReveal] = useState(false)
@@ -59,7 +59,7 @@ export function OpenAndClose() {
     // The refusal names the run already going: show that one.
     if (error instanceof ApiError && error.detail?.operation) useFloor.getState().takeOperation(error.detail.operation)
     // Ask who is looking again, so an ended session gets its banner.
-    if (error instanceof ApiError && error.status === 401) void queryClient.invalidateQueries({ queryKey: ['me'] })
+    if (requestProblem(error).kind === 'session_ended') void queryClient.invalidateQueries({ queryKey: ['me'] })
   }
   const start = useMutation({
     mutationFn: startOperation,
@@ -223,7 +223,7 @@ function Running({
       />
       {operation.current?.asset_id && (
         <p className="text-muted-foreground">
-          Now: <MachineName target={operation.current} />
+          Now: <TargetName target={operation.current} />
         </p>
       )}
       {stop === 'asked' && <p className="font-medium">Stopping after this game…</p>}
@@ -252,7 +252,7 @@ function Ended({ heard, onDismiss }: { heard: HeardOperation; onDismiss: () => v
         <ul aria-label={summary.failedLabel} className="space-y-1">
           {summary.failed.map((failure) => (
             <li key={`${failure.asset_id ?? ''}${failure.name}`}>
-              <MachineName target={failure} />: {failure.error}
+              <TargetName target={failure} />: {failure.error}
             </li>
           ))}
         </ul>
@@ -266,11 +266,11 @@ function Ended({ heard, onDismiss }: { heard: HeardOperation; onDismiss: () => v
             {summary.skipped.map((group) => (
               <li key={group.why}>
                 {group.why} ({group.count})
-                {group.machines.length > 0 && ': '}
-                {group.machines.map((machine, index) => (
-                  <span key={machine.asset_id ?? machine.name}>
+                {group.games.length > 0 && ': '}
+                {group.games.map((game, index) => (
+                  <span key={game.asset_id ?? game.name}>
                     {index > 0 && ', '}
-                    <MachineName target={machine} />
+                    <TargetName target={game} />
                   </span>
                 ))}
               </li>
@@ -285,11 +285,11 @@ function Ended({ heard, onDismiss }: { heard: HeardOperation; onDismiss: () => v
   )
 }
 
-/** A machine's name, linked to its page; an empty outlet's label, as it is. */
-function MachineName({ target }: { target: OperationTarget }) {
+/** A game's name, linked to its page; an empty outlet's label, as it is. */
+function TargetName({ target }: { target: OperationTarget }) {
   if (target.asset_id === null) return <>{target.name}</>
   return (
-    <Link to={machinePath(target.asset_id)} className="underline underline-offset-2">
+    <Link to={gamePath(target.asset_id)} className="underline underline-offset-2">
       {target.name}
     </Link>
   )
@@ -300,7 +300,7 @@ function AskFirst({ kind, onConfirm }: { kind: OperationKind; onConfirm: () => v
   const preview = useQuery(previewQuery(kind))
   const queryClient = useQueryClient()
   // Ask who is looking again, so an ended session gets its banner.
-  const sessionEnded = preview.error instanceof ApiError && preview.error.status === 401
+  const sessionEnded = requestProblem(preview.error).kind === 'session_ended'
   useEffect(() => {
     if (sessionEnded) void queryClient.invalidateQueries({ queryKey: ['me'] })
   }, [sessionEnded, queryClient])

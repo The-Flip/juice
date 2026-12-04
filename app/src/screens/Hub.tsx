@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useFloorMap } from '@/api/floorMap'
-import type { FloorMap as Layout, Machine } from '@/api/schema'
-import { useMachines } from '@/api/machines'
+import type { FloorMap as Layout } from '@/api/schema'
+import type { Game } from '@/domain/games'
+import { useGames } from '@/api/games'
 import { CountsAndKey } from '@/components/CountsAndKey'
 import { FloorMap } from '@/components/FloorMap'
 import { mapSize } from '@/components/mapSize'
 import { GameSheet, type Column } from '@/components/GameSheet'
 import { LoadError } from '@/components/LoadError'
 import { NeedsAttention } from '@/components/NeedsAttention'
-import { floorTiles, openTile, openedHere, OPENED_HERE, type Tile } from '@/domain/floorMap'
+import { floorTiles, openTile, type Tile } from '@/domain/floorMap'
+import { useOpenGame, type OpenGame } from '@/lib/useOpenGame'
 
 /** The hub (`/`), IA §3: needs attention, then the floor map with its counts and key. */
 export function Hub() {
@@ -24,16 +25,17 @@ export function Hub() {
 
 /**
  * The floor map (docs/app-v2/floor_map.md). It needs both reads: the map says
- * where games stand, the machines which of them are juice's and their status.
+ * where games stand, and the games juice monitors say which they are and
+ * their status.
  */
 function TheFloorNow() {
   const map = useFloorMap()
-  const machines = useMachines()
+  const games = useGames()
   const sheet = useOpenGame()
-  const failed = map.isError ? map : machines.isError ? machines : null
+  const failed = map.isError ? map : games.isError ? games : null
   const error = failed && <LoadError error={failed.error} retrying={failed.isFetching} />
-  if (!machines.data) return error ?? <p className="px-4 text-muted-foreground">Loading the floor…</p>
-  const tiles = map.data ? floorTiles(map.data, machines.data) : []
+  if (!games.data) return error ?? <p className="px-4 text-muted-foreground">Loading the floor…</p>
+  const tiles = map.data ? floorTiles(map.data, games.data) : []
   // A read that failed after one that worked (a reconnect's re-read): what was
   // read stays, as it last was, with the error above it. The tablet is left
   // alone all day.
@@ -55,8 +57,8 @@ function TheFloorNow() {
         {/* Not waiting on the map: what needs someone matters more. */}
         <div className="wide:col-start-2 wide:row-start-1">
           <NeedsAttention
-            machines={machines.data}
-            readAt={machines.dataUpdatedAt}
+            games={games.data}
+            readAt={games.dataUpdatedAt}
             onTheMap={(assetId) => openTile(tiles, assetId) !== null}
             onOpen={sheet.open}
           />
@@ -66,7 +68,7 @@ function TheFloorNow() {
         ) : map.data.places.length === 0 ? (
           <p className="px-4 text-muted-foreground wide:col-start-1 wide:row-start-1">No floor layout yet.</p>
         ) : (
-          <TheMap layout={map.data} tiles={tiles} machines={machines.data} readAt={machines.dataUpdatedAt} sheet={sheet} />
+          <TheMap layout={map.data} tiles={tiles} games={games.data} readAt={games.dataUpdatedAt} sheet={sheet} />
         )}
       </div>
     </>
@@ -76,13 +78,13 @@ function TheFloorNow() {
 function TheMap({
   layout,
   tiles,
-  machines,
+  games,
   readAt,
   sheet,
 }: {
   layout: Layout
   tiles: readonly Tile[]
-  machines: readonly Machine[]
+  games: readonly Game[]
   readAt: number
   sheet: OpenGame
 }) {
@@ -128,7 +130,7 @@ function TheMap({
         <FloorMap layout={layout} tiles={tiles} open={open?.place.asset_id ?? null} clearance={clearance} onOpen={sheet.open} />
       </div>
       <div className="wide:col-start-2 wide:row-start-2">
-        <CountsAndKey machines={machines} readAt={readAt} />
+        <CountsAndKey games={games} readAt={readAt} />
       </div>
       <div ref={spacer} aria-hidden className="wide:col-span-full" style={{ height: room }} />
       {/* Under the map's own column, so a finger goes straight down from a tile to its buttons. */}
@@ -162,58 +164,4 @@ function useColumn(element: RefObject<HTMLElement | null>): Column | null {
     }
   }, [element])
   return column
-}
-
-interface OpenGame {
-  game: string | null
-  open: (assetId: string) => void
-  close: () => void
-  forget: () => void
-}
-
-/**
- * Which game's sheet is open, kept in the address (`?game=M0018`): the phone's
- * back gesture closes it, and coming back from the machine page finds it open.
- */
-function useOpenGame(): OpenGame {
-  const [params] = useSearchParams()
-  const navigate = useNavigate()
-  const { state, key } = useLocation()
-  // The history entry a close has already gone back from: a second close
-  // before the address changes (two Escapes) must not go back twice.
-  const closedFrom = useRef<string | null>(null)
-  // Cleared on reaching any entry, so one come back to by going forward can close again.
-  useEffect(() => {
-    closedFrom.current = null
-  }, [key])
-  // Back from a sheet, the browser would put the page back where it was when
-  // the sheet opened. It is left where it is instead: the hub's entry says so
-  // while a sheet opened from it is up (see `open`). Every entry reached is
-  // set back at once, the sheet's own included (a new entry copies the one
-  // before), so other pages' back still finds its place.
-  const sheetUp = params.has('game')
-  useEffect(() => {
-    window.history.scrollRestoration = 'auto'
-  }, [key])
-  const forget = useCallback(() => navigate({ search: '' }, { replace: true }), [navigate])
-  return {
-    game: params.get('game'),
-    // Another game while one is open takes its place: back still goes to the hub.
-    open: (assetId: string) => {
-      if (!sheetUp) window.history.scrollRestoration = 'manual'
-      navigate(
-        { search: `?${new URLSearchParams({ game: assetId })}` },
-        sheetUp ? { replace: true, state } : { state: OPENED_HERE },
-      )
-    },
-    // Opened here: back a step, as the back gesture would. Opened by a link or a
-    // reload of one: the game out of the address, staying on the hub.
-    close: () => {
-      if (closedFrom.current === key) return
-      closedFrom.current = key
-      if (openedHere(state)) navigate(-1)
-      else forget()
-    },
-    forget,
-  }
 }

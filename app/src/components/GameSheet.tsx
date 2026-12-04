@@ -1,14 +1,13 @@
 import { Lock } from 'lucide-react'
 import { useCallback, type CSSProperties } from 'react'
 import { Link } from 'react-router'
-import type { Machine } from '@/api/schema'
-import { MachineActions } from '@/components/MachineActions'
+import type { Game } from '@/domain/games'
+import { GameActions } from '@/components/GameActions'
 import { StatusChip } from '@/components/StatusChip'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { gameName, NOT_MONITORED_TEXT, type Tile } from '@/domain/floorMap'
-import { lockLabel, machinePath, statusSinceText, wiringText } from '@/domain/machines'
-import { withLive } from '@/domain/stream'
-import { useLiveMachine } from '@/floor/store'
+import { lockLabel, gamePath, statusSinceText, wiringText } from '@/domain/games'
+import { useGameNow } from '@/floor/store'
 import { useNow } from '@/lib/useNow'
 
 /**
@@ -84,8 +83,8 @@ function keepsItOpen(target: EventTarget | null): boolean {
 /** What the sheet says about a game: its own, so the states gallery can show it without the sheet. */
 export function GameSheetBody({ tile, readAt }: { tile: Tile; readAt: number }) {
   switch (tile.kind) {
-    case 'machine':
-      return <MachineContents machine={tile.machine} readAt={readAt} />
+    case 'monitored':
+      return <MonitoredContents game={tile.game} readAt={readAt} />
     case 'not_monitored':
       return (
         <>
@@ -102,25 +101,25 @@ export function GameSheetBody({ tile, readAt }: { tile: Tile; readAt: number }) 
 
 /**
  * A juice game: its status, live, where it is plugged in for someone signed
- * in, and the machine page's On, Off and Reboot, at the bottom within reach
- * of a thumb. `readAt` is when the machines were read.
+ * in, and the game page's On, Off and Reboot, at the bottom within reach
+ * of a thumb. `readAt` is when the games were read.
  */
-function MachineContents({ machine: read, readAt }: { machine: Machine; readAt: number }) {
-  const machine = withLive(read, useLiveMachine(read.asset_id))
-  const since = statusSinceText(machine, useNow())
-  const lock = lockLabel(machine.lock_mode)
-  const wiring = wiringText(machine)
+function MonitoredContents({ game: read, readAt }: { game: Game; readAt: number }) {
+  const game = useGameNow(read)
+  const since = statusSinceText(game, useNow())
+  const lock = lockLabel(game.lock_mode)
+  const wiring = wiringText(game)
   return (
     <>
       <SheetTitle>
-        <Link to={machinePath(machine.asset_id)} className="underline underline-offset-4">
-          {machine.name}
+        <Link to={gamePath(game.asset_id)} className="underline underline-offset-4">
+          {game.name}
         </Link>
       </SheetTitle>
       <SheetDescription asChild>
         <div className="space-y-1">
           <p className="text-2xl font-semibold md:text-3xl">
-            <StatusChip status={machine.status} large />
+            <StatusChip status={game.status} large />
           </p>
           {since && <p className="text-lg md:text-xl">{since}</p>}
           {lock && (
@@ -134,7 +133,7 @@ function MachineContents({ machine: read, readAt }: { machine: Machine; readAt: 
       </SheetDescription>
       {/* Room above the buttons for the line saying what the command is doing. */}
       <div className="mt-6 empty:hidden">
-        <MachineActions machine={machine} readAt={readAt} />
+        <GameActions game={game} readAt={readAt} />
       </div>
     </>
   )

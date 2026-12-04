@@ -2,14 +2,15 @@ import { focusManager, onlineManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { CommandAccepted, FloorMap, Machine, Unreachable } from '@/api/schema'
+import type { CommandAccepted, FloorMap, Unreachable } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import { useFloor } from '@/floor/store'
 import { json, renderAt, stubServer } from '@/test-render'
 
 const visitor = { audience: 'anonymous', capabilities: [] }
 const operator = { audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'dana@example.org' }
 
-function machine(fields: Partial<Machine> & Pick<Machine, 'asset_id' | 'name'>): Machine {
+function game(fields: Partial<Game> & Pick<Game, 'asset_id' | 'name'>): Game {
   return {
     year: null,
     status: 'attract',
@@ -34,9 +35,9 @@ const MAP: FloorMap = {
   ],
 }
 
-const MACHINES: Machine[] = [
-  machine({ asset_id: 'M0013', name: 'Blackout', status: 'no_draw', activity: null }),
-  machine({ asset_id: 'M0018', name: 'Godzilla (Premium)', status: 'playing', activity: 'playing' }),
+const GAMES: Game[] = [
+  game({ asset_id: 'M0013', name: 'Blackout', status: 'no_draw', activity: null }),
+  game({ asset_id: 'M0018', name: 'Godzilla (Premium)', status: 'playing', activity: 'playing' }),
 ]
 
 const ACCEPTED: CommandAccepted = {
@@ -48,17 +49,17 @@ const ACCEPTED: CommandAccepted = {
   terminal_phases: ['confirmed', 'failed', 'timed_out', 'refused', 'superseded'],
 }
 
-/** What a signed-in person is sent: the same machines, with where each is plugged in. */
-const WIRED: Machine[] = MACHINES.map((m, i) => ({ ...m, strip: 'Strip 4', outlet: i + 1 }))
+/** What a signed-in person is sent: the same games, with where each is plugged in. */
+const WIRED: Game[] = GAMES.map((m, i) => ({ ...m, strip: 'Strip 4', outlet: i + 1 }))
 
 function serve({
   map = async () => json(MAP),
-  machines = async () => json({ machines: MACHINES }),
+  games = async () => json({ machines: GAMES }),
   me = visitor,
   power = async () => json(ACCEPTED, 202),
 }: {
   map?: () => Promise<Response>
-  machines?: () => Promise<Response>
+  games?: () => Promise<Response>
   me?: object
   power?: (url: string) => Promise<Response>
 } = {}) {
@@ -67,7 +68,7 @@ function serve({
     if (init?.method === 'POST' && url.endsWith('/power')) return power(url)
     if (url === '/api/v2/me') return json(me)
     if (url === '/api/v2/floor-map') return map()
-    if (url === '/api/v2/machines') return machines()
+    if (url === '/api/v2/machines') return games()
     throw new Error(`unexpected fetch: ${url}`)
   })
 }
@@ -164,11 +165,11 @@ describe('the floor map on the hub', () => {
 
   it('keeps the map up when a later read fails, with the error above it', async () => {
     let fail = false
-    serve({ machines: async () => (fail ? json({ error: { code: 'internal', message: 'database is locked' } }, 500) : json({ machines: MACHINES })) })
+    serve({ games: async () => (fail ? json({ error: { code: 'internal', message: 'database is locked' } }, 500) : json({ machines: GAMES })) })
     renderAt('/')
     await floorMap()
     fail = true
-    // Coming back to the tab reads the machines again, as a reconnect's resync does.
+    // Coming back to the tab reads the games again, as a reconnect's resync does.
     act(() => {
       focusManager.setFocused(false)
       focusManager.setFocused(true)
@@ -177,8 +178,8 @@ describe('the floor map on the hub', () => {
     expect(screen.getByRole('list', { name: 'Floor map' })).toBeInTheDocument()
   })
 
-  it("shows the error when the machines can't be read: without them, juice's games can't be told apart", async () => {
-    serve({ machines: async () => json({ error: { code: 'internal', message: 'boom' } }, 500) })
+  it("shows the error when the games can't be read: without them, juice's games can't be told apart", async () => {
+    serve({ games: async () => json({ error: { code: 'internal', message: 'boom' } }, 500) })
     renderAt('/')
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.queryByRole('list', { name: 'Floor map' })).not.toBeInTheDocument()
@@ -208,14 +209,14 @@ describe("a game's sheet", () => {
   })
 
   it('shows someone signed in which strip and outlet', async () => {
-    serve({ me: operator, machines: async () => json({ machines: WIRED }) })
+    serve({ me: operator, games: async () => json({ machines: WIRED }) })
     renderAt('/')
     await tap(/^Godzilla/)
     expect(screen.getByRole('dialog')).toHaveTextContent('Strip 4 · outlet 2')
   })
 
   it('says when a game is locked', async () => {
-    serve({ machines: async () => json({ machines: [MACHINES[0], { ...MACHINES[1], lock_mode: 'off' }] }) })
+    serve({ games: async () => json({ machines: [GAMES[0], { ...GAMES[1], lock_mode: 'off' }] }) })
     renderAt('/')
     await tap(/^Godzilla/)
     expect(screen.getByRole('dialog')).toHaveTextContent('Locked off')
@@ -335,7 +336,7 @@ describe("power from a game's sheet", () => {
   }
 
   it('has On, Off and Reboot for someone who may switch games, and sends the command', async () => {
-    const server = serve({ me: operator, machines: async () => json({ machines: WIRED }) })
+    const server = serve({ me: operator, games: async () => json({ machines: WIRED }) })
     renderAt('/')
     await tap(/^Blackout/)
     expect(within(actions()).getByRole('button', { name: 'On' })).toBeDisabled()
@@ -359,7 +360,7 @@ describe("power from a game's sheet", () => {
   })
 
   it('asks first before turning off a game in play, and the sheet stays open for the answer', async () => {
-    const server = serve({ me: operator, machines: async () => json({ machines: WIRED }) })
+    const server = serve({ me: operator, games: async () => json({ machines: WIRED }) })
     renderAt('/')
     await tap(/^Godzilla/)
     await userEvent.click(within(actions()).getByRole('button', { name: 'Off' }))
@@ -373,7 +374,7 @@ describe("power from a game's sheet", () => {
   it("starts the next game's sheet afresh: one game's refusal isn't another's", async () => {
     serve({
       me: operator,
-      machines: async () => json({ machines: WIRED }),
+      games: async () => json({ machines: WIRED }),
       power: async () => json({ error: { code: 'not_controllable', message: 'the collector is offline' } }, 409),
     })
     renderAt('/')
@@ -389,7 +390,7 @@ describe("power from a game's sheet", () => {
     let refuse!: () => void
     serve({
       me: operator,
-      machines: async () => json({ machines: WIRED }),
+      games: async () => json({ machines: WIRED }),
       power: () =>
         new Promise((resolve) => {
           refuse = () => resolve(json({ error: { code: 'not_controllable', message: 'the collector is offline' } }, 409))
@@ -409,7 +410,7 @@ describe("power from a game's sheet", () => {
   })
 
   it('sends a press at once even when the browser thinks it is offline, rather than holding it for later', async () => {
-    const server = serve({ me: operator, machines: async () => json({ machines: WIRED }) })
+    const server = serve({ me: operator, games: async () => json({ machines: WIRED }) })
     renderAt('/')
     await tap(/^Blackout/)
     onlineManager.setOnline(false)
@@ -430,14 +431,14 @@ describe('needs attention', () => {
   }
 
   /** Blackout drawing nothing, Comet (not on the map) abandoned, Godzilla playing. */
-  const TROUBLED: Machine[] = [
-    machine({ asset_id: 'M0013', name: 'Blackout', status: 'no_draw', activity: null, status_since: minutesAgo(20) }),
-    machine({ asset_id: 'M0021', name: 'Comet', status: 'abandoned', activity: 'abandoned', status_since: minutesAgo(12) }),
-    machine({ asset_id: 'M0018', name: 'Godzilla (Premium)', status: 'playing', activity: 'playing' }),
+  const TROUBLED: Game[] = [
+    game({ asset_id: 'M0013', name: 'Blackout', status: 'no_draw', activity: null, status_since: minutesAgo(20) }),
+    game({ asset_id: 'M0021', name: 'Comet', status: 'abandoned', activity: 'abandoned', status_since: minutesAgo(12) }),
+    game({ asset_id: 'M0018', name: 'Godzilla (Premium)', status: 'playing', activity: 'playing' }),
   ]
 
   it('lists the abandoned games, then those drawing nothing, above the map', async () => {
-    serve({ machines: async () => json({ machines: TROUBLED }) })
+    serve({ games: async () => json({ machines: TROUBLED }) })
     renderAt('/')
     const list = await attention()
     expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
@@ -450,14 +451,14 @@ describe('needs attention', () => {
   })
 
   it('is not there at all when all is well', async () => {
-    serve({ machines: async () => json({ machines: [MACHINES[1]] }) })
+    serve({ games: async () => json({ machines: [GAMES[1]] }) })
     renderAt('/')
     await floorMap()
     expect(screen.queryByRole('region', { name: 'Needs attention' })).not.toBeInTheDocument()
   })
 
   it('lets a game go the moment a reading says it is fine', async () => {
-    serve({ machines: async () => json({ machines: TROUBLED }) })
+    serve({ games: async () => json({ machines: TROUBLED }) })
     renderAt('/')
     const list = await attention()
     act(() =>
@@ -474,7 +475,7 @@ describe('needs attention', () => {
   })
 
   it("opens a game's sheet from its row, as its tile would", async () => {
-    serve({ machines: async () => json({ machines: TROUBLED }) })
+    serve({ games: async () => json({ machines: TROUBLED }) })
     const { router } = renderAt('/')
     await userEvent.click(within(await attention()).getByRole('button', { name: /^Blackout/ }))
     expect(screen.getByRole('dialog', { name: 'Blackout' })).toBeInTheDocument()
@@ -482,7 +483,7 @@ describe('needs attention', () => {
   })
 
   it("switches an open sheet to a game tapped in the list, as a tile does", async () => {
-    serve({ machines: async () => json({ machines: TROUBLED }) })
+    serve({ games: async () => json({ machines: TROUBLED }) })
     const { router } = renderAt('/')
     await userEvent.click(within(await floorMap()).getByRole('button', { name: /^Godzilla/ }))
     expect(screen.getByRole('dialog', { name: 'Godzilla (Premium)' })).toBeInTheDocument()
@@ -492,14 +493,14 @@ describe('needs attention', () => {
   })
 
   it('links a game that has no place on the map to its page', async () => {
-    serve({ machines: async () => json({ machines: TROUBLED }) })
+    serve({ games: async () => json({ machines: TROUBLED }) })
     renderAt('/')
     expect(within(await attention()).getByRole('link', { name: /^Comet/ })).toHaveAttribute('href', '/m/M0021')
   })
 
   it('stays when the map can’t be read: the games link to their pages', async () => {
     serve({
-      machines: async () => json({ machines: TROUBLED }),
+      games: async () => json({ machines: TROUBLED }),
       map: async () => json({ error: { code: 'internal', message: 'boom' } }, 500),
     })
     renderAt('/')
@@ -509,7 +510,7 @@ describe('needs attention', () => {
 
   it('lists a strip juice cannot reach first, with how many games it darkens', async () => {
     const strip: Unreachable = { device_id: 'D1', name: 'Row 2', kind: 'unreachable_device', since: minutesAgo(10), affects: ['M0018', 'M0099'] }
-    serve({ me: operator, machines: async () => json({ machines: TROUBLED }) })
+    serve({ me: operator, games: async () => json({ machines: TROUBLED }) })
     renderAt('/')
     await floorMap()
     act(() => useFloor.getState().takeUnreachable([strip]))

@@ -2,12 +2,12 @@ import { focusManager } from '@tanstack/react-query'
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Machine } from '@/api/schema'
+import type { Game } from '@/domain/games'
 import { json, renderAt, stubServer } from '@/test-render'
 
 const visitor = { audience: 'anonymous', capabilities: [] }
 
-const comet: Machine = {
+const comet: Game = {
   asset_id: 'M0003',
   name: 'Comet',
   year: 1985,
@@ -21,7 +21,7 @@ const comet: Machine = {
   pending_command: null,
 }
 
-/** A server that answers /me as a visitor, and the machine however the test says. */
+/** A server that answers /me as a visitor, and the game however the test says. */
 function serve(answer: () => Promise<Response>) {
   stubServer(vi.fn<typeof fetch>(async (input) => {
       const url = String(input)
@@ -42,14 +42,14 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('Machine', () => {
-  it('says it is loading until the machine arrives', async () => {
+describe('Game', () => {
+  it('says it is loading until the game arrives', async () => {
     serve(() => new Promise(() => {}))
     renderAt('/m/M0003')
     expect(await screen.findByText('Loading…')).toBeInTheDocument()
   })
 
-  it('names the machine and says what it is doing, how long for, and its draw', async () => {
+  it('names the game and says what it is doing, how long for, and its draw', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse('2026-11-30T12:30:00+00:00') })
     serve(async () => json(comet))
     renderAt('/m/M0003')
@@ -69,7 +69,7 @@ describe('Machine', () => {
     expect(screen.getByText('No draw for 13 min')).toBeInTheDocument()
   })
 
-  it('says why juice can’t tell what a powered machine is doing, and that its draw isn’t measured', async () => {
+  it('says why juice can’t tell what a powered game is doing, and that its draw isn’t measured', async () => {
     serve(async () =>
       json({ ...comet, status: 'powered', activity: null, activity_unknown_because: 'unmetered', draw_watts: null }),
     )
@@ -92,14 +92,14 @@ describe('Machine', () => {
     expect(await screen.findByText('Strip Row 1 · outlet 3')).toBeInTheDocument()
   })
 
-  it('says there is no such machine for an unknown asset tag', async () => {
+  it('says there is no such game for an unknown asset tag', async () => {
     serve(async () => json({ error: { code: 'unknown_machine', message: 'no machine with asset id NOPE' } }, 404))
     renderAt('/m/NOPE')
     expect(await screen.findByRole('heading', { level: 1, name: 'No game NOPE' })).toBeInTheDocument()
     expect(within(screen.getByRole('main')).getByRole('link', { name: 'Games' })).toHaveAttribute('href', '/games')
   })
 
-  it('keeps saying there is no such machine when the tab is focused again', async () => {
+  it('keeps saying there is no such game when the tab is focused again', async () => {
     let calls = 0
     serve(async () => {
       calls += 1
@@ -118,7 +118,7 @@ describe('Machine', () => {
     expect(calls).toBe(1)
   })
 
-  it('tells a visitor that two outlets claim the machine, without asking them to fix it', async () => {
+  it('tells a visitor that two outlets claim the game, without asking them to fix it', async () => {
     serve(async () => json({ error: { code: 'ambiguous_assignment', message: 'two outlets' } }, 409))
     renderAt('/m/M0021')
     expect(await screen.findByText('juice can’t tell which outlet this game is on right now.')).toBeInTheDocument()
@@ -132,7 +132,7 @@ describe('Machine', () => {
     expect(statusRegion()).not.toHaveTextContent(/As of/)
   })
 
-  it('says it could not load the machine, and Retry tries again', async () => {
+  it('says it could not load the game, and Retry tries again', async () => {
     let calls = 0
     serve(async () => {
       calls += 1
@@ -145,7 +145,7 @@ describe('Machine', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Comet' })).toBeInTheDocument()
   })
 
-  it('keeps Machines lit in the bar, and links back up to it', async () => {
+  it('keeps Games lit in the bar, and links back up to it', async () => {
     serve(async () => json(comet))
     renderAt('/m/M0003')
     await screen.findByRole('heading', { level: 1, name: 'Comet' })

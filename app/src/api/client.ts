@@ -57,21 +57,52 @@ async function apiError(response: Response): Promise<ApiError> {
 }
 
 /**
- * juice's own answer ("no such machine", "you can't do that"), as opposed to
+ * juice's own answer ("no machine with asset id …", "you can't do that"), as opposed to
  * a failure to get one. Asking again gets the same answer.
  */
 export function isJuiceAnswer(error: unknown): boolean {
   return error instanceof ApiError && error.status < 500
 }
 
+/**
+ * Why a request to juice came to nothing, sorted once; each screen words it
+ * its own way. An answer came: the session ended, the account may not, or
+ * another error with its message (juice refusing for its own reason, or a 5xx
+ * from juice or the proxy in front of it). Or none did: not in time
+ * (`postJson`'s timeout), not at all, or something nobody expected.
+ */
+export type RequestProblem =
+  | { kind: 'session_ended' | 'not_allowed' | 'answered'; error: ApiError }
+  | { kind: 'no_answer' | 'unreachable' | 'unknown' }
+
+export function requestProblem(error: unknown): RequestProblem {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return { kind: 'session_ended', error }
+    if (error.status === 403) return { kind: 'not_allowed', error }
+    return { kind: 'answered', error }
+  }
+  if (error instanceof DOMException && error.name === 'TimeoutError') return { kind: 'no_answer' }
+  // fetch rejects with a TypeError, and only that, when the request never got an answer.
+  if (error instanceof TypeError) return { kind: 'unreachable' }
+  return { kind: 'unknown' }
+}
+
 /** What went wrong, for a person: what happened, and what to do. */
 export function describeLoadError(error: unknown): string {
-  if (error instanceof ApiError) {
-    return `juice answered with an error: ${error.message}. Try again in a moment.`
+  const problem = requestProblem(error)
+  switch (problem.kind) {
+    case 'session_ended':
+    case 'not_allowed':
+    case 'answered':
+      return `juice answered with an error: ${problem.error.message}. Try again in a moment.`
+    case 'unreachable':
+      return 'Can’t reach juice. Check the connection, then try again.'
+    case 'no_answer':
+    case 'unknown':
+      return 'Something went wrong loading juice. Try again, and report it if it keeps happening.'
+    default: {
+      const unknown: never = problem
+      throw new Error(`unknown problem: ${JSON.stringify(unknown)}`)
+    }
   }
-  // fetch rejects with a TypeError, and only that, when the request never got an answer.
-  if (error instanceof TypeError) {
-    return 'Can’t reach juice. Check the connection, then try again.'
-  }
-  return 'Something went wrong loading juice. Try again, and report it if it keeps happening.'
 }
