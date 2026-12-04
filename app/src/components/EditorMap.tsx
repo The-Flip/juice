@@ -61,8 +61,8 @@ export function EditorMap({
   onDrop: (assetId: string, over: Spot | null) => void
 }) {
   const grid = useRef<HTMLUListElement>(null)
-  const swallowClick = useRef(false)
-  const drag = useDrag({ grid, room, viewBottom, swallowClick, onDragOver, onDrop })
+  const swallowClickRef = useRef(false)
+  const drag = useDrag({ grid, room, viewBottom, swallowClickRef, onDragOver, onDrop })
   // Names sized and wrapped as on the hub, measured in the map's own font.
   const textRoom = useTileRoom(grid, room.columns)
 
@@ -85,11 +85,12 @@ export function EditorMap({
 
   return (
     <div
-      className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-0.5 pr-0.5 [--editor-row:2.75rem] md:[--editor-row:2.5rem]"
+      // Rows 44 px tall on every screen: each is a target to hold and to drop on.
+      className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-0.5 pr-0.5 [--editor-row:2.75rem]"
       // The click that ends a drag is the drag's, not a tap on the game it ended over.
       onClickCapture={(event) => {
-        if (!swallowClick.current) return
-        swallowClick.current = false
+        if (!swallowClickRef.current) return
+        swallowClickRef.current = false
         event.preventDefault()
         event.stopPropagation()
       }}
@@ -196,6 +197,8 @@ type Press = {
   startX: number
   startY: number
   finger: boolean
+  /** The touch that pressed, once the browser has said which: another finger is not this one. */
+  touch?: number
   lifted: boolean
   over: Spot | null
   hold?: ReturnType<typeof setTimeout>
@@ -210,14 +213,14 @@ function useDrag({
   grid,
   room,
   viewBottom,
-  swallowClick,
+  swallowClickRef,
   onDragOver,
   onDrop,
 }: {
   grid: React.RefObject<HTMLUListElement | null>
   room: Room
   viewBottom: () => number
-  swallowClick: React.RefObject<boolean>
+  swallowClickRef: React.RefObject<boolean>
   onDragOver: (assetId: string, over: Spot | null) => void
   onDrop: (assetId: string, over: Spot | null) => void
 }) {
@@ -289,9 +292,10 @@ function useDrag({
       if (frame !== undefined) cancelAnimationFrame(frame)
       frame = undefined
       if (!current.lifted) return
-      swallowClick.current = true
-      // A click comes only after a mouse drag that ended over the same spot it began on; forget it otherwise.
-      setTimeout(() => (swallowClick.current = false), 0)
+      // The click a browser may send after the drag is the drag's, not a tap.
+      // Swallowed whenever it comes (after a hold, Chrome sends a finger's
+      // late), until the next press, which is a new gesture.
+      swallowClickRef.current = true
       latest.current.onDrop(current.assetId, dropped ? current.over : null)
     }
 
@@ -323,18 +327,28 @@ function useDrag({
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && press.current?.lifted) finish(false)
+      // A key that clicks a game is a new gesture too, like a press.
+      else if (!press.current) swallowClickRef.current = false
     }
-    // A lifted game is moved by the finger; the page must not scroll with it.
-    const onTouchMove = (event: TouchEvent) => {
+    // The touch that pressed the game: it comes just after the pointer that did.
+    const onTouchStart = (event: TouchEvent) => {
       const current = press.current
-      const touch = event.touches[0]
-      if (!current?.lifted || !touch) return
+      if (current?.finger && current.touch === undefined) current.touch = event.changedTouches[0]?.identifier
+    }
+    const pressing = (touches: TouchList) => Array.from(touches).find((touch) => touch.identifier === press.current?.touch)
+    // A lifted game is moved by the finger that lifted it, and no other; the page must not scroll with it.
+    const onTouchMove = (event: TouchEvent) => {
+      if (!press.current?.lifted) return
       event.preventDefault()
+      const touch = pressing(event.touches)
+      if (!touch) return
       at.current = { x: touch.clientX, y: touch.clientY }
       follow()
     }
+    // Let go when that finger lifts: a thumb brushing the screen and lifting again is not a drop.
     const onTouchEnd = (event: TouchEvent) => {
-      if (press.current?.finger && press.current.lifted) finish(event.type === 'touchend')
+      const current = press.current
+      if (current?.finger && current.lifted && pressing(event.changedTouches)) finish(event.type === 'touchend')
     }
     const holding = () => {
       const current = press.current
@@ -345,6 +359,7 @@ function useDrag({
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onCancel)
     window.addEventListener('keydown', onKey)
+    document.addEventListener('touchstart', onTouchStart)
     document.addEventListener('touchmove', onTouchMove, { passive: false })
     document.addEventListener('touchend', onTouchEnd)
     document.addEventListener('touchcancel', onTouchEnd)
@@ -355,16 +370,18 @@ function useDrag({
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onCancel)
       window.removeEventListener('keydown', onKey)
+      document.removeEventListener('touchstart', onTouchStart)
       document.removeEventListener('touchmove', onTouchMove)
       document.removeEventListener('touchend', onTouchEnd)
       document.removeEventListener('touchcancel', onTouchEnd)
     }
-  }, [grid, swallowClick])
+  }, [grid, swallowClickRef])
 
   return {
     placeLabel,
     press: (assetId: string, event: React.PointerEvent) => {
       if (event.button !== 0 || press.current) return
+      swallowClickRef.current = false
       const finger = event.pointerType !== 'mouse'
       at.current = { x: event.clientX, y: event.clientY }
       press.current = { assetId, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, finger, lifted: false, over: null }

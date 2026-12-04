@@ -23,13 +23,13 @@ const MAP: FloorMap = {
 type Answer = (init?: RequestInit) => Promise<Response> | Response
 
 /** /me as given, the map, and the save's answer; records what each save sent. */
-function serve(me: object, { map = (): Answer => () => json(MAP), saved }: { map?: () => Answer; saved?: Answer } = {}) {
+function serve(me: object | (() => object), { map = (): Answer => () => json(MAP), saved }: { map?: () => Answer; saved?: Answer } = {}) {
   const saves: unknown[] = []
   const reads = map()
   stubServer(
     vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input)
-      if (url === '/api/v2/me') return json(me)
+      if (url === '/api/v2/me') return json(typeof me === 'function' ? me() : me)
       if (url === '/api/v2/floor-map' && init?.method === 'PUT') {
         saves.push(JSON.parse(String(init.body)))
         return (saved ?? (() => json(MAP)))(init)
@@ -58,7 +58,14 @@ async function putHulkAt(spot: string) {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  sessionStorage.clear()
+  localStorage.clear()
 })
+
+async function save() {
+  await userEvent.click(screen.getByRole('button', { name: 'Review' }))
+  await userEvent.click(within(await screen.findByRole('dialog', { name: /^Save \d+ changes?\?$/ })).getByRole('button', { name: 'Save' }))
+}
 
 describe('the floor map editor', () => {
   it('asks a visitor to sign in, and shows no editor', async () => {
@@ -222,5 +229,80 @@ describe('the floor map editor', () => {
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Save 1 change?' })).getByRole('button', { name: 'Save' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: can’t reach juice. Check the connection, then save again.')
     expect(screen.getByRole('button', { name: 'Review' })).toBeEnabled()
+  })
+
+  it('keeps the editor and its draft when the session ends mid-edit, and shows the banner to sign in again', async () => {
+    let signedIn = true
+    serve(() => (signedIn ? operator : visitor), {
+      saved: () => {
+        signedIn = false
+        return json({ error: { code: 'unauthenticated', message: 'login required' } }, 401)
+      },
+    })
+    renderAt('/floor-map/edit')
+    await screen.findByRole('list', { name: 'Floor map editor' })
+    await putHulkAt('C1')
+    await save()
+    expect(await screen.findByRole('link', { name: 'Sign in again' })).toBeInTheDocument()
+    expect(tile(/^The Incredible Hulk, C1, changed$/)).toBeInTheDocument()
+    expect(screen.queryByText('Sign in to edit the floor map.')).not.toBeInTheDocument()
+  })
+
+  it('keeps the draft through a reload, as signing in again is one', async () => {
+    serve(operator)
+    const first = renderAt('/floor-map/edit')
+    await screen.findByRole('list', { name: 'Floor map editor' })
+    await putHulkAt('C1')
+    first.unmount()
+
+    renderAt('/floor-map/edit')
+    expect(await screen.findByRole('button', { name: /^The Incredible Hulk, C1, changed$/ })).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'Draft' })).toHaveTextContent('1 change, not saved')
+    // Saved or discarded, it is gone.
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(sessionStorage.length).toBe(0)
+  })
+
+  it('says at once when someone else has saved the map since the draft began, and offers no save over theirs', async () => {
+    serve(operator)
+    sessionStorage.setItem(
+      'juice.floorMapDraft',
+      JSON.stringify({ base: { ...MAP, version: 'v0' }, placed: { M0013: { column: 1, row: 1 }, M0011: { column: 3, row: 1 } } }),
+    )
+    renderAt('/floor-map/edit')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Someone saved the floor map since you started.')
+    expect(screen.getByRole('button', { name: 'Review' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Start again from theirs' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'Draft' })).toHaveTextContent('No changes')
+  })
+
+  it('reads the map after a save juice didn’t answer in time, and calls it saved if it was', async () => {
+    let landed = false
+    const after: FloorMap = { ...MAP, places: [...MAP.places, { asset_id: 'M0011', column: 3, row: 1, name: 'The Incredible Hulk', short_name: 'Hulk' }], version: 'v2', unplaced: [] }
+    serve(operator, {
+      map: () => () => json(landed ? after : MAP),
+      saved: () => {
+        landed = true
+        return Promise.reject(new DOMException('timed out', 'TimeoutError'))
+      },
+    })
+    renderAt('/floor-map/edit')
+    await screen.findByRole('list', { name: 'Floor map editor' })
+    await putHulkAt('C1')
+    await save()
+    expect(await screen.findByText(/^Saved\./)).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'Draft' })).toHaveTextContent('No changes')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('says a save juice didn’t answer in time didn’t land, when the map shows it didn’t', async () => {
+    serve(operator, { saved: () => Promise.reject(new DOMException('timed out', 'TimeoutError')) })
+    renderAt('/floor-map/edit')
+    await screen.findByRole('list', { name: 'Floor map editor' })
+    await putHulkAt('C1')
+    await save()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: juice didn’t answer in time. Save again.')
+    expect(tile(/^The Incredible Hulk, C1, changed$/)).toBeInTheDocument()
   })
 })

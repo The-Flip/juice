@@ -7,8 +7,12 @@ import {
   everyGame,
   placedFrom,
   placesToSave,
+  movedSaid,
   putAt,
+  refusedSaid,
+  sameSpot,
   scrollStep,
+  spotState,
   spotName,
   spotUnderPointer,
   takeOff,
@@ -219,5 +223,74 @@ describe('everyGame', () => {
       { asset_id: 'M9', name: null, short_name: null },
       { asset_id: 'M1', name: 'The Addams Family', short_name: null },
     ])
+  })
+})
+
+describe('sameSpot', () => {
+  it('is the same column and row, and no spot is the same as another', () => {
+    expect(sameSpot(at('B2'), at('B2'))).toBe(true)
+    expect(sameSpot(at('B2'), at('B3'))).toBe(false)
+    expect(sameSpot(at('B2'), undefined)).toBe(false)
+    expect(sameSpot(undefined, undefined)).toBe(false)
+  })
+})
+
+describe('spotState', () => {
+  const saved = placed({ A: 'B2', B: 'B3', C: 'B4' })
+
+  it('is the game standing there, and whether it has changed since the layout saved', () => {
+    const draft = placed({ A: 'C2', B: 'B3', C: 'B4' })
+    expect(spotState({ saved, placed: draft, dragging: null, preview: null }, at('C2'))).toEqual({
+      assetId: 'A',
+      changed: true,
+      lifted: false,
+      pushed: false,
+      target: null,
+    })
+    expect(spotState({ saved, placed: draft, dragging: null, preview: null }, at('B2')).assetId).toBeNull()
+  })
+
+  it('shows a drag’s preview: the game where it would land, and those it would push, changed', () => {
+    const dragging = { assetId: 'A', over: at('B3') }
+    const preview = drop(ROOM, saved, 'A', at('B3'))
+    const state = (name: string) => spotState({ saved, placed: saved, dragging, preview }, at(name))
+    expect(state('B3')).toEqual({ assetId: 'A', changed: true, lifted: false, pushed: false, target: 'drop' })
+    expect(state('B4')).toEqual({ assetId: 'B', changed: true, lifted: false, pushed: true, target: null })
+    expect(state('B5')).toEqual({ assetId: 'C', changed: true, lifted: false, pushed: true, target: null })
+  })
+
+  it('keeps a lifted game in its own spot, as it is in the draft, until it is let go', () => {
+    const dragging = { assetId: 'A', over: at('B3') }
+    const preview = drop(ROOM, saved, 'A', at('B3'))
+    expect(spotState({ saved, placed: saved, dragging, preview }, at('B2'))).toEqual({
+      assetId: 'A',
+      changed: false,
+      lifted: true,
+      pushed: false,
+      target: null,
+    })
+  })
+
+  it('marks a refused drop on the spot it was aimed at, and draws nothing moved', () => {
+    const full = placed({ A: 'B16', B: 'B17', C: 'B18' })
+    const dragging = { assetId: 'A', over: at('B17') }
+    const preview = drop(ROOM, full, 'A', at('B17'))
+    const state = (name: string) => spotState({ saved: full, placed: full, dragging, preview }, at(name))
+    expect(state('B17')).toEqual({ assetId: 'B', changed: false, lifted: false, pushed: false, target: 'refused' })
+    expect(state('B18').changed).toBe(false)
+  })
+})
+
+describe('what the bar says', () => {
+  const name = (id: string) => ({ A: 'Ballyhoo', B: 'Roto Pool', C: 'Gorgar' })[id] ?? id
+
+  it('says where a game moved, and which it pushed', () => {
+    expect(movedSaid(name, 'A', at('B2'), at('B3'), [])).toBe('Ballyhoo B2 → B3.')
+    expect(movedSaid(name, 'A', at('B2'), at('B3'), ['B', 'C'])).toBe('Ballyhoo B2 → B3, pushing Roto Pool and Gorgar.')
+    expect(movedSaid(name, 'A', undefined, at('C4'), [])).toBe('Ballyhoo put at C4.')
+  })
+
+  it('says which game is against the wall', () => {
+    expect(refusedSaid(name, 'B')).toBe('Can’t move Roto Pool: it is against the wall.')
   })
 })

@@ -137,6 +137,63 @@ export function everyGame(map: FloorMap): EditorGame[] {
   return games.sort((a, b) => (a.name ?? a.asset_id).localeCompare(b.name ?? b.asset_id))
 }
 
+/** A drag under way: the game lifted, and the spot under the pointer, if any. */
+export interface Dragging {
+  assetId: string
+  over: Spot | null
+}
+
+/** What one spot shows in the editor. */
+export interface SpotState {
+  /** The game standing there, as the editor draws it. */
+  assetId: string | null
+  /** Its spot differs from the one saved, counting a drag's preview. */
+  changed: boolean
+  /** The lifted game's own spot: it stays there, as it is in the draft, until let go. */
+  lifted: boolean
+  /** A game the drag would push here. */
+  pushed: boolean
+  /** Where the drag is aimed: there it would land, or there it is refused. */
+  target: 'drop' | 'refused' | null
+}
+
+/**
+ * What a spot shows: the draft, with a drag's preview laid over it. The game
+ * lifted stays drawn in its own spot until it is let go (its touches go to
+ * that element, which must not leave the page), and also where it would land.
+ */
+export function spotState(
+  { saved, placed, dragging, preview }: { saved: Placed; placed: Placed; dragging: Dragging | null; preview: Drop | null },
+  spot: Spot,
+): SpotState {
+  const shown = preview?.kind === 'move' ? preview.placed : placed
+  const lifted = dragging !== null && sameSpot(placed[dragging.assetId], spot)
+  const assetId = lifted ? dragging.assetId : gameAt(shown, spot)
+  const now = assetId === null ? undefined : lifted ? placed[assetId] : shown[assetId]
+  return {
+    assetId,
+    changed: assetId !== null && !sameSpot(saved[assetId], now),
+    lifted,
+    pushed: preview?.kind === 'move' && assetId !== null && !lifted && preview.pushed.includes(assetId),
+    target: dragging?.over && sameSpot(dragging.over, spot) ? (preview?.kind === 'refused' ? 'refused' : 'drop') : null,
+  }
+}
+
+/** What the bar says when a game is moved or put on the map: "Ballyhoo B2 → B3, pushing Roto Pool." */
+export function movedSaid(name: (assetId: string) => string, assetId: string, from: Spot | undefined, to: Spot, pushed: readonly string[]): string {
+  const moved = from ? `${name(assetId)} ${spotName(from)} → ${spotName(to)}` : `${name(assetId)} put at ${spotName(to)}`
+  return pushed.length ? `${moved}, pushing ${inWords(pushed.map(name))}.` : `${moved}.`
+}
+
+/** What the bar says when a drop is refused: the game the push couldn't move. */
+export function refusedSaid(name: (assetId: string) => string, against: string): string {
+  return `Can’t move ${name(against)}: it is against the wall.`
+}
+
+function inWords(names: readonly string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
 /** Where the map's grid of spots is on the screen, in px, as getBoundingClientRect gives it. */
 export interface Box {
   left: number
@@ -190,8 +247,9 @@ function inRoom(room: Room, spot: Spot): boolean {
   return spot.column >= 1 && spot.column <= room.columns && spot.row >= 1 && spot.row <= room.rows
 }
 
-function sameSpot(a: Spot, b: Spot): boolean {
-  return a.column === b.column && a.row === b.row
+/** The same column and row. No spot (a game not on the map) is the same as none. */
+export function sameSpot(a: Spot | undefined, b: Spot | undefined): boolean {
+  return a !== undefined && b !== undefined && a.column === b.column && a.row === b.row
 }
 
 function inReadingOrder(a: Spot, b: Spot): number {

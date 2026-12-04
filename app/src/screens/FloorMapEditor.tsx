@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useBlocker, useLocation } from 'react-router'
 import { ApiError, requestProblem, sendJson } from '@/api/client'
-import { FLOOR_MAP_KEY, useFloorMap } from '@/api/floorMap'
+import { FLOOR_MAP_KEY, readFloorMap, useFloorMap } from '@/api/floorMap'
 import { useSession } from '@/api/me'
 import type { FloorMap } from '@/api/schema'
 import { EditorMap, type SpotView } from '@/components/EditorMap'
@@ -23,18 +23,21 @@ import {
   changeWhere,
   drop,
   everyGame,
-  gameAt,
+  movedSaid,
   placedFrom,
   placesToSave,
   putAt,
+  refusedSaid,
   spotName,
+  spotState,
   takeOff,
+  type Dragging,
   type EditorGame,
   type Placed,
   type Spot,
 } from '@/domain/floorEdit'
 import { tileNames } from '@/domain/floorMap'
-import { signInHref } from '@/domain/session'
+import { signInHref, type Session } from '@/domain/session'
 
 /**
  * Edit floor map (`/floor-map/edit`), from the gear menu: where every game
@@ -44,38 +47,43 @@ import { signInHref } from '@/domain/session'
 export function FloorMapEditor() {
   const session = useSession()
   const here = useLocation()
-  let content
-  switch (session.data?.kind) {
-    case undefined:
-      content = null
-      break
-    case 'visitor':
-    case 'ended':
-      content = (
-        <div className="flex flex-col items-start gap-3 px-4 md:px-0">
-          <p>Sign in to edit the floor map.</p>
-          <Button asChild>
-            <a href={signInHref(here.pathname)}>Sign in</a>
-          </Button>
-        </div>
-      )
-      break
-    case 'signed_in':
-      content = session.data.canControlPower ? <Editor /> : <p className="px-4 md:px-0">Your account can’t change the floor map.</p>
-      break
-    default: {
-      const unknown: never = session.data
-      throw new Error(`unknown session: ${JSON.stringify(unknown)}`)
-    }
-  }
+  // Once open, it stays open: a session that ends mid-edit (the shell then
+  // offers to sign in again) must not take the draft with it.
+  const [opened, setOpened] = useState(false)
+  if (!opened && session.data?.kind === 'signed_in' && session.data.canControlPower) setOpened(true)
   return (
     // No side margins on a phone, as on the hub: the map takes the full width,
     // and its names need every pixel of it. The text keeps its own.
     <main className="mx-auto w-full max-w-2xl py-3 md:px-4">
       <h1 className="mb-3 px-4 text-xl font-semibold md:px-0">Edit floor map</h1>
-      {content}
+      {opened ? <Editor /> : <NotEditing session={session.data} signIn={signInHref(here.pathname)} />}
     </main>
   )
+}
+
+/** Why there is no editor: still asking who this is, a visitor, or someone who may not edit. */
+function NotEditing({ session, signIn }: { session: Session | undefined; signIn: string }) {
+  switch (session?.kind) {
+    case undefined:
+      return null
+    case 'visitor':
+    case 'ended':
+      return (
+        <div className="flex flex-col items-start gap-3 px-4 md:px-0">
+          <p>Sign in to edit the floor map.</p>
+          <Button asChild>
+            <a href={signIn}>Sign in</a>
+          </Button>
+        </div>
+      )
+    case 'signed_in':
+      // Only someone who can't: anyone who can has the editor.
+      return <p className="px-4 md:px-0">Your account can’t change the floor map.</p>
+    default: {
+      const unknown: never = session
+      throw new Error(`unknown session: ${JSON.stringify(unknown)}`)
+    }
+  }
 }
 
 /** A draft: the layout it was edited from, where every game stands in it now, and each draft before, for Undo. */
@@ -87,11 +95,35 @@ interface Draft {
 
 type SaveProblem = { kind: 'layout_changed' } | { kind: 'other'; text: string }
 
+// The draft, kept in this tab: signing in again reloads the page, and a
+// draft that went with it could never be saved. Undo's history is not kept.
+const DRAFT_KEY = 'juice.floorMapDraft'
+
+function storedDraft(): Draft | null {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? 'null') as Partial<Pick<Draft, 'base' | 'placed'>> | null
+    return kept?.base?.version && kept.placed ? { base: kept.base, placed: kept.placed, before: [] } : null
+  } catch (error) {
+    console.warn('juice: the floor map draft kept in this tab could not be read', error)
+    return null
+  }
+}
+
+function keepDraft(draft: Draft | null) {
+  try {
+    if (draft) sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ base: draft.base, placed: draft.placed }))
+    else sessionStorage.removeItem(DRAFT_KEY)
+  } catch (error) {
+    // Storage blocked: the draft lasts as long as the page, and no longer.
+    console.warn('juice: the floor map draft could not be kept in this tab', error)
+  }
+}
+
 function Editor() {
   const map = useFloorMap()
   const queryClient = useQueryClient()
   // Null until the first change: until then the editor shows the map as read, and follows it.
-  const [draft, setDraft] = useState<Draft | null>(null)
+  const [draft, setDraft] = useState<Draft | null>(storedDraft)
   const [picked, setPicked] = useState<string | null>(null)
   const [askingFor, setAskingFor] = useState<Spot | null>(null)
   const [reviewing, setReviewing] = useState(false)
@@ -99,14 +131,17 @@ function Editor() {
   const [problem, setProblem] = useState<SaveProblem | null>(null)
   // What last happened, said in the bar: a move, a refusal, a save.
   const [said, setSaid] = useState('')
-  const [dragging, setDragging] = useState<{ assetId: string; over: Spot | null } | null>(null)
+  const [dragging, setDragging] = useState<Dragging | null>(null)
   const bar = useRef<HTMLDivElement>(null)
+  useEffect(() => keepDraft(draft), [draft])
 
   const base = draft?.base ?? map.data
   const saved = base ? placedFrom(base) : {}
   const placed = draft?.placed ?? saved
   const pending = changes(saved, placed)
   const unsaved = pending.length > 0
+  // The map as read has moved on from the one the draft began from: someone saved.
+  const theirs = problem?.kind === 'layout_changed' || (draft !== null && map.data !== undefined && map.data.version !== draft.base.version)
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) => unsaved && currentLocation.pathname !== nextLocation.pathname)
   useEffect(() => {
@@ -140,7 +175,6 @@ function Editor() {
       short_name: byId.get(asset_id)?.short_name ?? null,
     })),
   )
-  const refusedText = (against: string) => `Can’t move ${wholeName(against)}: it is against the wall.`
 
   function change(next: Placed, what: string) {
     if (!base) return
@@ -151,27 +185,13 @@ function Editor() {
   }
 
   function spots(spot: Spot): SpotView {
-    // A lifted game stays in its own spot, faded, until it is let go: the
-    // finger is still on that element, and the browser sends its touches to
-    // it, so it must not leave the page.
-    const liftedHere = dragging !== null && sameSpot(placed[dragging.assetId], spot)
-    const assetId = liftedHere ? dragging.assetId : gameAt(shown, spot)
-    const isTarget = dragging?.over && spotName(dragging.over) === spotName(spot)
+    const { assetId, changed, lifted, pushed, target } = spotState({ saved, placed, dragging, preview }, spot)
     return {
-      game:
-        assetId === null
-          ? null
-          : {
-              assetId,
-              tileName: tiles.get(assetId) ?? assetId,
-              spokenName: wholeName(assetId),
-              // Changed as it would be saved: the drag's preview counts, so a game it pushes shows it.
-              changed: !sameSpot(saved[assetId], liftedHere ? placed[assetId] : shown[assetId]),
-            },
+      game: assetId === null ? null : { assetId, tileName: tiles.get(assetId) ?? assetId, spokenName: wholeName(assetId), changed },
       selected: assetId !== null && assetId === picked,
-      target: isTarget ? (preview?.kind === 'refused' ? 'refused' : 'drop') : null,
-      pushed: preview?.kind === 'move' && assetId !== null && preview.pushed.includes(assetId),
-      lifted: liftedHere,
+      target,
+      pushed,
+      lifted,
     }
   }
 
@@ -180,17 +200,11 @@ function Editor() {
     if (!over) return
     const result = drop(room, placed, assetId, over)
     switch (result.kind) {
-      case 'move': {
-        const pushed = result.pushed.map(wholeName)
-        const from = placed[assetId]
-        change(
-          result.placed,
-          `${wholeName(assetId)} ${from ? spotName(from) : ''} → ${spotName(over)}${pushed.length ? `, pushing ${pushed.join(', ')}` : ''}.`,
-        )
+      case 'move':
+        change(result.placed, movedSaid(wholeName, assetId, placed[assetId], over, result.pushed))
         break
-      }
       case 'refused':
-        setSaid(refusedText(result.against))
+        setSaid(refusedSaid(wholeName, result.against))
         break
       case 'nothing':
         break
@@ -202,9 +216,8 @@ function Editor() {
   }
 
   function put(game: EditorGame, spot: Spot) {
-    const from = placed[game.asset_id]
     setAskingFor(null)
-    change(putAt(placed, game.asset_id, spot), `${wholeName(game.asset_id)} ${from ? spotName(from) : 'put'} → ${spotName(spot)}.`)
+    change(putAt(placed, game.asset_id, spot), movedSaid(wholeName, game.asset_id, placed[game.asset_id], spot, []))
   }
 
   function undo() {
@@ -225,13 +238,33 @@ function Editor() {
     if (!base) return
     setSaving(true)
     setProblem(null)
+    const savedSaid = `Saved. ${pending.length} change${pending.length === 1 ? '' : 's'} on the map for everyone.`
     try {
       const response = await sendJson('PUT', '/api/v2/floor-map', { version: base.version, places: placesToSave(placed) })
       queryClient.setQueryData(FLOOR_MAP_KEY, (await response.json()) as FloorMap)
       setDraft(null)
-      setSaid(`Saved. ${pending.length} change${pending.length === 1 ? '' : 's'} on the map for everyone.`)
+      setSaid(savedSaid)
     } catch (error) {
-      setProblem(whyNotSaved(error))
+      const problem = requestProblem(error)
+      // Asked again, so the shell's banner offers to sign in again; the draft is kept for after.
+      if (problem.kind === 'session_ended') void queryClient.invalidateQueries({ queryKey: ['me'] })
+      if (problem.kind !== 'no_answer') {
+        setProblem(whyNotSaved(error))
+        return
+      }
+      // No answer in time: it may have landed. The map says whether it did,
+      // rather than a save tried again being refused as someone else's.
+      try {
+        const now = await queryClient.fetchQuery({ queryKey: FLOOR_MAP_KEY, queryFn: ({ signal }) => readFloorMap(signal), staleTime: 0 })
+        if (changes(placedFrom(now), placed).length === 0) {
+          setDraft(null)
+          setSaid(savedSaid)
+        } else {
+          setProblem({ kind: 'other', text: 'Not saved: juice didn’t answer in time. Save again.' })
+        }
+      } catch {
+        setProblem({ kind: 'other', text: 'juice didn’t answer in time, and the map can’t be read to see whether it saved. Reload to check.' })
+      }
     } finally {
       setSaving(false)
       setReviewing(false)
@@ -245,14 +278,14 @@ function Editor() {
     void queryClient.invalidateQueries({ queryKey: FLOOR_MAP_KEY })
   }
 
-  const status = preview?.kind === 'refused' ? refusedText(preview.against) : said
+  const status = preview?.kind === 'refused' ? refusedSaid(wholeName, preview.against) : said
   const pickedSpot = picked ? placed[picked] : undefined
 
   return (
     <>
-      {problem && (
+      {(theirs || problem) && (
         <div role="alert" className="mx-4 mb-3 flex flex-col items-start gap-2 rounded-md border border-destructive px-3 py-2 md:mx-0">
-          {problem.kind === 'layout_changed' ? (
+          {theirs ? (
             <>
               <p className="font-medium">Someone saved the floor map since you started.</p>
               <p>Your changes are still here, but they can’t be saved over theirs.</p>
@@ -261,7 +294,7 @@ function Editor() {
               </Button>
             </>
           ) : (
-            <p className="font-medium">{problem.text}</p>
+            problem?.kind === 'other' && <p className="font-medium">{problem.text}</p>
           )}
         </div>
       )}
@@ -313,7 +346,7 @@ function Editor() {
           <Button variant="outline" onClick={discard} disabled={!unsaved}>
             Discard
           </Button>
-          <Button onClick={() => setReviewing(true)} disabled={!unsaved || saving}>
+          <Button onClick={() => setReviewing(true)} disabled={!unsaved || saving || theirs}>
             Review
           </Button>
         </div>
@@ -426,7 +459,7 @@ function whyNotSaved(error: unknown): SaveProblem {
     case 'unreachable':
       return { kind: 'other', text: 'Not saved: can’t reach juice. Check the connection, then save again.' }
     case 'no_answer':
-      return { kind: 'other', text: 'juice didn’t answer in time, so this may or may not have saved. Reload to see the map as saved.' }
+      return { kind: 'other', text: 'Not saved: juice didn’t answer in time. Save again.' }
     case 'unknown':
       return { kind: 'other', text: 'Not saved: something went wrong. Save again, and report it if it keeps happening.' }
     default: {
@@ -434,8 +467,4 @@ function whyNotSaved(error: unknown): SaveProblem {
       throw new Error(`unknown problem: ${JSON.stringify(unknown)}`)
     }
   }
-}
-
-function sameSpot(a: Spot | undefined, b: Spot | undefined): boolean {
-  return a?.column === b?.column && a?.row === b?.row
 }

@@ -231,7 +231,7 @@ test('dragging a game onto another pushes the line in front of it, then saves', 
   await tablet.close()
 })
 
-test('a push that would reach the wall is refused before the finger lifts', async ({ page, request }) => {
+test('a push that would reach the wall is refused, and says so before the pointer lets go', async ({ page, request }) => {
   await save(
     request,
     layoutWith({ [BAGATELLE.asset_id]: 'B15', [BALLYHOO.asset_id]: 'B16', [ROTO_POOL.asset_id]: 'B17' }),
@@ -243,9 +243,16 @@ test('a push that would reach the wall is refused before the finger lifts', asyn
   await expectAt(page, ROTO_POOL.name, 'B18, changed')
   await mouseDrag(page, game(page, BALLYHOO.name), spot(page, 'B17'))
   await expectAt(page, BALLYHOO.name, 'B17, changed')
-  // Now B15, B17, B18, with B16 empty: drag Bagatelle onto Ballyhoo.
-  await mouseDrag(page, game(page, BAGATELLE.name), game(page, BALLYHOO.name))
+  // Now B15, B17, B18, with B16 empty: drag Bagatelle onto Ballyhoo, and hold it there.
+  await bringIntoView(game(page, BAGATELLE.name))
+  const start = await center(game(page, BAGATELLE.name))
+  const onto = await center(game(page, BALLYHOO.name))
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  await page.mouse.move(onto.x, onto.y, { steps: 5 })
+  // Said while still held: the refusal is the preview's, not the drop's.
   await expect(page.getByRole('status', { name: 'Draft' })).toContainText('Can’t move Roto Pool: it is against the wall.')
+  await page.mouse.up()
   await expectAt(page, BAGATELLE.name, 'B15')
   await expectAt(page, BALLYHOO.name, 'B17, changed')
 })
@@ -288,20 +295,80 @@ test('Escape, or letting go off the map, puts a dragged game back', async ({ pag
   const start = await center(game(page, BAGATELLE.name))
   const target = await center(spot(page, 'C3'))
 
+  // The game is lifted, and drawn where it would land, before each is let go.
+  const landing = editor(page).getByRole('button', { name: `${BAGATELLE.name}, C3, changed` })
+
   await page.mouse.move(start.x, start.y)
   await page.mouse.down()
   await page.mouse.move(target.x, target.y, { steps: 5 })
+  await expect(landing).toBeVisible()
   await page.keyboard.press('Escape')
   await page.mouse.up()
+  await expect(landing).toHaveCount(0)
   await expectAt(page, BAGATELLE.name, 'B2')
 
   await page.mouse.move(start.x, start.y)
   await page.mouse.down()
   await page.mouse.move(target.x, target.y, { steps: 5 })
+  await expect(landing).toBeVisible()
   await page.mouse.move(2, target.y, { steps: 5 })
+  await expect(landing).toHaveCount(0)
   await page.mouse.up()
   await expectAt(page, BAGATELLE.name, 'B2')
   await expect(page.getByRole('status', { name: 'Draft' })).toContainText('No changes')
+})
+
+test('a finger held on a game and let go where it stands neither moves it nor picks it', async ({ page, request }) => {
+  await save(request, layoutWith({ [BAGATELLE.asset_id]: 'B2' }))
+  await openEditor(page)
+  const cdp = await page.context().newCDPSession(page)
+  const { x, y } = await center(game(page, BAGATELLE.name))
+  // Longer than the hold that lifts it, shorter than Chrome's long press.
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  await page.waitForTimeout(400)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await page.waitForTimeout(300)
+  await expect(page.getByRole('button', { name: 'Take off map' })).toHaveCount(0)
+  await expectAt(page, BAGATELLE.name, 'B2')
+
+  // And a tap still picks it.
+  await game(page, BAGATELLE.name).tap()
+  await expect(page.getByRole('button', { name: 'Take off map' })).toBeVisible()
+})
+
+test('a second finger neither drops a lifted game nor takes it over', async ({ page, request }) => {
+  await save(request, layoutWith({ [BAGATELLE.asset_id]: 'B2' }))
+  await openEditor(page)
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number; id: number }[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+  const from = await center(game(page, BAGATELLE.name))
+  const to = await center(spot(page, 'E3'))
+  const thumb = await center(spot(page, 'F2'))
+
+  await touch('touchStart', [{ ...from, id: 1 }])
+  await page.waitForTimeout(500)
+  await touch('touchMove', [{ x: from.x + 10, y: from.y + 10, id: 1 }])
+  // A thumb brushes the screen and lifts again, as the first finger holds still.
+  await touch('touchStart', [{ x: from.x + 10, y: from.y + 10, id: 1 }, { ...thumb, id: 2 }])
+  await touch('touchMove', [{ x: from.x + 10, y: from.y + 10, id: 1 }, { x: thumb.x - 20, y: thumb.y, id: 2 }])
+  // Chrome's input protocol takes the points released: the thumb's.
+  await touch('touchEnd', [{ x: thumb.x - 20, y: thumb.y, id: 2 }])
+  // Still lifted, and still following the first finger.
+  for (let step = 1; step <= 4; step++) {
+    await touch('touchMove', [{ x: from.x + ((to.x - from.x) * step) / 4, y: from.y + ((to.y - from.y) * step) / 4, id: 1 }])
+  }
+  await touch('touchEnd', [])
+  await expectAt(page, BAGATELLE.name, 'E3, changed')
+})
+
+test('every spot is at least 44 px square on the front-desk tablet', async ({ page, request }) => {
+  await save(request, original)
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await openEditor(page)
+  const box = await spot(page, 'B2').boundingBox()
+  expect(box?.height).toBeGreaterThanOrEqual(44)
+  expect(box?.width).toBeGreaterThanOrEqual(44)
 })
 
 test('a game is taken off the map, put back from the list, and undone', async ({ page, request }) => {
@@ -330,7 +397,7 @@ test('a game is taken off the map, put back from the list, and undone', async ({
   await expect(page.getByRole('status', { name: 'Draft' })).toContainText('No changes')
 })
 
-test('a save is refused when someone else saved the map first, and nothing is lost by reading it again', async ({
+test('someone else saving the map first is said at once, and nothing is lost by starting again from theirs', async ({
   page,
   request,
 }) => {
@@ -339,11 +406,11 @@ test('a save is refused when someone else saved the map first, and nothing is lo
   await mouseDrag(page, game(page, BAGATELLE.name), spot(page, 'C2'))
 
   // Meanwhile, someone else moves Ballyhoo, and their editor saves first.
+  // The stream says so, and the draft can't be saved over theirs. (A save
+  // that races theirs is refused by the server: FloorMapEditor.test.tsx.)
   await save(request, layoutWith({ [BAGATELLE.asset_id]: 'B2', [BALLYHOO.asset_id]: 'D3' }))
-
-  await page.getByRole('button', { name: 'Review' }).click()
-  await page.getByRole('dialog', { name: 'Save 1 change?' }).getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('alert')).toContainText('Someone saved the floor map since you started.')
+  await expect(page.getByRole('button', { name: 'Review' })).toBeDisabled()
   await expectAt(page, BAGATELLE.name, 'C2, changed')
   await page.getByRole('button', { name: 'Start again from theirs' }).click()
   await expectAt(page, BALLYHOO.name, 'D3')
