@@ -181,3 +181,165 @@ December 2026:
 - The prototype's notion of a strip that can't be reached is per strip; tap
   parks a strip that refuses its control port, and a label write to it would
   fail the same way a power command does.
+
+## The build plan
+
+Five pull requests, in this order. Each is a slice in `app/CLAUDE.md`'s sense
+(plan, test first, check, independent review, a person on a phone), and the
+server always lands before the screen that uses it. Steps 1–2 give staff
+strips with nothing changed about assignment; 3–5 add the label writes.
+
+### 1. Server: strips, typed and named
+
+- **Type the reads.** `Strip` and `Outlet` in `juice/api/v2/wire.py`, built
+  in `collections.py` the way `floor_map.py` builds its own; `GET
+  /api/v2/strips`, `/strips/{device_id}`, `/outlets` and `/outlets/{plug_id}`
+  in `RESPONSES`; regenerate `api_v2.schema.json`. They are signed-in only,
+  so they get their own strictly decoded, logged-in test beside the audit
+  log's in `tests/test_api_v2_schema.py`, not a place in `_PATHS`.
+- **The Kasa name.** A strip gains `kasa_name` (`state.strip_aliases`, which
+  tap sends as `device_alias` right after it connects; `null` until it has).
+  `name` stays as it is: juice's name, else the Kasa name, else what is on a
+  single plug.
+- **Rename.** `PUT /api/v2/strips/{device_id}/name` `{name}`,
+  `@access(Access.CONTROL)`, through `store.set_strip_name` as v1's
+  `handle_strip_name` does (at most 100 characters; empty clears juice's
+  name and falls back to the Kasa name). 404 `unknown_strip`, 400
+  `bad_request`. Answers with the `Strip`. No `power_events` row, as a floor
+  map save has none; a log line.
+- **Two stream frames**, both new in `StreamFrame` and `V2_EVENT_TYPES`,
+  signed-in only (wiring), each a hint to re-read:
+  - `strip` `{device_id}` on a rename: v1's `strip_name_change` projected,
+    as `lock_change` is.
+  - `assignments` `{}` whenever `apply_devices` changes any outlet's game.
+    Today nothing says so: a relabel in the Kasa app reaches the app only on
+    its next resync, and a game's `strip` and `outlet` go stale until then.
+- `sort_order` stays in the payload for v1; the app ignores it.
+- `api_v2.md` §4, §5 and §7.
+
+### 2. App: the Strips spoke, read-only, and rename
+
+The agreed design ("Strips" above), without moving, freeing or filling.
+
+- **Routes** `/strips` and `/strips/:deviceId` (`src/routes.tsx`), screens
+  `Strips.tsx` and `Strip.tsx`. NavBar gains Strips for a signed-in session
+  (it reads `useSession()`, lit under `/strips/*`); a visitor's bar keeps two.
+  A visitor who opens the address sees "Sign in to see the strips", as the
+  editor does.
+- **Data.** `useStrips()` / `useStrip(id)` over TanStack Query, re-read on
+  the stream's `strip` and `assignments` frames and on every resync
+  (`useFloorStream`'s list gains `['strips']`). A game's status and draw come
+  from the floor store by asset id (`useGameNow`), so they move with the
+  hub's tiles. An outlet with no game gets no ticks (they are per game), so
+  its status comes from the read, re-read every 15 s while the screen is open
+  (a `refetchInterval`, not an effect on live data).
+- **Domain** (`src/domain/strips.ts`, tested): a strip's place (its first game
+  from the top of the map, then the left; none sorts last), the strips in
+  floor order, which strip a game is on, a strip's line (its placed games in
+  outlet order), its summary ("4 games · 2 open · 612 W"), and what an open
+  outlet's label says (a spare's, or something else on it).
+- **Components.** `StripsMap`: the hub's room drawn with `rowSizes`,
+  `useTileRoom` and `FittedName`, as `EditorMap` shares them, tiles neutral
+  (colour on this screen carries status only in the outlet squares and rows),
+  one strip's games dark and numbered by outlet, and an SVG line per strip
+  from the tiles' centres. `StripThumb` (the room in 30 × 72 px) and
+  `OutletSquares` for the list's rows.
+- **The outlet sheet**, for an outlet with a game: the hub sheet's body,
+  taken out of `GameSheet` into a component that takes a `Game`, so the
+  same status, lock note and `GameActions` appear. An open outlet's sheet
+  shows its status and label only, until step 5.
+- **Rename**: a sheet with one field; refusals shown as `whyNotSaved` shows
+  them.
+- Tests: Playwright first (list, map line, tap a game → its strip, rename,
+  signed out, a strip unreachable from `--with-problems`), Vitest for
+  `strips.ts` and the screens, axe; both addresses in `words.spec.ts` and the
+  screenshots; a Strips section in `/_states`. The fixture's strips are
+  named "Row 1"–"Row 8" and carry no Kasa name, which tests the `null` case;
+  `seed.py` gives some of them one.
+- Docs: IA §2 (strips at depth 1, `/strips/:device_id` replacing
+  `/power/strips/:device_id`) and §3 item 1's bar.
+
+### 3. tap: writing a label
+
+- `set_alias` beside `turn_on`/`turn_off` in `tap/wire.py`'s `command`, with
+  an `alias` field. `PowerDevice.set_alias(child_id, alias)` in
+  `tap/device.py`, `kasa_iot.py` (`system.set_dev_alias` with
+  `context.child_ids`, as `set_relay` has it) and `kasa_smart.py`
+  (`set_device_info` with a base64 `nickname`, for completeness; none are
+  deployed), and `FakeDevice`. On success it patches the cached roster (a
+  `note_alias` like `note_relay`), so the next sweep cannot put the old label
+  back.
+- **The new label reaches juice at once**, not on the 60 s roster check: a
+  `Buffer` method upserts the outlet's row in its devices table, and an event
+  wakes `Uplink._devices`, which re-sends the roster. Today a label written
+  in the Kasa app takes 1–61 s.
+- `tap alias HOST:CHILD_ID "text"` in `tap/cli.py`, beside `tap relay`.
+- Tests in `tests/tap/` (`test_kasa_adapters.py`, `test_uplink.py`,
+  `test_poller.py`), and `test_isolation.py` stays green: the label is
+  still an opaque string to tap.
+- **Then, by hand on bumper:** `tap alias` on a spare outlet to find the
+  HS300's longest label, and `tap probe` to read it back. That figure goes in
+  juice as `LABEL_MAX`.
+- **Deploy tap before juice's step 4.** Either order is safe: an old tap
+  answers `set_alias` with "unknown command kind", which juice reports at
+  once as a failure; a new tap is never sent one by an old juice.
+
+### 4. Server: moving, freeing and filling outlets
+
+- **Routes**, `@access(Access.CONTROL)`:
+  - `PUT /api/v2/outlets/{plug_id}/game` `{asset_id}`: put a game on this
+    outlet, moving it from wherever it is; on an outlet that already has it,
+    this clears its other outlets ("Choose one").
+  - `DELETE /api/v2/outlets/{plug_id}/game`: take the game off the floor,
+    labelling the outlet `Unused`.
+  - Taking the game off the floor map too is the app's second call, the
+    existing `PUT /api/v2/floor-map`; the two stay separate.
+- **`juice/outlet_labels.py`** (pure, tested): the label for a game
+  (`<short name> - <asset id>`, FlipFix's `short_name` with "The" and
+  brackets dropped as tiles drop them, cut in the name, never the tag, to
+  `LABEL_MAX`), and the writes a change makes, the old outlets cleared first.
+- **The writes run in the background**, one change at a time for the whole
+  floor: two strips' worst cases (23.5 s each) don't fit a request. The route
+  answers 202 with the change and its writes, and a `relabel` stream frame
+  reports each step and the end: `pending`, then `done` or `failed` with the
+  reason, as the prototype's log shows. Each write goes through
+  `TapControl` with the power commands' retry rules (`call_with_retry`, the
+  same `command_id` on a retry; writing a label twice is harmless).
+- **On tap's ok, juice applies the label itself** (`_apply_entry` for that
+  outlet), so the change shows without waiting for the roster, and the
+  roster that follows agrees with it. An `assignments` frame goes out as for
+  any relabel.
+- **Refusals**, before anything is written: 401/403; 404 `unknown_outlet`;
+  400 `unknown_machine` (not in FlipFix); 409 `not_controllable` (no tap, or
+  the outlet's strip unreachable); 409 `relabel_in_flight` (another change
+  is running, with who and what); 409 `command_in_flight` on any outlet the
+  change writes.
+- **Audit.** `power_events` rows with two new actions, `assign` and
+  `unassign`, per outlet, with the actor, so a game's Recent shows "Dana moved
+  Comet to Art row 2". `PowerEvent.action` gains both; the app's
+  exhaustive switches will say where.
+- **The fixture answers it.** `tests/e2e/serve.py --interactive` gets a fake
+  that relabels through `apply_devices`; `replay.py --controllable` gets
+  `set_alias` and an alias override, as it has relay overrides, so replayed
+  sweeps don't put the recorded label back.
+- `api_v2.md` §6 gains "Outlets"; `domain_model.md` §2 "Assignment" loses
+  "no manual assignment UI, by design" and says what replaced it.
+
+### 5. App: moving, freeing and filling, on a strip's page
+
+The first prototype's flows, in the outlet sheet: Move to another outlet,
+Take off the floor (with "Also take it off the floor map", ticked), Put a game
+on this outlet (every FlipFix game, those on an outlet saying where), and
+Choose one for a game on two outlets. Every change shows the labels it will
+write, before → after, then pending → done or failed from the `relabel`
+frames. The warnings: the game is on, the outlet's label means something,
+the name had to be shortened, the strip can't be reached (buttons disabled).
+
+### Not in this plan
+
+- **On and Off for an outlet with no game.** The prototype has them (a neon
+  sign is switched too), but every power route and command in `/api/v2` is
+  keyed by game. It needs outlet-keyed commands on the server, and the app's
+  command lifecycle keyed by outlet. A step of its own, if wanted.
+- Labelling an outlet that isn't a game's ("West Neon"); the Kasa app does it.
+- Setting FlipFix's location when a game comes off the floor.
