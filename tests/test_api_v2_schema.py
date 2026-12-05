@@ -299,6 +299,7 @@ class _Plug:
     [
         ("POST /api/v2/machines/{asset_id}/power", "/api/v2/machines/M0001/power", {"on": False}),
         ("POST /api/v2/machines/{asset_id}/reboot", "/api/v2/machines/M0001/reboot", None),
+        ("POST /api/v2/outlets/{plug_id}/power", "/api/v2/outlets/1/power", {"on": False}),
     ],
 )
 async def test_a_write_answers_with_its_wire_type(
@@ -329,6 +330,7 @@ async def test_errors_match_the_error_body(store: Store) -> None:
     for state, login, path in [
         (_state(), False, "/api/v2/machines/M0001/power"),  # 401
         (_state(), True, "/api/v2/machines/M9999/power"),  # 404 unknown_machine
+        (_state(), True, "/api/v2/outlets/99/power"),  # 404 unknown_outlet
         (_state(), True, "/api/v2/machines/M0001/power"),  # 409 not_controllable
         (locked, True, "/api/v2/machines/M0001/power"),  # 409 machine_locked
         (busy, True, "/api/v2/machines/M0001/power"),  # 409 command_in_flight
@@ -343,12 +345,13 @@ async def test_errors_match_the_error_body(store: Store) -> None:
     assert [b.error.code for b in bodies] == [
         "unauthenticated",
         "unknown_machine",
+        "unknown_outlet",
         "not_controllable",
         "machine_locked",
         "command_in_flight",
     ]
-    assert bodies[3].error.detail.lock_mode == "on"
-    assert bodies[4].error.detail.command.actor == "dana@example.org"
+    assert bodies[4].error.detail.lock_mode == "on"
+    assert bodies[5].error.detail.command.actor == "dana@example.org"
 
 
 # --- Bulk operations --------------------------------------------------------------

@@ -68,18 +68,19 @@ def _accepted(command: Command) -> web.Response:
     )
 
 
-def _precheck(state, plug_id: int, kind: str, asset_id: str) -> web.Response | None:
+def _precheck(state, plug_id: int, kind: str, asset_id: str | None) -> web.Response | None:
     """Everything refusable without touching the network.
 
     Returned synchronously so the UI can say why immediately, instead of showing
     a pending spinner for something that was never going to be attempted.
+    `asset_id` is the game on the outlet, if any: an outlet with none has no lock.
     """
     if state.plug_objects.get(plug_id) is None:
         return errors.error(
             409, errors.NOT_CONTROLLABLE, "this outlet cannot be controlled right now"
         )
 
-    mode = state.lock_modes.get(asset_id)
+    mode = state.lock_modes.get(asset_id) if asset_id is not None else None
     if mode is not None and (kind == "reboot" or (kind == "turn_on") != (mode == "on")):
         verb = "shutdown-locked" if mode == "on" else "startup-locked"
         return errors.error(
@@ -88,11 +89,11 @@ def _precheck(state, plug_id: int, kind: str, asset_id: str) -> web.Response | N
 
     conflict = state.commands.conflicts(plug_id, kind)
     if conflict is not None:
-        return command_in_flight(conflict)
+        return command_in_flight(conflict, "machine" if asset_id is not None else "outlet")
     return None
 
 
-def command_in_flight(holder: Command) -> web.Response:
+def command_in_flight(holder: Command, what: str = "machine") -> web.Response:
     """409: another command holds the machine.
 
     Two operators converging on one machine is the normal case, not the edge
@@ -102,7 +103,7 @@ def command_in_flight(holder: Command) -> web.Response:
     return errors.error(
         409,
         errors.COMMAND_IN_FLIGHT,
-        f"a {holder.kind} is already in flight for this machine",
+        f"a {holder.kind} is already in flight for this {what}",
         command={
             "command_id": holder.id,
             "kind": holder.kind,
@@ -121,6 +122,14 @@ async def body_of(request: web.Request) -> dict[str, Any]:
     return body if isinstance(body, dict) else {}
 
 
+async def _power_kind(request: web.Request) -> tuple[str | None, web.Response | None]:
+    """`{"on": bool}` as a command kind, or the 400 saying why not."""
+    on = (await body_of(request)).get("on", True)
+    if not isinstance(on, bool):
+        return None, errors.error(400, errors.BAD_REQUEST, "'on' must be a boolean")
+    return ("turn_on" if on else "turn_off"), None
+
+
 @access(Access.CONTROL)
 async def handle_power(request: web.Request) -> web.Response:
     """POST /api/v2/machines/{asset_id}/power — {"on": bool}."""
@@ -132,12 +141,11 @@ async def handle_power(request: web.Request) -> web.Response:
     assert resolution is not None and resolution.plug_id is not None
 
     state = request.app["floor_state"]
-    body = await body_of(request)
-    on = body.get("on", True)
-    if not isinstance(on, bool):
-        return errors.error(400, errors.BAD_REQUEST, "'on' must be a boolean")
+    kind, bad = await _power_kind(request)
+    if bad is not None:
+        return bad
+    assert kind is not None
 
-    kind = "turn_on" if on else "turn_off"
     if collector_offline(request.app):
         # Before the per-machine prechecks: with no collector, "locked" or "in
         # flight" would be the wrong answer to the question being asked. Every
@@ -148,7 +156,43 @@ async def handle_power(request: web.Request) -> web.Response:
     if refusal is not None:
         return refusal
 
-    return await _delegate(request, v1_handle_power, resolution.plug_id, kind, body={"on": on})
+    return await _delegate(
+        request, v1_handle_power, resolution.plug_id, kind, body={"on": kind == "turn_on"}
+    )
+
+
+@access(Access.CONTROL)
+async def handle_outlet_power(request: web.Request) -> web.Response:
+    """POST /api/v2/outlets/{plug_id}/power — {"on": bool}.
+
+    Any outlet, with a game on it or not (a neon sign, a spare). An outlet with
+    a game is the same switch as the game's own route: its lock applies, and v1
+    puts the game's asset id on the command, so the game's page sees it as if
+    pressed there. No reboot: an outlet with no game has nothing to reboot.
+    """
+    from juice.server import handle_power as v1_handle_power
+
+    state = request.app["floor_state"]
+    try:
+        plug_id = int(request.match_info["plug_id"])
+    except ValueError:
+        return errors.error(400, errors.BAD_REQUEST, "plug_id must be an integer")
+    if plug_id not in state.plugs:
+        return errors.error(404, errors.UNKNOWN_OUTLET, f"no outlet with id {plug_id}")
+
+    kind, bad = await _power_kind(request)
+    if bad is not None:
+        return bad
+    assert kind is not None
+
+    if collector_offline(request.app):
+        return errors.error(409, errors.NOT_CONTROLLABLE, COLLECTOR_OFFLINE)
+    assignment = state.assignments.get(plug_id)
+    refusal = _precheck(state, plug_id, kind, assignment[1] if assignment else None)
+    if refusal is not None:
+        return refusal
+
+    return await _delegate(request, v1_handle_power, plug_id, kind, body={"on": kind == "turn_on"})
 
 
 @access(Access.CONTROL)

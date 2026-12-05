@@ -470,6 +470,26 @@ opposing command is *allowed* and supersedes the first (which ends
 `superseded`). That window is deliberately narrow so an operator can always cut
 power to a machine that is smoking.
 
+### Outlets
+
+### `POST /api/v2/outlets/{plug_id}/power` — body `{"on": true|false}`
+
+The same switch, addressed by outlet: for an outlet with no game on it (a
+neon sign, a spare), and for one with a game. The answers, the command
+lifecycle, idempotency and conflicts are the machine route's above; the
+command's `plug_id` is this outlet.
+
+- **An outlet with a game keeps the game's rules.** A lock refuses it (409
+  `machine_locked`), and the command carries the game's `asset_id`, so the
+  game's page and its Recent see it as if pressed there.
+- **An outlet with no game** gives a command with `asset_id: null`, and a
+  `power-events` row with `machine: null`.
+- No reboot: an outlet with no game has nothing to reboot, and a game's
+  outlet reboots through the game.
+- Refusals: 400 `bad_request` (a `plug_id` that isn't a number, or `on` not a
+  boolean), 404 `unknown_outlet`, 409 `not_controllable` (no tap connected,
+  or an outlet tap does not report), `machine_locked`, `command_in_flight`.
+
 ### Locks
 
 ### `PUT /api/v2/machines/{asset_id}/lock` — body `{"mode": "on"|"off", "message": "…"}`

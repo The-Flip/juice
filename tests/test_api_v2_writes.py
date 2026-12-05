@@ -234,3 +234,172 @@ class TestNoCollectorRefusesUpFront:
             resp = await client.post("/api/v2/machines/M0001/power", json={"on": True})
             body = await resp.json()
         assert resp.status == 409 and body["error"]["code"] == "not_controllable"
+
+
+def _with_spare(state: FloorState, *, controllable: bool = True) -> FloorState:
+    """Outlet 2: on the same strip, no game on it (a neon sign, a spare)."""
+    state.plugs[2] = (DEV, DEV + "01", "Unused")
+    state.plug_has_emeter[2] = True
+    state.plug_readings[2] = PlugReading(
+        child_id=DEV + "01",
+        alias="Unused",
+        is_on=False,
+        watts=0.0,
+        voltage=120.0,
+        amps=0.0,
+        total_kwh=0.0,
+    )
+    if controllable:
+        state.plug_objects[2] = _FakePlug("Unused")
+    return state
+
+
+class TestOutletPower:
+    """POST /api/v2/outlets/{plug_id}/power: any outlet, game or not.
+
+    An outlet with a game is the same switch as the game's own route, so it
+    keeps the game's rules and the command carries the game's asset id."""
+
+    @pytest.mark.asyncio
+    async def test_an_outlet_with_no_game_switches(self, store: Store) -> None:
+        state = _with_spare(_state())
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.post("/api/v2/outlets/2/power", json={"on": True})
+            assert resp.status == 202, await resp.text()
+            body = await resp.json()
+
+        assert body["kind"] == "turn_on"
+        assert body["expect"] == {"relay": "on"}
+        command = state.commands.get(body["command_id"])
+        assert command is not None and command.plug_id == 2
+        assert command.asset_id is None
+        assert state.plug_objects[2].calls == 1
+
+    @pytest.mark.asyncio
+    async def test_an_outlet_with_a_game_switches_the_game(self, store: Store) -> None:
+        state = _state(relay_on=True)
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.post("/api/v2/outlets/1/power", json={"on": False})
+            assert resp.status == 202, await resp.text()
+            body = await resp.json()
+
+        command = state.commands.get(body["command_id"])
+        assert command is not None and command.asset_id == "M0001"
+
+    @pytest.mark.asyncio
+    async def test_a_locked_game_is_refused_on_its_outlet_too(self, store: Store) -> None:
+        state = _state(relay_on=True)
+        state.lock_modes["M0001"] = "on"
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.post("/api/v2/outlets/1/power", json={"on": False})
+            assert resp.status == 409
+            body = await resp.json()
+
+        assert body["error"]["code"] == "machine_locked"
+        assert state.plug_objects[1].calls == 0
+
+    @pytest.mark.asyncio
+    async def test_a_double_tap_is_the_same_command(self, store: Store) -> None:
+        state = _with_spare(_state())
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            first = await client.post("/api/v2/outlets/2/power", json={"on": True})
+            again = await client.post("/api/v2/outlets/2/power", json={"on": True})
+            assert (first.status, again.status) == (202, 202)
+            assert (await first.json())["command_id"] == (await again.json())["command_id"]
+
+        assert state.plug_objects[2].calls == 1, "a double tap reaches the device once"
+
+    @pytest.mark.asyncio
+    async def test_a_conflicting_command_names_the_outlet(self, store: Store) -> None:
+        state = _with_spare(_state())
+        state.commands.open(kind="turn_on", plug_id=2, actor="dana", source="individual")
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.post("/api/v2/outlets/2/power", json={"on": False})
+            assert resp.status == 409
+            body = await resp.json()
+
+        assert body["error"]["code"] == "command_in_flight"
+        assert body["error"]["detail"]["command"]["actor"] == "dana"
+        assert "outlet" in body["error"]["message"]
+
+    @pytest.mark.asyncio
+    async def test_an_unknown_outlet_is_404(self, store: Store) -> None:
+        async with await _client(_state(), store) as client:
+            await client.get("/login")
+            resp = await client.post("/api/v2/outlets/99/power", json={"on": True})
+            assert resp.status == 404
+            assert (await resp.json())["error"]["code"] == "unknown_outlet"
+
+    @pytest.mark.asyncio
+    async def test_an_id_that_is_not_a_number_is_400(self, store: Store) -> None:
+        async with await _client(_state(), store) as client:
+            await client.get("/login")
+            resp = await client.post("/api/v2/outlets/two/power", json={"on": True})
+            assert resp.status == 400
+            assert (await resp.json())["error"]["code"] == "bad_request"
+
+    @pytest.mark.asyncio
+    async def test_a_bad_body_is_400(self, store: Store) -> None:
+        state = _with_spare(_state())
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.post("/api/v2/outlets/2/power", json={"on": "yes"})
+            assert resp.status == 400
+
+    @pytest.mark.asyncio
+    async def test_an_outlet_tap_does_not_report_is_409(self, store: Store) -> None:
+        state = _with_spare(_state(), controllable=False)
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.post("/api/v2/outlets/2/power", json={"on": True})
+            assert resp.status == 409
+            assert (await resp.json())["error"]["code"] == "not_controllable"
+
+    @pytest.mark.asyncio
+    async def test_no_tap_connected_is_409(self, store: Store) -> None:
+        from juice.collector_tap import TapControl
+
+        state = _with_spare(_state())
+        app = create_app(state, store, dev_auth=True, tap_control=TapControl())
+        async with TestClient(TestServer(app)) as client:
+            await client.get("/login")
+            resp = await client.post("/api/v2/outlets/2/power", json={"on": True})
+            body = await resp.json()
+
+        assert resp.status == 409 and "collector is offline" in body["error"]["message"]
+        assert state.commands.in_flight_for_plug(2) is None
+
+    @pytest.mark.asyncio
+    async def test_anonymous_cannot_write(self, store: Store) -> None:
+        async with await _client(_with_spare(_state()), store) as client:
+            resp = await client.post("/api/v2/outlets/2/power", json={"on": True})
+            assert resp.status == 401
+
+    @pytest.mark.asyncio
+    async def test_the_audit_row_follows_the_game_or_names_no_one(self, store: Store) -> None:
+        """Pressed on the outlet, the game's Recent still shows it; an outlet
+        with no game gives a row with no machine, as all on / all off do."""
+        from datetime import UTC, datetime, timedelta
+
+        state = _with_spare(_state(relay_on=True))
+        game = store.ensure_plug(DEV, DEV + "00", "Godzilla - M0001")
+        spare = store.ensure_plug(DEV, DEV + "01", "Unused")
+        assert (game, spare) == (1, 2), "the floor state above uses these ids"
+        store.update_assignment(
+            game, store.ensure_machine("M0001", "Godzilla"), datetime.now(UTC) - timedelta(days=1)
+        )
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            assert (await client.post("/api/v2/outlets/1/power", json={"on": False})).status == 202
+            assert (await client.post("/api/v2/outlets/2/power", json={"on": True})).status == 202
+            mine = await (await client.get("/api/v2/power-events?asset_id=M0001")).json()
+            every = await (await client.get("/api/v2/power-events")).json()
+
+        assert [e["action"] for e in mine["events"]] == ["turn_off"]
+        bare = [e for e in every["events"] if e["plug_id"] == spare]
+        assert len(bare) == 1 and bare[0]["machine"] is None
