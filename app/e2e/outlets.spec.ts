@@ -1,0 +1,123 @@
+import { expect, test, type Page } from '@playwright/test'
+import { expectNoAxeViolations, navBar, signIn } from './fixtures.ts'
+
+// Outlets: the strips (docs/app-v2/outlet_assignment.md, "Strips"). The fixture has eight,
+// "Row 1" to "Row 8", six outlets each, its games filling them in order from
+// Row 1 (Blackout, Cyclone and Comet first) so that Rows 6 to 8 have none,
+// and three plugs with one outlet. `--with-problems` makes Row 2 unreachable,
+// Blackout and Cyclone No draw, and Comet Abandoned. Rows 1 to 6 have a name
+// in the Kasa app ("Power Strip_E2E1"…), as tap would report it.
+
+const ROW_1 = `/app/outlets/E2ESTRIP00${'0'.repeat(24)}`
+const ROW_5 = `/app/outlets/E2ESTRIP04${'0'.repeat(24)}`
+// Nothing else reads Row 8's name: this file renames it, and puts it back.
+const deviceOf = (path: string) => path.split('/').pop()
+const ROW_8 = `/app/outlets/E2ESTRIP07${'0'.repeat(24)}`
+
+function strips(page: Page) {
+  return page.getByRole('list', { name: 'Strips', exact: true })
+}
+
+function outlets(page: Page) {
+  return page.getByRole('list', { name: 'Outlets' })
+}
+
+test('a visitor has no Outlets button, and is asked to sign in', async ({ page }) => {
+  await page.goto('/app/')
+  await expect(navBar(page).getByRole('link', { name: 'Home' })).toBeVisible()
+  await expect(navBar(page).getByRole('link', { name: 'Outlets' })).toHaveCount(0)
+  await page.goto('/app/outlets')
+  await expect(page.getByRole('heading', { level: 1, name: 'Outlets' })).toBeVisible()
+  await expect(page.getByText('Sign in to see the outlets.')).toBeVisible()
+})
+
+test('signed in, Outlets lists every strip from the top of the map down', async ({ page }) => {
+  await page.goto('/app/')
+  await signIn(page)
+  await navBar(page).getByRole('link', { name: 'Outlets' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Outlets' })).toBeVisible()
+  await expect(navBar(page).getByRole('link', { name: 'Outlets' })).toHaveAttribute('aria-current', 'page')
+
+  const rows = strips(page).getByRole('listitem')
+  await expect(rows).toHaveCount(8)
+  // Blackout stands top left of the room, and is on Row 1.
+  await expect(rows.first()).toContainText('Row 1')
+  await expect(rows.first()).toContainText('6 games · full')
+  await expect(strips(page).getByRole('listitem').filter({ hasText: 'Row 2' })).toContainText('Can’t reach')
+  // No game of theirs on the map: last, by name.
+  await expect(rows.nth(5)).toContainText('Row 6')
+  await expect(rows.nth(6)).toContainText('Row 7')
+  await expect(rows.nth(7)).toContainText('Row 8')
+  await expect(rows.nth(7)).toContainText('No game on the map')
+  await expect(page.getByRole('list', { name: 'Plugs of their own' }).getByRole('listitem')).toHaveCount(3)
+  await expectNoAxeViolations(page)
+})
+
+test('tapping a game on the map opens its strip', async ({ page }) => {
+  await page.goto('/app/outlets')
+  await signIn(page)
+  const map = page.getByRole('list', { name: 'Floor map' })
+  await map.getByRole('link', { name: /^Comet, / }).click()
+  await expect(page).toHaveURL(ROW_1)
+  await expect(page.getByRole('heading', { level: 1, name: 'Row 1' })).toBeVisible()
+})
+
+test('a strip shows its outlets, and an outlet its game', async ({ page }) => {
+  await page.goto(ROW_1)
+  await signIn(page)
+  await expect(page.getByRole('heading', { level: 1, name: 'Row 1' })).toBeVisible()
+  await expect(page.getByText('Power Strip_E2E1')).toBeVisible()
+  await expect(outlets(page).getByRole('listitem')).toHaveCount(6)
+  const comet = outlets(page).getByRole('button', { name: /^Outlet 3: Comet/ })
+  await expect(comet).toContainText('Abandoned')
+  // Where it stands: its games numbered by outlet on the floor map.
+  await expect(page.getByRole('list', { name: 'Floor map' })).toBeVisible()
+  await expectNoAxeViolations(page)
+
+  await comet.click()
+  const sheet = page.getByRole('dialog')
+  await expect(sheet.getByRole('link', { name: 'Comet' })).toBeVisible()
+  await expect(sheet.getByRole('button', { name: 'Reboot' })).toBeVisible()
+  await expectNoAxeViolations(page)
+  await page.keyboard.press('Escape')
+  await expect(sheet).toHaveCount(0)
+})
+
+test('an outlet with no game says so, and what its label is', async ({ page }) => {
+  await page.goto(ROW_5)
+  await signIn(page)
+  await outlets(page).getByRole('button', { name: /^Outlet 5: Open/ }).click()
+  const sheet = page.getByRole('dialog')
+  await expect(sheet.getByRole('heading', { name: 'Outlet 5' })).toBeVisible()
+  await expect(sheet).toContainText('No game on this outlet')
+  await expect(sheet).toContainText('Outlet 5-5')
+})
+
+test('a strip can be renamed, and back', async ({ page }) => {
+  await page.goto(ROW_8)
+  await signIn(page)
+  await expect(page.getByRole('heading', { level: 1, name: 'Row 8' })).toBeVisible()
+
+  const rename = async (name: string) => {
+    await page.getByRole('button', { name: 'Rename' }).click()
+    const sheet = page.getByRole('dialog')
+    await sheet.getByRole('textbox', { name: 'Name' }).fill(name)
+    await sheet.getByRole('button', { name: 'Save' }).click()
+    await expect(sheet).toHaveCount(0)
+  }
+  try {
+    await rename('Back wall')
+    await expect(page.getByRole('heading', { level: 1, name: 'Back wall' })).toBeVisible()
+    await page.getByRole('link', { name: 'Outlets' }).first().click()
+    await expect(strips(page)).toContainText('Back wall')
+
+    await page.goto(ROW_8)
+    await rename('Row 8')
+    await expect(page.getByRole('heading', { level: 1, name: 'Row 8' })).toBeVisible()
+  } finally {
+    // Back as it was even when the test fails, or a retry would start from
+    // "Back wall". Not an expect: that would hide why the test failed.
+    const restored = await page.request.put(`/api/v2/strips/${deviceOf(ROW_8)}/name`, { data: { name: 'Row 8' } })
+    if (!restored.ok()) console.warn(`could not put Row 8's name back: HTTP ${restored.status()}`)
+  }
+})

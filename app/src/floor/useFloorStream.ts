@@ -1,9 +1,10 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { getJson, isJuiceAnswer } from '@/api/client'
 import { EVENTS_KEY, gameEventsKey } from '@/api/events'
 import { FLOOR_MAP_KEY } from '@/api/floorMap'
 import type { FloorMap, InfrastructureList } from '@/api/schema'
+import { STRIPS_KEY } from '@/api/strips'
 import { startFloorStream } from './connection'
 import { useFloor } from './store'
 
@@ -27,6 +28,7 @@ export function useFloorStream() {
             .fetchQuery({ queryKey: ['infrastructure'], queryFn: () => getJson<InfrastructureList>('/api/v2/infrastructure'), staleTime: 0 })
             .then((read) => useFloor.getState().takeUnreachableRead(read.infrastructure, heardBefore))
             .catch((error: unknown) => console.error('juice: re-reading what juice can’t reach failed', error))
+          stripsMayHaveChanged(queryClient)
           return queryClient.refetchQueries(
             { queryKey: ['games'], type: 'active', predicate: (query) => !isJuiceAnswer(query.state.error) },
             { throwOnError: true },
@@ -51,7 +53,22 @@ export function useFloorStream() {
             // hub); caught so a change to that can't go unhandled.
             .catch((error: unknown) => console.error('juice: asking for the floor map again failed', error))
         },
+        // A strip renamed, or a game moved outlets.
+        () => stripsMayHaveChanged(queryClient),
       ),
     [queryClient],
   )
+}
+
+/**
+ * The strips (signed in only) as read are out of date. Cancelled first, as the
+ * map is: a read still on its way began before what changed, and the first
+ * one, with nothing read yet, would otherwise be joined rather than started
+ * again. Its failure is its own screen's to show.
+ */
+function stripsMayHaveChanged(queryClient: QueryClient) {
+  void queryClient
+    .cancelQueries({ queryKey: STRIPS_KEY })
+    .then(() => queryClient.invalidateQueries({ queryKey: STRIPS_KEY }))
+    .catch((error: unknown) => console.error('juice: asking for the strips again failed', error))
 }

@@ -22,13 +22,16 @@ from __future__ import annotations
 from datetime import UTC
 from typing import Any
 
+import msgspec
 from aiohttp import web
 
 from juice.api.access import Access, access
 from juice.api.v2 import errors
 from juice.api.v2.views import blank_when_unreachable, redact
+from juice.api.v2.wire import Outlet, OutletList, Strip, StripList, StripNameEdit
 from juice.readings import outlet_number
 from juice.status import derive_status, read_axes
+from juice.strips import MAX_STRIP_NAME_LEN, rename_strip
 
 _MAX_EVENTS = 200
 _DEFAULT_EVENTS = 50
@@ -48,6 +51,14 @@ def _utc_iso(value: Any) -> str | None:
         return value
     stamped = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
     return stamped.isoformat()
+
+
+def _typed(body: Any, wire_type: type[msgspec.Struct]) -> web.Response:
+    """Send `body` as its wire type: built and checked on the way out, so a
+    key the type doesn't declare is a server error here, not a surprise in the
+    app."""
+    typed: msgspec.Struct = msgspec.convert(body, wire_type, strict=True)
+    return web.Response(body=msgspec.json.encode(typed), content_type="application/json")
 
 
 def _is_public(request: web.Request) -> bool:
@@ -101,7 +112,7 @@ async def handle_outlets(request: web.Request) -> web.Response:
     """
     state = request.app["floor_state"]
     outlets = [_outlet_view(state, plug_id, public=False) for plug_id in sorted(state.plugs)]
-    return web.json_response({"outlets": outlets})
+    return _typed({"outlets": outlets}, OutletList)
 
 
 @access(Access.AUTHED)
@@ -114,7 +125,7 @@ async def handle_outlet(request: web.Request) -> web.Response:
         return errors.error(400, errors.BAD_REQUEST, "plug_id must be an integer")
     if plug_id not in state.plugs:
         return errors.error(404, errors.UNKNOWN_OUTLET, f"no outlet with id {plug_id}")
-    return web.json_response(_outlet_view(state, plug_id, public=False))
+    return _typed(_outlet_view(state, plug_id, public=False), Outlet)
 
 
 def _strip_display_name_or_empty(state, device_id: str) -> str:
@@ -171,6 +182,7 @@ def _strip_view(state, device_id: str) -> dict[str, Any]:
         "device_id": device_id,
         "name": _strip_label(state, device_id, plug_ids),
         "named": bool(_strip_display_name_or_empty(state, device_id)),
+        "kasa_name": state.strip_aliases.get(device_id) or None,
         "status": "unreachable" if offline else "reachable",
         "since": state.offline_since[device_id].isoformat() if offline else None,
         "circuit_id": state.circuit_devices.get(device_id),
@@ -202,16 +214,52 @@ async def handle_strips(request: web.Request) -> web.Response:
             s["name"].lower(),
         )
     )
-    return web.json_response({"strips": strips})
+    return _typed({"strips": strips}, StripList)
+
+
+def _is_strip(state, device_id: str) -> bool:
+    return any(info[0] == device_id for info in state.plugs.values())
+
+
+def _unknown_strip(device_id: str) -> web.Response:
+    return errors.error(404, errors.UNKNOWN_STRIP, f"no strip with device id {device_id}")
 
 
 @access(Access.AUTHED)
 async def handle_strip(request: web.Request) -> web.Response:
     state = request.app["floor_state"]
     device_id = request.match_info["device_id"]
-    if not any(info[0] == device_id for info in state.plugs.values()):
-        return errors.error(404, errors.UNKNOWN_STRIP, f"no strip with device id {device_id}")
-    return web.json_response(_strip_view(state, device_id))
+    if not _is_strip(state, device_id):
+        return _unknown_strip(device_id)
+    return _typed(_strip_view(state, device_id), Strip)
+
+
+@access(Access.CONTROL)
+async def handle_rename_strip(request: web.Request) -> web.Response:
+    """PUT `{"name": "…"}`: juice's name for the strip. Empty clears it, and
+    the strip goes back to what the Kasa app calls it. Answers with the strip."""
+    from juice.server import _actor
+
+    state = request.app["floor_state"]
+    device_id = request.match_info["device_id"]
+    try:
+        edit = msgspec.json.decode(await request.read(), type=StripNameEdit, strict=True)
+    except msgspec.DecodeError:
+        return errors.error(400, errors.BAD_REQUEST, 'the body must be {"name": text}')
+    if not _is_strip(state, device_id):
+        return _unknown_strip(device_id)
+    if len(edit.name.strip()) > MAX_STRIP_NAME_LEN:
+        return errors.error(
+            400, errors.BAD_REQUEST, f"'name' must be at most {MAX_STRIP_NAME_LEN} characters"
+        )
+    rename_strip(
+        state,
+        request.app["store"],
+        device_id=device_id,
+        name=edit.name,
+        actor=_actor(request),
+    )
+    return _typed(_strip_view(state, device_id), Strip)
 
 
 @access(Access.AUTHED)

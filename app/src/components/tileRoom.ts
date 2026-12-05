@@ -48,8 +48,9 @@ export function useTileRoom(list: RefObject<HTMLUListElement | null>, columns: n
       // clientWidth is inside the walls but takes in the floor's edge.
       const inside = element.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
       const width = (inside - GAP * (columns - 1)) / columns - 2 * (TILE_PADDING + TILE_BORDER)
-      // The tile sets its own font, from the map's width.
-      const tile = element.querySelector('button')
+      // The tile sets its own font, from the map's width. A button on the
+      // hub and in the editor; on Outlets, whatever is marked a tile.
+      const tile = element.querySelector<HTMLElement>('button, [data-tile]')
       const text = tile ? getComputedStyle(tile) : css
       // clientHeight is inside the border already.
       const height = tile?.clientHeight ?? 0

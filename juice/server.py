@@ -42,6 +42,7 @@ from juice.state import (
 )
 from juice.status import derive_status, legacy_power_status, read_axes
 from juice.store import Store
+from juice.strips import MAX_STRIP_NAME_LEN, rename_strip
 
 if TYPE_CHECKING:  # pragma: no cover - import cycle; collector_tap imports server lazily
     from juice.collector_tap import TapControl
@@ -860,9 +861,6 @@ async def handle_strip_detail(request: web.Request) -> web.Response:
     )
 
 
-MAX_STRIP_NAME_LEN = 100
-
-
 async def handle_strip_name(request: web.Request) -> web.Response:
     """Set or clear the human-friendly name of a strip."""
     from juice.auth import require_capability
@@ -889,19 +887,7 @@ async def handle_strip_name(request: web.Request) -> web.Response:
             {"error": f"name must be at most {MAX_STRIP_NAME_LEN} characters"}, status=400
         )
 
-    name = name.strip()
-    store.set_strip_name(device_id, name)
-    if name:
-        state.strip_names[device_id] = name
-    else:
-        state.strip_names.pop(device_id, None)
-
-    actor = _actor(request)
-    log.info("Strip %s named %r by %s", device_id, name, actor)
-    publish(
-        state,
-        {"type": "strip_name_change", "device_id": device_id, "name": name, "actor": actor},
-    )
+    name = rename_strip(state, store, device_id=device_id, name=name, actor=_actor(request))
     return web.json_response(
         {"ok": True, "name": name, "display_name": _strip_display_name(state, device_id)}
     )

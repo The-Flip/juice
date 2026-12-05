@@ -58,6 +58,7 @@ ROUTES: tuple[Route, ...] = (
     Route("GET", "/api/v2/outlets/{plug_id}", collections.handle_outlet),
     Route("GET", "/api/v2/strips", collections.handle_strips),
     Route("GET", "/api/v2/strips/{device_id}", collections.handle_strip),
+    Route("PUT", "/api/v2/strips/{device_id}/name", collections.handle_rename_strip),
     Route("GET", "/api/v2/circuits", collections.handle_circuits),
     Route("GET", "/api/v2/power-events", collections.handle_power_events),
     Route("GET", "/api/v2/metrics/energy", metrics.handle_energy),
