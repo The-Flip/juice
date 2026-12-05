@@ -110,10 +110,14 @@ test('a strip can be renamed, and back', async ({ page }) => {
     await expect(page.getByRole('heading', { level: 1, name: 'Back wall' })).toBeVisible()
     await page.getByRole('link', { name: 'Outlets' }).first().click()
     await expect(strips(page)).toContainText('Back wall')
+
+    await page.goto(ROW_8)
+    await rename('Row 8')
+    await expect(page.getByRole('heading', { level: 1, name: 'Row 8' })).toBeVisible()
   } finally {
-    // Back as it was even when the test fails, or a retry would start from "Back wall".
-    await page.request.put(`/api/v2/strips/${deviceOf(ROW_8)}/name`, { data: { name: 'Row 8' } })
+    // Back as it was even when the test fails, or a retry would start from
+    // "Back wall". Not an expect: that would hide why the test failed.
+    const restored = await page.request.put(`/api/v2/strips/${deviceOf(ROW_8)}/name`, { data: { name: 'Row 8' } })
+    if (!restored.ok()) console.warn(`could not put Row 8's name back: HTTP ${restored.status()}`)
   }
-  await page.goto(ROW_8)
-  await expect(page.getByRole('heading', { level: 1, name: 'Row 8' })).toBeVisible()
 })

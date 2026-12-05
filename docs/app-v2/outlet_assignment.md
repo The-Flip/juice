@@ -230,7 +230,7 @@ The agreed design ("Strips" above), without moving, freeing or filling.
 - **Routes** `/outlets` and `/outlets/:deviceId` (`src/routes.tsx`), screens
   `Outlets.tsx` and `Strip.tsx`. NavBar gains Outlets for a signed-in session
   (it reads `useSession()`, lit under `/outlets/*`); a visitor's bar keeps two.
-  A visitor who opens the address sees "Sign in to see the strips", as the
+  A visitor who opens the address sees "Sign in to see the outlets", as the
   editor does.
 - **Data.** `useStrips()` / `useStrip(id)` over TanStack Query, re-read on
   the stream's `strip` and `assignments` frames and on every resync
