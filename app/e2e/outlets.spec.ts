@@ -1,17 +1,18 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoAxeViolations, navBar, signIn } from './fixtures.ts'
 
-// Strips (docs/app-v2/outlet_assignment.md, "Strips"). The fixture has eight,
+// Outlets: the strips (docs/app-v2/outlet_assignment.md, "Strips"). The fixture has eight,
 // "Row 1" to "Row 8", six outlets each, its games filling them in order from
 // Row 1 (Blackout, Cyclone and Comet first) so that Rows 6 to 8 have none,
 // and three plugs with one outlet. `--with-problems` makes Row 2 unreachable,
 // Blackout and Cyclone No draw, and Comet Abandoned. Rows 1 to 6 have a name
 // in the Kasa app ("Power Strip_E2E1"…), as tap would report it.
 
-const ROW_1 = `/app/strips/E2ESTRIP00${'0'.repeat(24)}`
-const ROW_5 = `/app/strips/E2ESTRIP04${'0'.repeat(24)}`
+const ROW_1 = `/app/outlets/E2ESTRIP00${'0'.repeat(24)}`
+const ROW_5 = `/app/outlets/E2ESTRIP04${'0'.repeat(24)}`
 // Nothing else reads Row 8's name: this file renames it, and puts it back.
-const ROW_8 = `/app/strips/E2ESTRIP07${'0'.repeat(24)}`
+const deviceOf = (path: string) => path.split('/').pop()
+const ROW_8 = `/app/outlets/E2ESTRIP07${'0'.repeat(24)}`
 
 function strips(page: Page) {
   return page.getByRole('list', { name: 'Strips', exact: true })
@@ -21,21 +22,21 @@ function outlets(page: Page) {
   return page.getByRole('list', { name: 'Outlets' })
 }
 
-test('a visitor has no Strips button, and is asked to sign in', async ({ page }) => {
+test('a visitor has no Outlets button, and is asked to sign in', async ({ page }) => {
   await page.goto('/app/')
   await expect(navBar(page).getByRole('link', { name: 'Home' })).toBeVisible()
-  await expect(navBar(page).getByRole('link', { name: 'Strips' })).toHaveCount(0)
-  await page.goto('/app/strips')
-  await expect(page.getByRole('heading', { level: 1, name: 'Strips' })).toBeVisible()
-  await expect(page.getByText('Sign in to see the strips.')).toBeVisible()
+  await expect(navBar(page).getByRole('link', { name: 'Outlets' })).toHaveCount(0)
+  await page.goto('/app/outlets')
+  await expect(page.getByRole('heading', { level: 1, name: 'Outlets' })).toBeVisible()
+  await expect(page.getByText('Sign in to see the outlets.')).toBeVisible()
 })
 
-test('signed in, Strips lists every strip from the top of the map down', async ({ page }) => {
+test('signed in, Outlets lists every strip from the top of the map down', async ({ page }) => {
   await page.goto('/app/')
   await signIn(page)
-  await navBar(page).getByRole('link', { name: 'Strips' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Strips' })).toBeVisible()
-  await expect(navBar(page).getByRole('link', { name: 'Strips' })).toHaveAttribute('aria-current', 'page')
+  await navBar(page).getByRole('link', { name: 'Outlets' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Outlets' })).toBeVisible()
+  await expect(navBar(page).getByRole('link', { name: 'Outlets' })).toHaveAttribute('aria-current', 'page')
 
   const rows = strips(page).getByRole('listitem')
   await expect(rows).toHaveCount(8)
@@ -53,7 +54,7 @@ test('signed in, Strips lists every strip from the top of the map down', async (
 })
 
 test('tapping a game on the map opens its strip', async ({ page }) => {
-  await page.goto('/app/strips')
+  await page.goto('/app/outlets')
   await signIn(page)
   const map = page.getByRole('list', { name: 'Floor map' })
   await map.getByRole('link', { name: /^Comet, / }).click()
@@ -107,11 +108,11 @@ test('a strip can be renamed, and back', async ({ page }) => {
   try {
     await rename('Back wall')
     await expect(page.getByRole('heading', { level: 1, name: 'Back wall' })).toBeVisible()
-    await page.getByRole('link', { name: 'Strips' }).first().click()
+    await page.getByRole('link', { name: 'Outlets' }).first().click()
     await expect(strips(page)).toContainText('Back wall')
   } finally {
     // Back as it was even when the test fails, or a retry would start from "Back wall".
-    await page.request.put(`/api/v2/strips/${ROW_8.split('/').pop()}/name`, { data: { name: 'Row 8' } })
+    await page.request.put(`/api/v2/strips/${deviceOf(ROW_8)}/name`, { data: { name: 'Row 8' } })
   }
   await page.goto(ROW_8)
   await expect(page.getByRole('heading', { level: 1, name: 'Row 8' })).toBeVisible()

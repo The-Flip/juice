@@ -58,7 +58,7 @@
   /* The dot on a tile the floor map editor has moved and not yet saved. Its
      tiles carry no status, so this orange can't be read as No draw. */
   --changed: #ff9500;
-  /* The line of the strip pointed at on the Strips map. Its tiles carry no
+  /* The line of the strip pointed at on the Outlets map. Its tiles carry no
      status, so this green can't be read as Playing; darker than Playing's,
      so a 3 px line holds up on the floor's grey. */
   --wire: #15803d;

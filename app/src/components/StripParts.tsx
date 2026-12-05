@@ -56,7 +56,7 @@ function Square({ outlet }: { outlet: Outlet }) {
   return <span className="size-4 rounded-[3px] border border-black/30" style={{ backgroundColor: statusColour(status) }} />
 }
 
-/** Why a strips screen shows no strips: still asking who this is, or someone not signed in. Strips are wiring. */
+/** Why Outlets or a strip's page shows nothing: still asking who this is, or someone not signed in. Outlets are wiring. */
 export function StripsNotShown({ session }: { session: Session | undefined }) {
   const here = useLocation()
   switch (session?.kind) {
@@ -67,7 +67,7 @@ export function StripsNotShown({ session }: { session: Session | undefined }) {
     case 'ended':
       return (
         <div className="flex flex-col items-start gap-3">
-          <p>Sign in to see the strips.</p>
+          <p>Sign in to see the outlets.</p>
           <Button asChild>
             <a href={signInHref(here.pathname)}>Sign in</a>
           </Button>

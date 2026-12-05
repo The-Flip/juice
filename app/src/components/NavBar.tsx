@@ -6,16 +6,16 @@ import { useSession } from '@/api/me'
  * Navigation, along the bottom of every screen within thumb reach (IA §1).
  * Home is always here, first; spokes join it as they are built. A spoke stays
  * lit on the pages under it: a game's page is under Games, a strip's under
- * Strips. Strips are wiring, which a visitor is never shown, so their button
- * is there only for someone signed in. Its height is `--nav-bar` in
+ * Outlets. Outlets are wiring, which a visitor is never shown, so their
+ * button is there only for someone signed in. Its height is `--nav-bar` in
  * src/index.css: change one, change the other.
  */
 export function NavBar() {
   const home = useMatch('/')
   const games = useMatch('/games')
   const game = useMatch('/m/:assetId')
-  const strips = useMatch('/strips')
-  const strip = useMatch('/strips/:deviceId')
+  const outlets = useMatch('/outlets')
+  const strip = useMatch('/outlets/:deviceId')
   const signedIn = useSession().data?.kind === 'signed_in'
   return (
     <nav
@@ -24,7 +24,7 @@ export function NavBar() {
     >
       <Item to="/" icon={House} label="Home" current={home !== null} />
       <Item to="/games" icon={Gamepad2} label="Games" current={games !== null || game !== null} />
-      {signedIn && <Item to="/strips" icon={PlugZap} label="Strips" current={strips !== null || strip !== null} />}
+      {signedIn && <Item to="/outlets" icon={PlugZap} label="Outlets" current={outlets !== null || strip !== null} />}
     </nav>
   )
 }

@@ -26,7 +26,7 @@ import {
 import { useNow } from '@/lib/useNow'
 
 /**
- * A strip (`/strips/:deviceId`), for anyone signed in: whether juice can reach
+ * A strip (`/outlets/:deviceId`), for anyone signed in: whether juice can reach
  * it, what the Kasa app calls it, its outlets in order with what is on each,
  * and where it is on the floor map. An outlet opens a sheet: the game on it,
  * with the game's own buttons, or what the outlet is when it has none.
@@ -36,9 +36,9 @@ export function Strip() {
   const session = useSession()
   return (
     <main className="mx-auto w-full max-w-2xl px-4 pt-1 pb-6">
-      <Link to="/strips" className="-ml-2 inline-flex min-h-11 items-center gap-1 pr-2 text-muted-foreground">
+      <Link to="/outlets" className="-ml-2 inline-flex min-h-11 items-center gap-1 pr-2 text-muted-foreground">
         <ChevronLeft aria-hidden className="size-5" />
-        Strips
+        Outlets
       </Link>
       {session.data?.kind === 'signed_in' ? (
         <Body deviceId={deviceId} canRename={session.data.canControlPower} />
@@ -64,7 +64,7 @@ function Body({ deviceId, canRename }: { deviceId: string; canRename: boolean })
     return (
       <>
         <h1 className="text-2xl font-semibold">No such strip</h1>
-        <p className="mt-2 text-muted-foreground">juice has no strip by that address. Strips lists every one.</p>
+        <p className="mt-2 text-muted-foreground">juice has no strip by that address. Outlets lists every one.</p>
       </>
     )
   }

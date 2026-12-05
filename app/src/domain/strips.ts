@@ -15,9 +15,9 @@ export interface StripPlace {
   column: number
 }
 
-/** A strip's address in the app. */
+/** A strip's address in the app: under Outlets, the spoke its outlets are found in. */
 export function stripPath(deviceId: string): string {
-  return `/strips/${encodeURIComponent(deviceId)}`
+  return `/outlets/${encodeURIComponent(deviceId)}`
 }
 
 /** A plug with one outlet. The API calls it a strip as well; the screens don't. */

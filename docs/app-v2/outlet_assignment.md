@@ -14,7 +14,7 @@ here.
 3. **Taking a game off the floor** frees its outlet (labelled `Unused`) and
    offers to take it off the floor map too, ticked by default.
 4. **Strips come first.** Before the assignment actions, the app gets strips
-   as a concept of their own: a Strips button beside Home and Games, a list of
+   as a concept of their own: a button beside Home and Games (Outlets), a list of
    strips, and a strip's page with its outlets. Moving, freeing and filling
    outlets then live on the strip's page. See "Strips" below.
 
@@ -120,18 +120,23 @@ From the prototype:
 - Juice composes every label; the app sends an asset id and an outlet, never
   free text, so a typo can't assign the wrong game.
 
-## Strips
+## Strips (the Outlets spoke)
+
+The spoke was first called Strips; in December 2026 it became **Outlets**,
+at `/outlets` and `/outlets/:device_id`, since what staff come to it for is
+what is on each outlet. A strip is still a strip, and the API keeps
+`/api/v2/strips`.
 
 A second prototype, https://claude.ai/artifact/QN45E5NosJ9d6t3q67CkQV
 (private to its owner), the app's shell with strips added. Agreed in
 December 2026:
 
-- **Strips is a spoke in the bottom bar**, after Home and Games, at `/strips`,
+- **Outlets is a spoke in the bottom bar**, after Home and Games, at `/outlets`,
   for anyone signed in. A visitor's bar keeps two buttons: strips are wiring,
   which the app hides from visitors, and `GET /api/v2/strips` is signed-in
   only. This moves strips out from under Power & cost → Circuits (IA §2,
   depth 3–4) to depth 1; the IA changes with it.
-- **The list** (`/strips`) opens with **the floor map**, as on the hub,
+- **The list** (`/outlets`) opens with **the floor map**, as on the hub,
   with each strip drawn as a line joining its games in outlet order. Tapping a
   game opens its strip; pointing at a strip's row darkens its games. Then
   every strip, then the single plugs ("Plugs of their own"), named by what is
@@ -145,7 +150,7 @@ December 2026:
   when games move. A strip with no game on the map has no place on it and
   goes last in the list, where scrolling finds it (decided December 2026). The `strips`
   table's `sort_order` is no longer needed for this screen.
-- **A strip** (`/strips/:device_id`): its name, which can be **renamed**
+- **A strip** (`/outlets/:device_id`): its name, which can be **renamed**
   there (juice's name, in the `strips` table); its status, draw and circuit;
   and **its name in the Kasa app** ("Power Strip_98E1"), which is what someone
   holding the Kasa app sees. Then its outlets 1–6, each with its number on a square in the status colour, the
@@ -218,13 +223,13 @@ off, game or not; 5–7 add the label writes.
 - `sort_order` stays in the payload for v1; the app ignores it.
 - `api_v2.md` §4, §5 and §7.
 
-### 2. App: the Strips spoke, read-only, and rename
+### 2. App: the Outlets spoke, read-only, and rename
 
 The agreed design ("Strips" above), without moving, freeing or filling.
 
-- **Routes** `/strips` and `/strips/:deviceId` (`src/routes.tsx`), screens
-  `Strips.tsx` and `Strip.tsx`. NavBar gains Strips for a signed-in session
-  (it reads `useSession()`, lit under `/strips/*`); a visitor's bar keeps two.
+- **Routes** `/outlets` and `/outlets/:deviceId` (`src/routes.tsx`), screens
+  `Outlets.tsx` and `Strip.tsx`. NavBar gains Outlets for a signed-in session
+  (it reads `useSession()`, lit under `/outlets/*`); a visitor's bar keeps two.
   A visitor who opens the address sees "Sign in to see the strips", as the
   editor does.
 - **Data.** `useStrips()` / `useStrip(id)` over TanStack Query, re-read on
@@ -258,7 +263,7 @@ The agreed design ("Strips" above), without moving, freeing or filling.
   screenshots; a Strips section in `/_states`. The fixture's strips are
   named "Row 1"–"Row 8" and carry no Kasa name, which tests the `null` case;
   `seed.py` gives some of them one.
-- Docs: IA §2 (strips at depth 1, `/strips/:device_id` replacing
+- Docs: IA §2 (strips at depth 1, `/outlets/:device_id` replacing
   `/power/strips/:device_id`) and §3 item 1's bar.
 - **Built (December 2026), with what it left out:** the flag for a game on
   two outlets, which comes with its fix ("Choose one") in step 7; the

@@ -11,17 +11,17 @@ import { isPlug, stripCounts, stripName, stripPath, stripPlace, stripsInFloorOrd
 import { useNow } from '@/lib/useNow'
 
 /**
- * Strips (`/strips`), for anyone signed in (docs/app-v2/outlet_assignment.md,
+ * Outlets (`/outlets`), for anyone signed in (docs/app-v2/outlet_assignment.md,
  * "Strips"): the floor map with each strip drawn through its games, then
  * every strip from the top of the map down, then the plugs with one outlet.
  */
-export function Strips() {
+export function Outlets() {
   const session = useSession()
   const signedIn = session.data?.kind === 'signed_in'
   return (
     // No side margins on a phone, as on the hub: the map takes the full width.
     <main className="mx-auto w-full max-w-2xl py-3 md:px-4">
-      <h1 className="mb-3 px-4 text-xl font-semibold md:px-0">Strips</h1>
+      <h1 className="mb-3 px-4 text-xl font-semibold md:px-0">Outlets</h1>
       {signedIn ? (
         <TheStrips />
       ) : (

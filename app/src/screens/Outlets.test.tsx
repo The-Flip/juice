@@ -98,24 +98,24 @@ function serve(me: object, extra: (url: string, init?: RequestInit) => Promise<R
 
 afterEach(() => vi.unstubAllGlobals())
 
-describe('Strips', () => {
+describe('Outlets', () => {
   it('asks a visitor to sign in, and reads no strips', async () => {
     const server = serve(visitor)
-    renderAt('/strips')
-    expect(await screen.findByText('Sign in to see the strips.')).toBeInTheDocument()
+    renderAt('/outlets')
+    expect(await screen.findByText('Sign in to see the outlets.')).toBeInTheDocument()
     expect(server.mock.calls.map(([url]) => String(url))).not.toContain('/api/v2/strips')
   })
 
   it('says it is loading until the strips arrive', async () => {
     serve(operator, (url) => (url === '/api/v2/strips' ? new Promise(() => {}) : null))
-    renderAt('/strips')
+    renderAt('/outlets')
     expect(await screen.findByText('Loading the strips…')).toBeInTheDocument()
   })
 
   it('says what went wrong when the strips can’t be read', async () => {
     serve(operator, (url) => (url === '/api/v2/strips' ? Promise.reject(new TypeError('fetch failed')) : null))
-    renderAt('/strips')
-    await screen.findByRole('heading', { level: 1, name: 'Strips' })
+    renderAt('/outlets')
+    await screen.findByRole('heading', { level: 1, name: 'Outlets' })
     expect(await screen.findByRole('alert', {}, { timeout: 3000 })).toHaveTextContent('Can’t reach juice')
   })
 
@@ -130,20 +130,20 @@ describe('Strips', () => {
       }
       return null
     })
-    renderAt('/strips')
+    renderAt('/outlets')
     expect(await screen.findByText('Your session ended. Sign in again to control games.', {}, { timeout: 3000 })).toBeInTheDocument()
   })
 
   it('says when juice knows no strips yet', async () => {
     serve(operator, (url) => (url === '/api/v2/strips' ? Promise.resolve(json({ strips: [] })) : null))
-    renderAt('/strips')
+    renderAt('/outlets')
     expect(await screen.findByText('juice knows no strips yet. They appear once tap reports them.', {}, { timeout: 3000 })).toBeInTheDocument()
     expect(screen.queryByRole('list', { name: 'Strips' })).toBeNull()
   })
 
   it('lists the strips from the top of the map down, those with no game on it last, and the plugs apart', async () => {
     serve(viewer)
-    renderAt('/strips')
+    renderAt('/outlets')
     const strips = await screen.findByRole('list', { name: 'Strips' }, { timeout: 3000 })
     const rows = within(strips).getAllByRole('listitem')
     expect(rows.map((row) => row.textContent)).toEqual([
@@ -159,7 +159,7 @@ describe('Strips', () => {
 
   it('lights a strip’s games when a game of it is pointed at, and lets go when the pointer leaves', async () => {
     serve(viewer)
-    renderAt('/strips')
+    renderAt('/outlets')
     const map = await screen.findByRole('list', { name: 'Floor map' }, { timeout: 3000 })
     const blackout = within(map).getByRole('link', { name: 'Blackout, Art row, outlet 1' })
     const duck = within(map).getByRole('link', { name: 'Duck Locker, a plug of its own' })
@@ -173,17 +173,17 @@ describe('Strips', () => {
 
   it('links every game on the map to its strip', async () => {
     serve(viewer)
-    renderAt('/strips')
+    renderAt('/outlets')
     const map = await screen.findByRole('list', { name: 'Floor map' })
-    expect(within(map).getByRole('link', { name: 'Blackout, Art row, outlet 1' })).toHaveAttribute('href', '/strips/D1')
-    expect(within(map).getByRole('link', { name: 'Duck Locker, a plug of its own' })).toHaveAttribute('href', '/strips/P1')
+    expect(within(map).getByRole('link', { name: 'Blackout, Art row, outlet 1' })).toHaveAttribute('href', '/outlets/D1')
+    expect(within(map).getByRole('link', { name: 'Duck Locker, a plug of its own' })).toHaveAttribute('href', '/outlets/P1')
   })
 })
 
 describe('a strip', () => {
   it('shows its outlets: a game’s by name and status, an outlet with none by what its label says', async () => {
     serve(viewer)
-    renderAt('/strips/D1')
+    renderAt('/outlets/D1')
     expect(await screen.findByRole('heading', { level: 1, name: 'Art row' })).toBeInTheDocument()
     expect(screen.getByText('Power Strip_98E1')).toBeInTheDocument()
     const outlets = within(screen.getByRole('list', { name: 'Outlets' })).getAllByRole('button')
@@ -193,14 +193,14 @@ describe('a strip', () => {
 
   it('has no Rename for someone who can’t control power', async () => {
     serve(viewer)
-    renderAt('/strips/D1')
+    renderAt('/outlets/D1')
     await screen.findByRole('heading', { level: 1, name: 'Art row' })
     expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull()
   })
 
   it('opens the game on an outlet with the game’s own buttons', async () => {
     serve(operator)
-    renderAt('/strips/D1')
+    renderAt('/outlets/D1')
     await userEvent.click(await screen.findByRole('button', { name: /^Outlet 1: Blackout/ }))
     const sheet = await screen.findByRole('dialog')
     expect(within(sheet).getByRole('link', { name: 'Blackout' })).toHaveAttribute('href', '/m/M0013')
@@ -209,7 +209,7 @@ describe('a strip', () => {
 
   it('says an outlet with no game has none, and what its label is', async () => {
     serve(operator)
-    renderAt('/strips/D1')
+    renderAt('/outlets/D1')
     await userEvent.click(await screen.findByRole('button', { name: /^Outlet 2: Open/ }))
     const sheet = await screen.findByRole('dialog')
     expect(within(sheet).getByRole('heading', { name: 'Outlet 2' })).toBeInTheDocument()
@@ -219,7 +219,7 @@ describe('a strip', () => {
 
   it('says what is on a game’s outlet even before the games are read', async () => {
     serve(operator, (url) => (url === '/api/v2/machines' ? new Promise(() => {}) : null))
-    renderAt('/strips/D1')
+    renderAt('/outlets/D1')
     await userEvent.click(await screen.findByRole('button', { name: /^Outlet 1: Blackout/ }))
     const sheet = await screen.findByRole('dialog')
     expect(within(sheet).getByRole('link', { name: 'Blackout' })).toHaveAttribute('href', '/m/M0013')
@@ -229,7 +229,7 @@ describe('a strip', () => {
 
   it('says when there is no such strip', async () => {
     serve(viewer)
-    renderAt('/strips/NOPE')
+    renderAt('/outlets/NOPE')
     expect(await screen.findByRole('heading', { level: 1, name: 'No such strip' })).toBeInTheDocument()
   })
 
@@ -237,7 +237,7 @@ describe('a strip', () => {
     const server = serve(operator, (url, init) =>
       url === '/api/v2/strips/D1/name' && init?.method === 'PUT' ? Promise.resolve(json({ ...ART, name: 'Back wall' })) : null,
     )
-    renderAt('/strips/D1')
+    renderAt('/outlets/D1')
     await userEvent.click(await screen.findByRole('button', { name: 'Rename' }))
     const sheet = await screen.findByRole('dialog')
     expect(sheet).toHaveTextContent('In the Kasa app it stays “Power Strip_98E1”')
@@ -253,10 +253,10 @@ describe('a strip', () => {
 
   it('leaves a rename behind on its own strip, so going to another can’t rename that one', async () => {
     serve(operator)
-    const { router } = renderAt('/strips/D1')
+    const { router } = renderAt('/outlets/D1')
     await userEvent.click(await screen.findByRole('button', { name: 'Rename' }))
     await userEvent.type(within(await screen.findByRole('dialog')).getByRole('textbox', { name: 'Name' }), ' wing')
-    await act(() => router.navigate('/strips/D2'))
+    await act(() => router.navigate('/outlets/D2'))
     expect(await screen.findByRole('heading', { level: 1, name: 'Coin-op' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -264,7 +264,7 @@ describe('a strip', () => {
   it('says when the floor map couldn’t be read again, and keeps the one it has', async () => {
     let mapFails = false
     serve(viewer, (url) => (url === '/api/v2/floor-map' && mapFails ? Promise.reject(new TypeError('fetch failed')) : null))
-    const { client } = renderAt('/strips/D1')
+    const { client } = renderAt('/outlets/D1')
     await screen.findByRole('heading', { level: 2, name: 'Where it is' })
     expect(await screen.findByRole('list', { name: 'Floor map' })).toBeInTheDocument()
     mapFails = true
@@ -277,7 +277,7 @@ describe('a strip', () => {
     serve(operator, (url, init) =>
       url === '/api/v2/strips/D1/name' && init?.method === 'PUT' ? Promise.reject(new TypeError('fetch failed')) : null,
     )
-    renderAt('/strips/D1')
+    renderAt('/outlets/D1')
     await userEvent.click(await screen.findByRole('button', { name: 'Rename' }))
     const sheet = await screen.findByRole('dialog')
     const name = within(sheet).getByRole('textbox', { name: 'Name' })

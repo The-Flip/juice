@@ -519,7 +519,7 @@ describe('the wiring, live', () => {
   it('reads the strips again when one is renamed', async () => {
     const stream = controlledStream()
     const { stripReads } = serveStrips(stream)
-    renderAt('/strips')
+    renderAt('/outlets')
     await screen.findByText('Row 1')
     await connect(stream)
 
@@ -531,7 +531,7 @@ describe('the wiring, live', () => {
   it('reads the games again when a strip is renamed, since a game says which strip it is on', async () => {
     const stream = controlledStream()
     const { gamesReads } = serveStrips(stream)
-    renderAt('/strips/D1')
+    renderAt('/outlets/D1')
     await screen.findByRole('heading', { level: 1, name: 'Row 1' })
     await connect(stream)
     vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -547,7 +547,7 @@ describe('the wiring, live', () => {
     const { stripReads } = serveStrips(stream)
     let answerFirstRead!: () => void
     stripReads.mockImplementationOnce(() => new Promise((resolve) => (answerFirstRead = () => resolve(json({ strips: [strip('Row 1')] })))))
-    renderAt('/strips')
+    renderAt('/outlets')
     await vi.waitFor(() => expect(stripReads).toHaveBeenCalledTimes(1))
 
     // A rename made before the stream connected sends no frame; the hello says
@@ -563,7 +563,7 @@ describe('the wiring, live', () => {
   it('reads a strip and the games again when a game moves outlets', async () => {
     const stream = controlledStream()
     const { stripReads, gamesReads } = serveStrips(stream)
-    renderAt('/strips/D1')
+    renderAt('/outlets/D1')
     await screen.findByRole('heading', { level: 1, name: 'Row 1' })
     await connect(stream)
     vi.useFakeTimers({ shouldAdvanceTime: true })

@@ -8,7 +8,7 @@ import { FittedName } from '@/components/FloorMap'
 import { TILE_TEXT, useTileRoom } from '@/components/tileRoom'
 
 /**
- * The hub's room, drawn to say where the strips are (docs/app-v2/
+ * The hub's room on Outlets, drawn to say where the strips are (docs/app-v2/
  * outlet_assignment.md, "Strips"): each strip a line through its games in
  * outlet order, and every game a link to its strip. Colour carries status
  * everywhere else, and here the tiles say only which strip, so they are

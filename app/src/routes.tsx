@@ -7,7 +7,7 @@ import { Games } from '@/screens/Games'
 import { NotFound } from '@/screens/NotFound'
 import { States } from '@/screens/States'
 import { Strip } from '@/screens/Strip'
-import { Strips } from '@/screens/Strips'
+import { Outlets } from '@/screens/Outlets'
 
 export const routes: RouteObject[] = [
   {
@@ -20,8 +20,8 @@ export const routes: RouteObject[] = [
       { path: 'machines', loader: ({ request }) => replace(`/games${new URL(request.url).search}`) },
       { path: 'm/:assetId', element: <Game /> },
       { path: 'floor-map/edit', element: <FloorMapEditor /> },
-      { path: 'strips', element: <Strips /> },
-      { path: 'strips/:deviceId', element: <Strip /> },
+      { path: 'outlets', element: <Outlets /> },
+      { path: 'outlets/:deviceId', element: <Strip /> },
       // The states gallery is a development tool, left out of production builds.
       ...(import.meta.env.DEV ? [{ path: '_states', element: <States /> }] : []),
       { path: '*', element: <NotFound /> },

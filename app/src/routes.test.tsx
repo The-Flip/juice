@@ -75,18 +75,18 @@ describe('the shell', () => {
     expect(within(nav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
   })
 
-  it('has Strips in the bar for someone signed in, and not for a visitor', async () => {
+  it('has Outlets in the bar for someone signed in, and not for a visitor', async () => {
     stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'authenticated', capabilities: [], name: 'Dana', email: 'dana@example.org' })))
     const signedIn = renderAt('/no-such-screen')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    expect(await within(nav).findByRole('link', { name: 'Strips' })).toHaveAttribute('href', '/strips')
+    expect(await within(nav).findByRole('link', { name: 'Outlets' })).toHaveAttribute('href', '/outlets')
     signedIn.unmount()
 
     stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
     renderAt('/no-such-screen')
     const visitorNav = await screen.findByRole('navigation', { name: 'Main' })
     await screen.findByRole('link', { name: 'Sign in' })
-    expect(within(visitorNav).queryByRole('link', { name: 'Strips' })).toBeNull()
+    expect(within(visitorNav).queryByRole('link', { name: 'Outlets' })).toBeNull()
   })
 
   it('says loudly when a session has ended, with Sign in again', async () => {

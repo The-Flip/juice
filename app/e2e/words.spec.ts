@@ -26,7 +26,7 @@ async function expectNoMachines(page: Page, what: string) {
 }
 
 test('no screen says machine, signed in or not', async ({ page, context }) => {
-  const SCREENS = ['/app/', '/app/?game=M0003', '/app/?game=M0101', '/app/games', '/app/games?q=xyzzy', '/app/m/M0003', '/app/m/M0008', '/app/m/NOPE', '/app/strips', `/app/strips/E2ESTRIP00${'0'.repeat(24)}`, '/app/strips/NOPE', '/app/no-such-screen', '/app/_states']
+  const SCREENS = ['/app/', '/app/?game=M0003', '/app/?game=M0101', '/app/games', '/app/games?q=xyzzy', '/app/m/M0003', '/app/m/M0008', '/app/m/NOPE', '/app/outlets', `/app/outlets/E2ESTRIP00${'0'.repeat(24)}`, '/app/outlets/NOPE', '/app/no-such-screen', '/app/_states']
   const visit = async (path: string) => {
     await page.goto(path)
     // Settled: the page's own heading is up, and nothing is still loading
