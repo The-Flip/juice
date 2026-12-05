@@ -1,4 +1,5 @@
-import { Outlet, useHref, useLocation } from 'react-router'
+import { useLayoutEffect, useRef } from 'react'
+import { Outlet, useHref, useLocation, useNavigationType } from 'react-router'
 import { rememberSignedIn, useSession } from '@/api/me'
 import { Header } from '@/components/Header'
 import { LoadError } from '@/components/LoadError'
@@ -20,6 +21,7 @@ export function Shell() {
   const location = useLocation()
   // The full path, /app/ included: /login and /logout send the browser back here.
   const here = useHref(location)
+  useTopOnArrival(location.pathname)
   // A retry of a load that never succeeded goes back to `pending` (TanStack
   // Query v5 clears the error), so keep the error up while it runs rather than
   // letting it blink away and back.
@@ -45,4 +47,22 @@ export function Shell() {
       <NavBar />
     </div>
   )
+}
+
+/**
+ * A tap that leads to another page arrives at its top, so it's clear which
+ * page this is; the browser would otherwise keep the last page's place.
+ * The browser's back or forward leaves the place to the browser (a page's own
+ * "‹ Outlets" link is a new visit, and arrives at the top), and the same page
+ * with something else in its address (a sheet opened) stays where it is.
+ */
+function useTopOnArrival(pathname: string) {
+  const navigationType = useNavigationType()
+  // The page last shown, not just the navigation type: a sheet opened after going back is a new visit to the same page, and must not scroll.
+  const shown = useRef(pathname)
+  useLayoutEffect(() => {
+    if (shown.current === pathname) return
+    shown.current = pathname
+    if (navigationType !== 'POP') window.scrollTo(0, 0)
+  }, [pathname, navigationType])
 }

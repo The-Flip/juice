@@ -62,6 +62,24 @@ test('tapping a game on the map opens its strip', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Row 1' })).toBeVisible()
 })
 
+test('a strip tapped to, from far down the list, opens at its top, and the bottom bar goes to the top of its page', async ({ page }) => {
+  await page.goto('/app/outlets')
+  await signIn(page)
+  const row5 = strips(page).getByRole('link', { name: /^Row 5/ })
+  await row5.scrollIntoViewIfNeeded()
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  await row5.click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Row 5' })).toBeVisible()
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+
+  // Down the list again, and Outlets in the bottom bar goes back to the top of it.
+  await navBar(page).getByRole('link', { name: 'Outlets' }).click()
+  await row5.scrollIntoViewIfNeeded()
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  await navBar(page).getByRole('link', { name: 'Outlets' }).click()
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+})
+
 test('a strip shows its outlets, and an outlet its game', async ({ page }) => {
   await page.goto(ROW_1)
   await signIn(page)

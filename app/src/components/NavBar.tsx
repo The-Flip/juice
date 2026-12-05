@@ -8,7 +8,9 @@ import { useSession } from '@/api/me'
  * lit on the pages under it: a game's page is under Games, a strip's under
  * Outlets. Outlets are wiring, which a visitor is never shown, so their
  * button is there only for someone signed in. Its height is `--nav-bar` in
- * src/index.css: change one, change the other.
+ * src/index.css: change one, change the other. A button always goes to the
+ * top of its page, even the page already showing: the way back up from far
+ * down a list.
  */
 export function NavBar() {
   const home = useMatch('/')
@@ -30,9 +32,14 @@ export function NavBar() {
 }
 
 function Item({ to, icon: Icon, label, current }: { to: string; icon: LucideIcon; label: string; current: boolean }) {
+  // Another page arrives at its top by itself (the shell); this one has to be taken there.
+  const showing = useMatch(to) !== null
   return (
     <Link
       to={to}
+      onClick={() => {
+        if (showing) window.scrollTo(0, 0)
+      }}
       aria-current={current ? 'page' : undefined}
       className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-sm text-muted-foreground aria-[current=page]:font-semibold aria-[current=page]:text-foreground"
     >

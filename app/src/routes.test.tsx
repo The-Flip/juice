@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { rememberSignedIn } from './api/me'
@@ -164,6 +164,35 @@ describe('the shell', () => {
     stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
     renderAt('/no-such-screen')
     expect(await screen.findByRole('heading', { name: 'No such page' })).toBeInTheDocument()
+  })
+
+  it('goes to the top of a page when its own button in the bottom bar is tapped', async () => {
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    renderAt('/games?q=bl')
+    const games = within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Games' })
+    await userEvent.click(games)
+    expect(scrollTo).toHaveBeenCalledWith(0, 0)
+    scrollTo.mockRestore()
+  })
+
+  it('arrives at the top of a page tapped to, and leaves the place alone going back or opening a sheet', async () => {
+    stubServer(vi.fn<typeof fetch>(async () => json({ audience: 'anonymous', capabilities: [] })))
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const { router } = renderAt(SHELL_ONLY)
+    await screen.findByRole('link', { name: 'Sign in' })
+    // Arriving fresh: where the browser put it.
+    expect(scrollTo).not.toHaveBeenCalled()
+
+    await act(() => router.navigate('/elsewhere'))
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0)
+
+    // Back: the browser puts the page back where it was.
+    await act(() => router.navigate(-1))
+    // The same page with a sheet open over it: the page stays put.
+    await act(() => router.navigate(`${SHELL_ONLY}?game=M0001`))
+    expect(scrollTo).toHaveBeenCalledOnce()
+    scrollTo.mockRestore()
   })
 })
 
