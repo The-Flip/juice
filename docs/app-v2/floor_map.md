@@ -32,7 +32,10 @@ this document wins.
   or a screen held upright, Needs attention sits above it and pushes it down;
   the page scrolls. People scan and scroll; a map shrunk to fit beside a list
   of problems loses its tap targets. The map on its own should fit within one
-  screen's height on a phone and a tablet.
+  screen's height on a phone and a tablet. That height is the screen's with
+  the browser's address bar showing, which doesn't change as the page
+  scrolls: Chrome slides the bar away and back, and a map sized to what is
+  showing grew and shrank with it, jumping the page.
 - **On a wide screen held sideways** (one of those, landscape: the front-desk
   tablet, a desktop), Needs attention, the counts and the key, and Open and
   close sit in a column beside the map, so the whole floor and what needs

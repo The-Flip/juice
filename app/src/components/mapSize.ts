@@ -11,6 +11,9 @@ import { rowSizes } from '@/domain/floorMap'
 // game gets an equal share of what's left after the gaps between rows, within
 // limits: no smaller than a finger can still pick out on the smallest phone,
 // no larger than a tile wants to be on a big screen. A row without one gets half.
+// The screen is as it is with the browser's address bar showing (svh): Chrome
+// slides that bar away and back as the page scrolls, and rows sized from what
+// is showing (dvh) grew and shrank with it, jumping the page.
 const CHROME = '144px'
 const ROW_MIN = '30px'
 const ROW_MAX = '4.5rem'
@@ -34,7 +37,7 @@ export function mapSize(layout: Layout): CSSProperties {
   const units = rowSizes(layout).reduce((sum, size) => sum + (size === 'game' ? 1 : 0.5), 0)
   const gaps = `${GAP * (layout.rows - 1)}px`
   return {
-    '--game-row': `clamp(${ROW_MIN}, calc((100dvh - ${CHROME} - ${gaps}) / ${units}), ${ROW_MAX})`,
+    '--game-row': `clamp(${ROW_MIN}, calc((100svh - ${CHROME} - ${gaps}) / ${units}), ${ROW_MAX})`,
     '--map-width': `min(calc((${units} * var(--game-row) + ${gaps} + ${WALLS}) * ${MOST_WIDTH}), ${MOST_ACROSS})`,
   } as CSSProperties
 }

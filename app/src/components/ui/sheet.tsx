@@ -37,7 +37,7 @@ function SheetContent({ className, children, ...props }: React.ComponentProps<ty
           opener.current?.focus({ preventScroll: true })
         }}
         className={cn(
-          'fixed inset-x-0 bottom-(--nav-bar) z-50 mx-auto flex outline-none max-h-[50dvh] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-t-lg border border-b-0 bg-background p-4 md:text-lg data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom',
+          'fixed inset-x-0 bottom-(--nav-bar) z-50 mx-auto flex outline-none max-h-[50svh] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-t-lg border border-b-0 bg-background p-4 md:text-lg data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom',
           className,
         )}
         {...props}
