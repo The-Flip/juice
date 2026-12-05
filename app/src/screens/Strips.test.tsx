@@ -157,6 +157,20 @@ describe('Strips', () => {
     expect(screen.getByText('2 strips and 1 plug of its own. 2 outlets have no game.')).toBeInTheDocument()
   })
 
+  it('lights a strip’s games when a game of it is pointed at, and lets go when the pointer leaves', async () => {
+    serve(viewer)
+    renderAt('/strips')
+    const map = await screen.findByRole('list', { name: 'Floor map' }, { timeout: 3000 })
+    const blackout = within(map).getByRole('link', { name: 'Blackout, Art row, outlet 1' })
+    const duck = within(map).getByRole('link', { name: 'Duck Locker, a plug of its own' })
+    expect(blackout).not.toHaveAttribute('data-lit')
+    await userEvent.hover(blackout)
+    expect(blackout).toHaveAttribute('data-lit')
+    expect(duck).not.toHaveAttribute('data-lit')
+    await userEvent.unhover(blackout)
+    expect(blackout).not.toHaveAttribute('data-lit')
+  })
+
   it('links every game on the map to its strip', async () => {
     serve(viewer)
     renderAt('/strips')

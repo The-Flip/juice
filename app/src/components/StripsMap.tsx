@@ -12,9 +12,10 @@ import { TILE_TEXT, useTileRoom } from '@/components/tileRoom'
  * outlet_assignment.md, "Strips"): each strip a line through its games in
  * outlet order, and every game a link to its strip. Colour carries status
  * everywhere else, and here the tiles say only which strip, so they are
- * neutral. With `focus`, one strip's games are dark and numbered by outlet
- * and the rest faded; `lit` darkens one strip's games, as pointing at its
- * row in the list does.
+ * neutral, and a little see-through, so the lines show past them. With
+ * `focus`, one strip's games are dark and numbered by outlet and the rest
+ * faded. Pointing at a game lights its strip, as pointing at the strip's
+ * row in the list does (`lit`): its games edged in black, and its line green.
  */
 export function StripsMap({
   layout,
@@ -28,18 +29,24 @@ export function StripsMap({
   lit?: string | null
 }) {
   const list = useRef<HTMLUListElement>(null)
+  // The strip of the game the pointer is on, if any: before the list's.
+  const [pointedAt, setPointedAt] = useState<string | null>(null)
+  const lighted = pointedAt ?? lit
   const room = useTileRoom(list, layout.columns)
   const names = useMemo(() => tileNames(layout.places), [layout.places])
   const onStrip = useMemo(() => gamesOnStrips(strips), [strips])
+  // On a strip's page, its own line, and the line of the strip pointed at.
   const lines = useMemo(
     () =>
-      (focus ? [focus] : strips.filter((strip) => !isPlug(strip))).map((strip) => ({
-        deviceId: strip.device_id,
-        games: stripLine(strip, layout.places),
-      })),
-    [focus, strips, layout.places],
+      (focus ? strips.filter((strip) => strip.device_id === focus.device_id || strip.device_id === lighted) : strips)
+        .filter((strip) => !isPlug(strip))
+        .map((strip) => ({ deviceId: strip.device_id, games: stripLine(strip, layout.places) })),
+    [focus, lighted, strips, layout.places],
   )
-  const drawn = useLines(list, lines)
+  // Measured after the lines change, so for a moment it can hold one that
+  // should be gone (the pointer has left its strip): draw only those wanted now.
+  const measured = useLines(list, lines)
+  const drawn = measured.filter((line) => lines.some((wanted) => wanted.deviceId === line.deviceId))
   const sizes = rowSizes(layout)
   const style = {
     ...mapSize(layout),
@@ -64,22 +71,24 @@ export function StripsMap({
               room={room}
               on={onStrip.get(place.asset_id) ?? null}
               focus={focus}
-              lit={lit}
+              lit={lighted}
+              onPoint={setPointedAt}
             />
           </li>
         ))}
       </ul>
       {/* Under the tiles, over the floor: a line shows between them, not across their names. */}
       <svg aria-hidden className="pointer-events-none absolute inset-0 z-[1] size-full overflow-visible">
-        {drawn.map((line) => (
+        {/* The lit one last, so it is drawn over any it crosses. */}
+        {[...drawn.filter((line) => line.deviceId !== lighted), ...drawn.filter((line) => line.deviceId === lighted)].map((line) => (
           <polyline
             key={line.deviceId}
             points={line.points}
             fill="none"
             strokeLinecap="round"
             strokeLinejoin="round"
-            className={focus || line.deviceId === lit ? 'stroke-foreground' : 'stroke-muted-foreground/60'}
-            strokeWidth={focus || line.deviceId === lit ? 3 : 2}
+            className={line.deviceId === lighted ? 'stroke-wire' : focus ? 'stroke-foreground' : 'stroke-muted-foreground/70'}
+            strokeWidth={line.deviceId === lighted || focus ? 3 : 2}
           />
         ))}
       </svg>
@@ -112,6 +121,7 @@ function StripTile({
   on,
   focus,
   lit,
+  onPoint,
 }: {
   place: Place
   name: string
@@ -119,29 +129,38 @@ function StripTile({
   on: OnStrip | null
   focus: Strip | null
   lit: string | null
+  onPoint: (deviceId: string | null) => void
 }) {
   const spoken = place.name ?? place.asset_id
   if (!on) {
     // On no strip: a game juice has no outlet for. On the map, for finding your way.
     return (
-      <span data-tile className={`${TILE} border-dashed border-input text-muted-foreground ${focus ? 'opacity-50' : ''}`}>
+      <span data-tile className={`${TILE} border-dashed border-input bg-background/40 text-muted-foreground ${focus ? 'opacity-50' : ''}`}>
         <FittedName name={name} room={room} />
         <span className="sr-only">{spoken}, on no strip</span>
       </span>
     )
   }
-  const mine = focus?.device_id === on.strip.device_id || lit === on.strip.device_id
+  const mine = focus?.device_id === on.strip.device_id
+  const lighted = lit === on.strip.device_id
   const where = whereOnStrip(on.strip, on.outlet)
+  // Lit, a heavy black edge on its own see-through face: a dark face would hide the green line.
+  const look = mine
+    ? 'border-foreground bg-foreground/85 text-background'
+    : lighted
+      ? 'border-foreground bg-background/75 ring-3 ring-inset ring-foreground'
+      : `border-input bg-background/75 ${focus ? 'opacity-50' : ''}`
   return (
     <Link
       to={stripPath(on.strip.device_id)}
       data-tile
       data-game={place.asset_id}
-      className={`${TILE} relative outline-offset-1 focus-visible:outline-2 focus-visible:outline-ring ${
-        mine ? 'border-foreground bg-foreground text-background' : `border-input bg-background ${focus ? 'opacity-50' : ''}`
-      }`}
+      data-lit={lighted || undefined}
+      onPointerEnter={() => onPoint(on.strip.device_id)}
+      onPointerLeave={() => onPoint(null)}
+      className={`${TILE} relative outline-offset-1 focus-visible:outline-2 focus-visible:outline-ring ${look}`}
     >
-      {focus && mine && on.outlet !== null && (
+      {(mine || (focus && lighted)) && on.outlet !== null && (
         <span aria-hidden className="absolute top-0 left-0.5 text-[0.625rem] leading-tight font-bold">
           {on.outlet}
         </span>
