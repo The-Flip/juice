@@ -4,6 +4,7 @@ import { getJson, isJuiceAnswer } from '@/api/client'
 import { EVENTS_KEY, gameEventsKey } from '@/api/events'
 import { FLOOR_MAP_KEY } from '@/api/floorMap'
 import type { FloorMap, InfrastructureList } from '@/api/schema'
+import { STRIPS_KEY } from '@/api/strips'
 import { startFloorStream } from './connection'
 import { useFloor } from './store'
 
@@ -27,6 +28,8 @@ export function useFloorStream() {
             .fetchQuery({ queryKey: ['infrastructure'], queryFn: () => getJson<InfrastructureList>('/api/v2/infrastructure'), staleTime: 0 })
             .then((read) => useFloor.getState().takeUnreachableRead(read.infrastructure, heardBefore))
             .catch((error: unknown) => console.error('juice: re-reading what juice can’t reach failed', error))
+          // The strips (signed in only), likewise: their failure is their screen's to show.
+          void queryClient.invalidateQueries({ queryKey: STRIPS_KEY })
           return queryClient.refetchQueries(
             { queryKey: ['games'], type: 'active', predicate: (query) => !isJuiceAnswer(query.state.error) },
             { throwOnError: true },
@@ -51,6 +54,8 @@ export function useFloorStream() {
             // hub); caught so a change to that can't go unhandled.
             .catch((error: unknown) => console.error('juice: asking for the floor map again failed', error))
         },
+        // A strip renamed, or a game moved outlets: the strips as read are out of date.
+        () => void queryClient.invalidateQueries({ queryKey: STRIPS_KEY }),
       ),
     [queryClient],
   )

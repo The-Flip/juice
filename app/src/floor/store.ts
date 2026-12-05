@@ -169,6 +169,22 @@ export function useGameNow(read: Game): Game {
   return withLive(read, useFloor((state) => state.live[read.asset_id]))
 }
 
+/**
+ * An outlet as it is now: its game's status and draw as the stream last said,
+ * else as read. An outlet with no game is as read: ticks are per game.
+ */
+export function useOutletNow(outlet: { machine: { asset_id: string } | null; status: Status; draw_watts: number | null }): {
+  status: Status
+  draw_watts: number | null
+} {
+  const assetId = outlet.machine?.asset_id ?? null
+  const live = useFloor(useShallow((state) => {
+    const tick = assetId === null ? undefined : state.live[assetId]
+    return tick ? { status: tick.status, draw_watts: tick.draw_watts } : null
+  }))
+  return live ?? { status: outlet.status, draw_watts: outlet.draw_watts }
+}
+
 export function useConnection(): Connection {
   return useFloor((state) => state.connection)
 }

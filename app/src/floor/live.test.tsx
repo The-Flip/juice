@@ -480,3 +480,68 @@ describe('the live floor', () => {
     await vi.waitFor(() => expect(status).toHaveTextContent('As of 2:30 PM'))
   })
 })
+
+describe('the wiring, live', () => {
+  const operator = { audience: 'control_power', capabilities: ['control_power'], name: 'Dana', email: 'dana@example.org' }
+  const strip = (name: string) => ({
+    device_id: 'D1',
+    name,
+    named: true,
+    kasa_name: null,
+    status: 'reachable',
+    since: null,
+    circuit_id: null,
+    sort_order: null,
+    draw_watts: 0,
+    unmeasured_outlets: 0,
+    outlets: [],
+  })
+
+  function serveStrips(stream: ReturnType<typeof controlledStream>) {
+    const stripReads = vi.fn<() => Promise<Response>>(async () => json({ strips: [strip('Row 1')] }))
+    const gamesReads = vi.fn<() => Promise<Response>>(async () => json({ machines: [whirlwind] }))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const url = String(input)
+        if (url === '/api/v2/me') return json(operator)
+        if (url === '/api/v2/strips') return stripReads()
+        if (url === '/api/v2/machines') return gamesReads()
+        if (url === '/api/v2/floor-map') return json(floorMap(1, 1))
+        if (url === '/api/v2/infrastructure') return json({ infrastructure: [] })
+        if (url === '/api/v2/stream') return stream.response
+        throw new Error(`unexpected fetch: ${url}`)
+      }),
+    )
+    return { stripReads, gamesReads }
+  }
+
+  it('reads the strips again when one is renamed', async () => {
+    const stream = controlledStream()
+    const { stripReads } = serveStrips(stream)
+    renderAt('/strips')
+    await screen.findByText('Row 1')
+    await connect(stream)
+
+    stripReads.mockImplementation(async () => json({ strips: [strip('Art row')] }))
+    act(() => stream.send({ type: 'strip', seq: 2, device_id: 'D1' }))
+    expect(await screen.findByText('Art row')).toBeInTheDocument()
+  })
+
+  it('reads a strip and the games again when a game moves outlets', async () => {
+    const stream = controlledStream()
+    const { stripReads, gamesReads } = serveStrips(stream)
+    renderAt('/strips/D1')
+    await screen.findByRole('heading', { level: 1, name: 'Row 1' })
+    await connect(stream)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const games = gamesReads.mock.calls.length
+
+    stripReads.mockImplementation(async () => json({ strips: [strip('Moved')] }))
+    act(() => stream.send({ type: 'assignments', seq: 2 }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Moved' })).toBeInTheDocument()
+    // A game's strip and outlet come from the game reads; re-reads are at least five seconds apart.
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    await vi.waitFor(() => expect(gamesReads.mock.calls.length).toBeGreaterThan(games))
+  })
+})

@@ -84,7 +84,7 @@ function keepsItOpen(target: EventTarget | null): boolean {
 export function GameSheetBody({ tile, readAt }: { tile: Tile; readAt: number }) {
   switch (tile.kind) {
     case 'monitored':
-      return <MonitoredContents game={tile.game} readAt={readAt} />
+      return <GameSheetGame game={tile.game} readAt={readAt} />
     case 'not_monitored':
       return (
         <>
@@ -102,9 +102,10 @@ export function GameSheetBody({ tile, readAt }: { tile: Tile; readAt: number }) 
 /**
  * A juice game: its status, live, where it is plugged in for someone signed
  * in, and the game page's On, Off and Reboot, at the bottom within reach
- * of a thumb. `readAt` is when the games were read.
+ * of a thumb. `readAt` is when the games were read. Also a strip's outlet's
+ * sheet, for the game on it: the same game, the same buttons.
  */
-function MonitoredContents({ game: read, readAt }: { game: Game; readAt: number }) {
+export function GameSheetGame({ game: read, readAt }: { game: Game; readAt: number }) {
   const game = useGameNow(read)
   const now = useNow()
   const since = statusSinceText(game, now)

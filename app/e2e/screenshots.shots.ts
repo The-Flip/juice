@@ -14,6 +14,12 @@ const SCREENS = [
   { name: 'game-unreachable', path: '/app/m/M0008' },
   { name: 'game-unknown', path: '/app/m/NOPE' },
   { name: 'floor-map-edit', path: '/app/floor-map/edit' },
+  { name: 'strips', path: '/app/strips' },
+  // Row 1: Blackout No draw and Comet Abandoned (`--with-problems`).
+  { name: 'strip', path: `/app/strips/E2ESTRIP00${'0'.repeat(24)}` },
+  // Row 2: unreachable (`--with-problems`).
+  { name: 'strip-unreachable', path: `/app/strips/E2ESTRIP01${'0'.repeat(24)}` },
+  { name: 'strip-unknown', path: '/app/strips/NOPE' },
   { name: 'not-found', path: '/app/no-such-screen' },
   { name: 'states', path: '/app/_states' },
 ]

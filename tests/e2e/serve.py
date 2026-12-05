@@ -272,6 +272,15 @@ def _lay_on_flipfix_roster(state: FloorState) -> None:
     state.flipfix_machines = roster  # type: ignore[assignment]
 
 
+def _lay_on_kasa_names(state: FloorState) -> None:
+    """What the Kasa app calls each strip, as tap's roster would say: the
+    first six strips have one, the last two (and the one-outlet plugs) don't,
+    so a screen shows both cases."""
+    strips = sorted({dev for dev, child, _alias in state.plugs.values() if child})
+    for i, dev in enumerate(strips[:6]):
+        state.strip_aliases[dev] = f"Power Strip_E2E{i + 1}"
+
+
 async def _readings_ticker(state: FloorState) -> None:
     """Stand in for the live projection's ~1 Hz SSE publish so live tiles/sparklines update
     and the power-control pending state reconciles. Reuses the real snapshot+publish
@@ -315,6 +324,7 @@ async def _run(
         hydrate_assignments(state, store)  # plugs/assignments/strips/circuits/locks from DB
         _lay_on_years(state)  # what FlipFix's roster would say
         _lay_on_flipfix_roster(state)  # names for the floor map, incl. games juice can't control
+        _lay_on_kasa_names(state)  # what the Kasa app calls the strips, as tap would say
         _load_calibrations(state, store)  # per-plug calibrations for the live state band
         seed_buffers(state, store)  # sparkline ring buffers from recent readings
         _snapshot_plug_readings(state, store)  # current power/on-off for the tiles

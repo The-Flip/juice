@@ -260,6 +260,13 @@ The agreed design ("Strips" above), without moving, freeing or filling.
   `seed.py` gives some of them one.
 - Docs: IA §2 (strips at depth 1, `/strips/:device_id` replacing
   `/power/strips/:device_id`) and §3 item 1's bar.
+- **Built (December 2026), with what it left out:** the flag for a game on
+  two outlets, which comes with its fix ("Choose one") in step 7; the
+  strip's circuit, since a strip carries only its id and nothing to call it;
+  and a draw total that moves with the rows (it is the strip as last read,
+  every 15 s, while the rows' games are live). The strip's page reads the
+  same `GET /api/v2/strips` as the list, not `/strips/{device_id}`, so the two
+  never disagree.
 
 ### 3. Server: switching any outlet
 

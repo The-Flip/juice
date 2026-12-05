@@ -26,12 +26,16 @@ const STEADY_MS = 10_000
  * read again. `floorMapMayHaveChanged` is told the saved layout's version when
  * the stream says someone saved the floor map, which is otherwise read only
  * once; and null on every hello and after missed frames, since a save made
- * while this client wasn't listening sends it no frame.
+ * while this client wasn't listening sends it no frame. `wiringChanged` is
+ * told when a strip is renamed or a game moves outlets, so what the screen
+ * read of the strips can be read again; a move re-reads the games as well,
+ * whose strip and outlet it changes.
  */
 export function startFloorStream(
   resync: () => Promise<unknown>,
   commandEnded: (assetId: string) => void,
   floorMapMayHaveChanged: (version: string | null) => void,
+  wiringChanged: () => void,
 ): () => void {
   const stop = new AbortController()
   const floor = useFloor.getState()
@@ -93,6 +97,11 @@ export function startFloorStream(
     // a command does when it ends; there is no tick to carry it. Read both again.
     if (frame.type === 'lock') {
       commandEnded(frame.asset_id)
+      requestResync()
+    }
+    if (frame.type === 'strip') wiringChanged()
+    if (frame.type === 'assignments') {
+      wiringChanged()
       requestResync()
     }
     if (frame.type === 'floor_map') floorMapMayHaveChanged(frame.version)

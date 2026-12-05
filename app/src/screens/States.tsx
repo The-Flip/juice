@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { ApiError } from '@/api/client'
-import type { BulkOperation, FloorMap as Layout, OperationPlan, PowerEvent } from '@/api/schema'
+import type { BulkOperation, FloorMap as Layout, OperationPlan, Outlet, PowerEvent, Strip } from '@/api/schema'
 import type { Game } from '@/domain/games'
 import { FloorMap } from '@/components/FloorMap'
 import { GameSheetBody } from '@/components/GameSheet'
@@ -11,6 +11,8 @@ import { ActionsPanel } from '@/components/GameActions'
 import { GameRow } from '@/components/GameRow'
 import { SearchField, SearchResults, SortMenu } from '@/components/GameSearch'
 import { GameStatus } from '@/components/GameStatus'
+import { OutletContents, OutletRow, OutletSquares, StripThumb } from '@/components/StripParts'
+import { StripsMap } from '@/components/StripsMap'
 import { OpenAndClosePanel, PlanDetails } from '@/components/OpenAndClose'
 import { RecentList, Recently } from '@/components/RecentEvents'
 import { NotLiveBanner } from '@/components/NotLiveBanner'
@@ -114,6 +116,36 @@ export function States() {
         </Example>
         <Example label="not monitored by juice">
           <SheetExample tile={{ kind: 'not_monitored', place: { ...MAP_PLACE, name: 'The Sports Zone' } }} />
+        </Example>
+      </Section>
+      <Section title="Strips">
+        <Example label="the map: each strip a line through its games, outlet 1 first; a plug has no line; games on no strip dashed">
+          <StripsMap layout={MAP_EXAMPLE} strips={STRIP_EXAMPLES} />
+        </Example>
+        <Example label="the map on a strip’s page: its games dark and numbered by outlet, the rest faded">
+          <StripsMap layout={MAP_EXAMPLE} strips={STRIP_EXAMPLES} focus={STRIP_EXAMPLES[1]} />
+        </Example>
+        <Example label="a row’s pieces: where the strip is, and its outlets (dashed: no game)">
+          <div className="flex items-center gap-4 p-3">
+            <StripThumb layout={MAP_EXAMPLE} strip={STRIP_EXAMPLES[1]!} />
+            <OutletSquares strip={STRIP_EXAMPLES[1]!} />
+          </div>
+        </Example>
+        <Example label="outlets: a game in each status’s colour; no game, a spare’s label and a meaningful one; unreachable; a plug, not metered">
+          <ul className="divide-y">
+            {OUTLET_EXAMPLES.map((outlet) => (
+              <li key={outlet.plug_id}>
+                <OutletRow outlet={outlet} onOpen={ignore} />
+              </li>
+            ))}
+          </ul>
+        </Example>
+        <Example label="an outlet with no game, in its sheet">
+          <div className="relative flex max-w-md flex-col gap-3 rounded-t-lg border border-b-0 p-4">
+            <Sheet open>
+              <OutletContents outlet={OUTLET_EXAMPLES[OUTLET_EXAMPLES.length - 3]!} />
+            </Sheet>
+          </div>
         </Example>
       </Section>
       <Section title="Game row">
@@ -424,6 +456,63 @@ const MAP_EXAMPLE: Layout = {
   version: 'v1',
   unplaced: [],
 }
+
+function outletExample(plug: number, fields: Partial<Outlet>): Outlet {
+  return {
+    plug_id: plug,
+    alias: 'Unused',
+    status: 'off',
+    relay: 'off',
+    draw_watts: 0,
+    status_since: null,
+    has_emeter: true,
+    machine: null,
+    device_id: 'DA',
+    outlet: plug,
+    ...fields,
+  }
+}
+
+const OUTLET_EXAMPLES: Outlet[] = [
+  ...STATUSES.map((status, i) =>
+    outletExample(i + 1, {
+      outlet: (i % 6) + 1,
+      status,
+      relay: status === 'off' ? 'off' : status === 'unreachable' ? null : 'on',
+      draw_watts: status === 'off' || status === 'no_draw' ? 0 : status === 'unreachable' ? null : 120 + i * 10,
+      alias: `${statusLabel(status)} - S${i}`,
+      machine: { asset_id: `S${i}`, name: statusLabel(status) },
+    }),
+  ),
+  outletExample(20, { outlet: 5, alias: 'Unused 9b - 5' }),
+  outletExample(21, { outlet: 4, alias: 'West Neon', status: 'powered', relay: 'on', draw_watts: 38 }),
+  outletExample(22, { outlet: 2, status: 'unreachable', relay: null, draw_watts: null }),
+  outletExample(23, { outlet: null, has_emeter: false, draw_watts: null, status: 'powered', relay: 'on', alias: 'Duck Locker - M0037', machine: { asset_id: 'M0037', name: 'Duck Locker' } }),
+]
+
+function stripExample(deviceId: string, name: string, outlets: Outlet[]): Strip {
+  return {
+    device_id: deviceId,
+    name,
+    named: true,
+    kasa_name: null,
+    status: 'reachable',
+    since: null,
+    circuit_id: null,
+    sort_order: null,
+    draw_watts: 0,
+    unmeasured_outlets: 0,
+    outlets,
+  }
+}
+
+const onStrip = (n: number, assetId: string) => outletExample(n, { alias: assetId, machine: { asset_id: assetId, name: assetId } })
+
+const STRIP_EXAMPLES: Strip[] = [
+  stripExample('DA', 'Row 1', [onStrip(1, 'S0'), onStrip(2, 'S1'), onStrip(3, 'S2'), onStrip(4, 'S3'), outletExample(5, {}), outletExample(6, {})]),
+  stripExample('DB', 'Row 2', [onStrip(1, 'S4'), outletExample(2, {}), onStrip(3, 'S5'), onStrip(4, 'M0028'), outletExample(5, { alias: 'West Neon' }), outletExample(6, {})]),
+  stripExample('DP', 'Plug', [outletExample(9, { outlet: null, alias: 'S6', machine: { asset_id: 'S6', name: 'Abandoned' } })]),
+]
 
 const MAP_PLACE = { asset_id: 'M0018', column: 1, row: 1, name: 'Godzilla (Premium)', short_name: 'Godzilla' }
 

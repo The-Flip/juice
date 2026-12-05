@@ -36,7 +36,7 @@ Two refinements to the pure pattern, both deliberate:
   in it, in the same place. Nothing more than one *Back* from a spoke's top
   level.
 - **Back goes up, not back in time.** The hierarchy is stable, so Back from a
-  strip always goes to its circuit, however you arrived.
+  strip always goes to Strips, however you arrived.
 - **Every screen has a URL**, and games are addressed by `asset_id`
   (`/m/M0021`), never by outlet, so bookmarks survive a game moving.
 - **Search is on every screen** and finds games by name or asset tag. On the
@@ -57,33 +57,33 @@ Two refinements to the pure pattern, both deliberate:
                               │  search · needs attention│
                               │  open/close · floor now  │
                               └────────────┬─────────────┘
-      ┌──────────────┬──────────────┬──────┴───────┬──────────────┬──────────────┐
-      ▼              ▼              ▼              ▼              ▼              ▼
-  Games           Activity       Usage        Power & cost   Environment      About
-  /games          /activity      /usage        /power         /environment     /about
-      │              │                            │
-      ▼              ▼                            ├─ Energy by game
-   Game           Operation                       ├─ Cost  (staff)
-   /m/:asset_id   /activity/op/:id                └─ Circuits /power/circuits
-      │                                                 │
-      ├─ History    /m/:id/history                      ▼
-      ├─ Events     /m/:id/events                    Circuit  /power/circuits/:id
-      ├─ Incidents  /m/:id/incidents (overload)         │
-      └─ Wiring     /m/:id/wiring ──────────┐           ▼
-                                            └──────▶ Strip   /power/strips/:device_id
-                                                        │
-                                                        ▼
-                                                     Outlet  /power/outlets/:plug_id
+      ┌──────────────┬──────────────┬──────┴───────┬──────────────┬──────────────┬──────────────┐
+      ▼              ▼              ▼              ▼              ▼              ▼              ▼
+  Games           Strips         Activity       Usage        Power & cost   Environment      About
+  /games          /strips        /activity      /usage        /power         /environment     /about
+      │           (signed in)       │                            │
+      ▼              ▼              ▼                            ├─ Energy by game
+   Game           Strip          Operation                       ├─ Cost  (staff)
+   /m/:asset_id   /strips/        /activity/op/:id               └─ Circuits /power/circuits
+      │           :device_id ◀──────────────────────────────┐          │
+      ├─ History    /m/:id/history                          │          ▼
+      ├─ Events     /m/:id/events                           │       Circuit  /power/circuits/:id
+      ├─ Incidents  /m/:id/incidents (overload)             │          │
+      └─ Wiring     /m/:id/wiring ──────────────────────────┴──────────┘
 ```
+
+A strip has one address, `/strips/:device_id`, whether it is reached from
+Strips, a game's wiring or a circuit. An outlet has no screen of its own: it
+is a row of its strip, and opens a sheet there (`outlet_assignment.md`).
 
 Depth by audience:
 
 | Depth | Screens | Mainly for |
 |---|---|---|
 | 0 | Hub | Front desk, everyone |
-| 1 | Games, Game, Activity, Usage, Power & cost, Environment, About | Front desk (Game), maintainers, public |
+| 1 | Games, Game, Strips, Strip, Activity, Usage, Power & cost, Environment, About | Front desk (Game), maintainers (Strips), public |
 | 2 | Game history / events / incidents / wiring, Operation, Circuits | Maintainers, administrators |
-| 3–4 | Circuit → Strip → Outlet | Administrators |
+| 3 | Circuit | Administrators |
 
 ---
 
@@ -242,12 +242,29 @@ For administrators.
   electricity bill.
 - **Circuits** (`/power/circuits`): every circuit with its peak against its
   breaker rating, for planning additions and moves.
-- **Circuit** → **Strip** → **Outlet**: each level shows the same things
-  narrower (draw, peak, what is plugged in), down to a single outlet, its
-  alias and the game it is assigned to.
+- **Circuit** → **Strip**: each level shows the same things narrower (draw,
+  peak, what is plugged in). A circuit's strips lead to the strip's own page
+  under Strips (`/strips/:device_id`), whose outlets show their label and
+  the game on each.
 - **Assignment health**, at the Circuits level: untagged outlets drawing
   power, games on two outlets, outlets that have gone quiet. This is the
   web form of `juice doctor`.
+
+### Strips (`/strips`) — the wiring, signed in only
+
+For maintainers and administrators: where each strip is, what is on each of
+its outlets, and (later) putting games on outlets and switching outlets that
+have no game. A button in the bottom bar for anyone signed in; a visitor never
+sees it, since strips are wiring. The design is in `outlet_assignment.md`
+("Strips").
+
+- **Strips** (`/strips`): the floor map with each strip drawn as a line
+  through its games, then every strip from the top of the map down, then the
+  plugs with one outlet. No order to keep: a strip is placed by its games.
+- **Strip** (`/strips/:device_id`): whether juice can reach it, what the Kasa
+  app calls it, its outlets in order, and where it is on the map. An outlet
+  opens a sheet: the game on it with the game's own buttons, or what the
+  outlet is when it has none. Rename, for anyone who can control power.
 
 ### Environment (`/environment`)
 
