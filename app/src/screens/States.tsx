@@ -8,6 +8,7 @@ import { Sheet } from '@/components/ui/sheet'
 import { Header } from '@/components/Header'
 import { LoadError } from '@/components/LoadError'
 import { ActionsPanel } from '@/components/GameActions'
+import { OutletPanel } from '@/components/OutletActions'
 import { GameRow } from '@/components/GameRow'
 import { SearchField, SearchResults, SortMenu } from '@/components/GameSearch'
 import { GameStatus } from '@/components/GameStatus'
@@ -21,7 +22,7 @@ import { SessionEndedBanner } from '@/components/SessionEndedBanner'
 import { recentEntries, recentLoadProblem } from '@/domain/events'
 import { planText, startRefusalText, type HeardOperation, type OpenAndClose, type StopButton } from '@/domain/operations'
 import { lockRefusalText } from '@/domain/locks'
-import { commandLine, hasEnded, refusalText, type Kind, type Phase, type TrackedCommand } from '@/domain/commands'
+import { commandLine, hasEnded, refusalText, type Kind, type Line, type OutletActions, type Phase, type TrackedCommand } from '@/domain/commands'
 import { STATUSES, statusLabel, type Status } from '@/domain/status'
 import { floorTiles, type Tile } from '@/domain/floorMap'
 import { useNow } from '@/lib/useNow'
@@ -140,13 +141,16 @@ export function States() {
             ))}
           </ul>
         </Example>
-        <Example label="an outlet with no game, in its sheet">
-          <div className="relative flex max-w-md flex-col gap-3 rounded-t-lg border border-b-0 p-4">
-            <Sheet open>
-              <OutletContents outlet={OUTLET_EXAMPLES[OUTLET_EXAMPLES.length - 3]!} />
-            </Sheet>
-          </div>
-        </Example>
+        {OUTLET_SHEET_EXAMPLES.map(([label, actions, line]) => (
+          <Example key={label} label={`an outlet with no game, in its sheet: ${label}`}>
+            <div className="relative flex max-w-md flex-col gap-3 rounded-t-lg border border-b-0 p-4">
+              <Sheet open>
+                <OutletContents outlet={OUTLET_EXAMPLES[OUTLET_EXAMPLES.length - 3]!} />
+                <OutletPanel actions={actions} line={line} sending={false} onPress={ignore} />
+              </Sheet>
+            </div>
+          </Example>
+        ))}
       </Section>
       <Section title="Game row">
         <Example label="plain, long name, locked off, locked on, long name and locked">
@@ -576,6 +580,18 @@ const COMMAND_EXAMPLES: [string, Phase, Partial<TrackedCommand>][] = [
   ['someone else rebooting', 'dispatching', { kind: 'reboot', actor: 'sam@example.org' }],
   ['someone else’s failed', 'failed', { actor: 'sam@example.org', error: 'strip did not answer (after 6 attempts)' }],
   ['lost track (no word past the timeout)', 'lost', {}],
+]
+
+const OUTLET_ON: OutletActions = { kind: 'buttons', enabled: { turn_on: false, turn_off: true } }
+const OUTLET_BUSY: OutletActions = { kind: 'buttons', enabled: { turn_on: false, turn_off: false } }
+const OUTLET_SHEET_EXAMPLES: [string, OutletActions, Line | null][] = [
+  ['on, nothing under way', OUTLET_ON, null],
+  ['turning off', OUTLET_BUSY, commandLine(trackedExample('awaiting_relay', {}), 'dana@example.org')],
+  ['turned off', { kind: 'buttons', enabled: { turn_on: true, turn_off: false } }, commandLine(trackedExample('confirmed', {}), 'dana@example.org')],
+  ['failed', OUTLET_ON, commandLine(trackedExample('failed', { error: 'strip did not answer' }), 'dana@example.org')],
+  ['someone else turning it off', OUTLET_BUSY, commandLine(trackedExample('dispatching', { actor: 'sam@example.org' }), 'dana@example.org')],
+  ['refused', OUTLET_ON, { tone: 'problem', text: 'Couldn’t turn off: the collector is offline' }],
+  ['signed in without power control', { kind: 'not_allowed' }, null],
 ]
 
 function trackedExample(phase: Phase, over: Partial<TrackedCommand>): TrackedCommand {

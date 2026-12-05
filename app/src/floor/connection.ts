@@ -29,13 +29,16 @@ const STEADY_MS = 10_000
  * while this client wasn't listening sends it no frame. `wiringChanged` is
  * told when a strip is renamed or a game moves outlets, so what the screen
  * read of the strips can be read again; both re-read the games as well,
- * which say what strip and outlet each is on.
+ * which say what strip and outlet each is on. `outletCommandEnded` is told
+ * when a command on an outlet with no game ends: its status changes only in
+ * a read of the strips, since ticks are per game.
  */
 export function startFloorStream(
   resync: () => Promise<unknown>,
   commandEnded: (assetId: string) => void,
   floorMapMayHaveChanged: (version: string | null) => void,
   wiringChanged: () => void,
+  outletCommandEnded: () => void,
 ): () => void {
   const stop = new AbortController()
   const floor = useFloor.getState()
@@ -91,7 +94,10 @@ export function startFloorStream(
     if (frame.type === 'reading_tick') floor.takeTick(frame)
     if (frame.type === 'command') {
       floor.takeCommand(frame)
-      if (frame.asset_id !== null && hasEnded(frame.phase)) commandEnded(frame.asset_id)
+      if (hasEnded(frame.phase)) {
+        if (frame.asset_id === null) outletCommandEnded()
+        else commandEnded(frame.asset_id)
+      }
     }
     // A lock changes what the game offers and adds to what was done to it, as
     // a command does when it ends; there is no tick to carry it. Read both again.

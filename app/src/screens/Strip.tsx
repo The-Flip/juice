@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft } from 'lucide-react'
 import { Link, useParams } from 'react-router'
@@ -9,6 +9,7 @@ import { useSession } from '@/api/me'
 import { renameStrip, takeStrip, useStrips } from '@/api/strips'
 import { GameSheetGame } from '@/components/GameSheet'
 import { LoadError } from '@/components/LoadError'
+import { OutletActions } from '@/components/OutletActions'
 import { OutletContents, OutletRow, StripsNotShown } from '@/components/StripParts'
 import { StripsMap } from '@/components/StripsMap'
 import { Button } from '@/components/ui/button'
@@ -68,16 +69,28 @@ function Body({ deviceId, canRename }: { deviceId: string; canRename: boolean })
       </>
     )
   }
+  // Said again in an open outlet's sheet, which covers it: that outlet's status is as last read.
+  const readError = strips.isError ? <LoadError error={strips.error} retrying={strips.isFetching} /> : null
   return (
     <>
-      {strips.isError && <LoadError error={strips.error} retrying={strips.isFetching} />}
+      {readError}
       {/* Keyed: a sheet or a rename left open on one strip never carries over to the next. */}
-      <Details key={strip.device_id} strip={strip} strips={strips.data.strips} canRename={canRename} />
+      <Details key={strip.device_id} strip={strip} strips={strips.data.strips} canRename={canRename} readError={readError} />
     </>
   )
 }
 
-function Details({ strip, strips, canRename }: { strip: StripData; strips: readonly StripData[]; canRename: boolean }) {
+function Details({
+  strip,
+  strips,
+  canRename,
+  readError,
+}: {
+  strip: StripData
+  strips: readonly StripData[]
+  canRename: boolean
+  readError: ReactNode
+}) {
   const now = useNow()
   const games = useGames()
   const map = useFloorMap()
@@ -138,7 +151,20 @@ function Details({ strip, strips, canRename }: { strip: StripData; strips: reado
       <Sheet open={outlet !== null} onOpenChange={(isOpen) => isOpen || setOpen(null)}>
         {outlet && (
           <SheetContent>
-            {outlet.machine ? <OutletGame machine={outlet.machine} games={games} /> : <OutletContents outlet={outlet} />}
+            {outlet.machine ? (
+              <OutletGame machine={outlet.machine} games={games} />
+            ) : (
+              <>
+                {readError && (
+                  <div>
+                    {readError}
+                    <p className="px-4 pt-2 text-sm">This outlet’s status is as juice last read it, and may be out of date.</p>
+                  </div>
+                )}
+                <OutletContents outlet={outlet} />
+                <OutletActions outlet={outlet} />
+              </>
+            )}
           </SheetContent>
         )}
       </Sheet>

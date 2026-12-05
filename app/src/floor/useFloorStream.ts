@@ -55,6 +55,8 @@ export function useFloorStream() {
         },
         // A strip renamed, or a game moved outlets.
         () => stripsMayHaveChanged(queryClient),
+        // An outlet with no game switched: its status is in the strips' read.
+        () => stripsMayHaveChanged(queryClient),
       ),
     [queryClient],
   )
