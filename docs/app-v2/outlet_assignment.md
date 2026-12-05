@@ -101,9 +101,10 @@ From the prototype:
   button is disabled). The app can't see the cable, so it says "plug it in
   there as well".
 - **A game on two outlets** (Star Trip in the backup: the tile wall row and a
-  single plug) is flagged at the top with "Choose one", which clears the other
-  label. Today that state is a 409 `ambiguous_assignment` with "fix the Kasa
-  label" and nothing to fix it with.
+  single plug) is a data error, fixed by hand in the Kasa app (decided
+  December 2026). The app does not go out of its way for it: no flag and no
+  "Choose one". The game's own routes still answer 409
+  `ambiguous_assignment`.
 
 ### Rules the server keeps
 
@@ -265,8 +266,7 @@ The agreed design ("Strips" above), without moving, freeing or filling.
   `seed.py` gives some of them one.
 - Docs: IA §2 (strips at depth 1, `/outlets/:device_id` replacing
   `/power/strips/:device_id`) and §3 item 1's bar.
-- **Built (December 2026), with what it left out:** the flag for a game on
-  two outlets, which comes with its fix ("Choose one") in step 7; the
+- **Built (December 2026), with what it left out:** the
   strip's circuit, since a strip carries only its id and nothing to call it;
   and a draw total that moves with the rows (it is the strip as last read,
   every 15 s, while the rows' games are live). The strip's page reads the
@@ -295,6 +295,9 @@ route.
   for an outlet with no game have `machine: null`, as all on and all off's
   already do.
 - `api_v2.md` §6: "Outlets", beside "Power".
+- **Built (December 2026).** A double tap answers 202 with the same
+  `command_id`, as the game's route does, not 200. Switching by outlet does
+  not check for a game on two outlets, which is a data error.
 
 ### 4. App: On and Off for an outlet with no game
 
@@ -344,8 +347,7 @@ route.
 
 - **Routes**, `@access(Access.CONTROL)`:
   - `PUT /api/v2/outlets/{plug_id}/game` `{asset_id}`: put a game on this
-    outlet, moving it from wherever it is; on an outlet that already has it,
-    this clears its other outlets ("Choose one").
+    outlet, moving it from wherever it is.
   - `DELETE /api/v2/outlets/{plug_id}/game`: take the game off the floor,
     labelling the outlet `Unused`.
   - Taking the game off the floor map too is the app's second call, the
@@ -385,8 +387,7 @@ route.
 
 The first prototype's flows, in the outlet sheet: Move to another outlet,
 Take off the floor (with "Also take it off the floor map", ticked), Put a game
-on this outlet (every FlipFix game, those on an outlet saying where), and
-Choose one for a game on two outlets. Every change shows the labels it will
+on this outlet (every FlipFix game, those on an outlet saying where). Every change shows the labels it will
 write, before → after, then pending → done or failed from the `relabel`
 frames. The warnings: the game is on, the outlet's label means something,
 the name had to be shortened, the strip can't be reached (buttons disabled).

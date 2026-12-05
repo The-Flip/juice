@@ -565,6 +565,7 @@ RESPONSES: dict[str, Any] = {
     # 202; a 200 is `AlreadyThere` (below), told apart by the status.
     "POST /api/v2/machines/{asset_id}/power": CommandAccepted,
     "POST /api/v2/machines/{asset_id}/reboot": CommandAccepted,
+    "POST /api/v2/outlets/{plug_id}/power": CommandAccepted,
     # 200, the machine as it now stands.
     "PUT /api/v2/machines/{asset_id}/lock": Machine,
     "DELETE /api/v2/machines/{asset_id}/lock": Machine,

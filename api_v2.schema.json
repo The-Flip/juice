@@ -1974,6 +1974,9 @@
     "POST /api/v2/operations/{operation_id}/cancel": {
       "$ref": "#/$defs/CurrentOperation"
     },
+    "POST /api/v2/outlets/{plug_id}/power": {
+      "$ref": "#/$defs/CommandAccepted"
+    },
     "PUT /api/v2/floor-map": {
       "$ref": "#/$defs/FloorMap"
     },
