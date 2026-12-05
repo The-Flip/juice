@@ -184,10 +184,11 @@ December 2026:
 
 ## The build plan
 
-Five pull requests, in this order. Each is a slice in `app/CLAUDE.md`'s sense
+Seven pull requests, in this order. Each is a slice in `app/CLAUDE.md`'s sense
 (plan, test first, check, independent review, a person on a phone), and the
 server always lands before the screen that uses it. Steps 1–2 give staff
-strips with nothing changed about assignment; 3–5 add the label writes.
+strips with nothing changed about assignment; 3–4 switch any outlet on and
+off, game or not; 5–7 add the label writes.
 
 ### 1. Server: strips, typed and named
 
@@ -247,7 +248,8 @@ The agreed design ("Strips" above), without moving, freeing or filling.
 - **The outlet sheet**, for an outlet with a game: the hub sheet's body,
   taken out of `GameSheet` into a component that takes a `Game`, so the
   same status, lock note and `GameActions` appear. An open outlet's sheet
-  shows its status and label only, until step 5.
+  shows its status and label; its On and Off come in step 4, the label
+  actions in step 7.
 - **Rename**: a sheet with one field; refusals shown as `whyNotSaved` shows
   them.
 - Tests: Playwright first (list, map line, tap a game → its strip, rename,
@@ -259,7 +261,49 @@ The agreed design ("Strips" above), without moving, freeing or filling.
 - Docs: IA §2 (strips at depth 1, `/strips/:device_id` replacing
   `/power/strips/:device_id`) and §3 item 1's bar.
 
-### 3. tap: writing a label
+### 3. Server: switching any outlet
+
+Juice can already switch an outlet with no game: the bulk operations do
+("Spare outlet" in all on and all off), the command registry is keyed by
+outlet (`CommandRegistry`, `plug_id`, with `asset_id` null), and the
+stream's `command` frames already carry `plug_id`. What is missing is a
+route.
+
+- `POST /api/v2/outlets/{plug_id}/power` `{on}`, `@access(Access.CONTROL)`:
+  the machine route's checks and lifecycle by outlet (`writes.handle_power`'s
+  `_precheck` and `_delegate`, resolved by `plug_id` instead of asset id).
+  202 `CommandAccepted` / 200 `AlreadyThere`; 404 `unknown_outlet`; 409
+  `not_controllable`, `command_in_flight`. No reboot: an outlet with no game
+  has nothing to reboot, and a game's outlet reboots through the game.
+- **An outlet with a game is the same switch.** The route works on it too and
+  keeps the game's rules: refused while the game is locked (409 `machine_locked`),
+  and the command carries the game's `asset_id`, so the game's page, the hub
+  and its Recent see it as if pressed there. One switch, two ways to reach it.
+- The audit row names the outlet when there is no game; `power-events` rows
+  for an outlet with no game have `machine: null`, as all on and all off's
+  already do.
+- `api_v2.md` §6: "Outlets", beside "Power".
+
+### 4. App: On and Off for an outlet with no game
+
+- The open outlet's sheet gets **On** and **Off**, with the same pending →
+  confirmed / failed / refused as a game's, and its refusals' text.
+- **The floor store keys commands by game today** (`takeCommand` drops a
+  frame with no `asset_id`). It gains the outlet's commands, keyed by
+  `plug_id`, beside the game's, and the domain's command lifecycle
+  (`src/domain/commands.ts`) takes either key, so there is still one
+  lifecycle, not two.
+- An outlet with no game gets no ticks, so its status after a command comes
+  from re-reading the strip when the command ends (`confirmed` or `failed`),
+  as well as from the 15 s re-read.
+- An outlet with a game keeps the game's buttons (`GameActions`), which go
+  through the game's route; the app has no reason to use the outlet route
+  for it.
+- Tests: Playwright against `--interactive` (its `_FakePlug` switches any
+  outlet), Vitest for the store and the lifecycle by outlet, the states
+  gallery's open-outlet sheet in each phase.
+
+### 5. tap: writing a label
 
 - `set_alias` beside `turn_on`/`turn_off` in `tap/wire.py`'s `command`, with
   an `alias` field. `PowerDevice.set_alias(child_id, alias)` in
@@ -280,11 +324,11 @@ The agreed design ("Strips" above), without moving, freeing or filling.
 - **Then, by hand on bumper:** `tap alias` on a spare outlet to find the
   HS300's longest label, and `tap probe` to read it back. That figure goes in
   juice as `LABEL_MAX`.
-- **Deploy tap before juice's step 4.** Either order is safe: an old tap
+- **Deploy tap before juice's step 6.** Either order is safe: an old tap
   answers `set_alias` with "unknown command kind", which juice reports at
   once as a failure; a new tap is never sent one by an old juice.
 
-### 4. Server: moving, freeing and filling outlets
+### 6. Server: moving, freeing and filling outlets
 
 - **Routes**, `@access(Access.CONTROL)`:
   - `PUT /api/v2/outlets/{plug_id}/game` `{asset_id}`: put a game on this
@@ -325,7 +369,7 @@ The agreed design ("Strips" above), without moving, freeing or filling.
 - `api_v2.md` §6 gains "Outlets"; `domain_model.md` §2 "Assignment" loses
   "no manual assignment UI, by design" and says what replaced it.
 
-### 5. App: moving, freeing and filling, on a strip's page
+### 7. App: moving, freeing and filling, on a strip's page
 
 The first prototype's flows, in the outlet sheet: Move to another outlet,
 Take off the floor (with "Also take it off the floor map", ticked), Put a game
@@ -337,9 +381,5 @@ the name had to be shortened, the strip can't be reached (buttons disabled).
 
 ### Not in this plan
 
-- **On and Off for an outlet with no game.** The prototype has them (a neon
-  sign is switched too), but every power route and command in `/api/v2` is
-  keyed by game. It needs outlet-keyed commands on the server, and the app's
-  command lifecycle keyed by outlet. A step of its own, if wanted.
 - Labelling an outlet that isn't a game's ("West Neon"); the Kasa app does it.
 - Setting FlipFix's location when a game comes off the floor.
