@@ -298,6 +298,7 @@ describe('a strip', () => {
     await userEvent.click(within(within(sheet).getByRole('region', { name: 'Actions' })).getByRole('button', { name: 'Off' }))
     expect(await within(sheet).findByRole('alert')).toBeInTheDocument()
     expect(within(sheet).getByRole('button', { name: /Retry/ })).toBeInTheDocument()
+    expect(sheet).toHaveTextContent('This outlet’s status is as juice last read it, and may be out of date.')
   })
 
   it('tells someone without power control that they can’t switch an outlet', async () => {

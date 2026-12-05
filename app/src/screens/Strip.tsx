@@ -155,7 +155,12 @@ function Details({
               <OutletGame machine={outlet.machine} games={games} />
             ) : (
               <>
-                {readError}
+                {readError && (
+                  <div>
+                    {readError}
+                    <p className="px-4 pt-2 text-sm">This outlet’s status is as juice last read it, and may be out of date.</p>
+                  </div>
+                )}
                 <OutletContents outlet={outlet} />
                 <OutletActions outlet={outlet} />
               </>

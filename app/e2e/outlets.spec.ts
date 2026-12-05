@@ -102,6 +102,8 @@ test('an operator switches an outlet with no game off and on, and sees each conf
   // Found first, so the cleanup has it whatever happens after.
   const plug = (await outletFive(page)).plug_id
   const row = outlets(page).getByRole('button', { name: /^Outlet 5: Open/ })
+  // Set once the test has turned it back on itself: only a failure needs the cleanup.
+  let restored = false
   try {
     await expect(row).toContainText('powered')
     await row.click()
@@ -129,10 +131,11 @@ test('an operator switches an outlet with no game off and on, and sees each conf
     await expect(actions.getByRole('status')).toHaveText('Turned on')
     await page.keyboard.press('Escape')
     await expect(row).toContainText('powered')
+    restored = true
   } finally {
-    // On again even when the test fails, as the fixture had it; after any
-    // Off still under way, which refuses it. Never thrown: that would hide why the test failed.
-    await turnBackOn(page, plug)
+    // On again when the test failed, as the fixture had it. Never thrown:
+    // that would hide why the test failed.
+    if (!restored) await turnBackOn(page, plug)
   }
 })
 
@@ -147,28 +150,35 @@ async function outletFive(page: Page): Promise<{ plug_id: number; relay: 'on' | 
   return outlet
 }
 
+/**
+ * Sends On until juice takes it, through an Off still being sent (which
+ * refuses it), then waits for the relay to read on: a 202 is not done. Not
+ * judged from the relay first, which reads on while an Off is still on its
+ * way. Warns rather than throws.
+ */
 async function turnBackOn(page: Page, plug: number) {
   const until = Date.now() + 25_000
-  while (Date.now() < until) {
-    try {
-      // Already on (the test got that far): sending On anyway would leave a
-      // command in flight for whatever presses this outlet next.
-      if ((await outletFive(page)).relay === 'on') return
+  const warn = (why: unknown) => console.warn("could not turn Row 5's outlet 5 back on:", why)
+  try {
+    let sent = false
+    while (!sent && Date.now() < until) {
       const answer = await page.request.post(`/api/v2/outlets/${plug}/power`, { data: { on: true } })
-      if (answer.ok()) return
-      // Only an Off still under way passes; anything else won't by waiting.
-      const code = answer.status() === 409 ? ((await answer.json()) as { error?: { code?: string } }).error?.code : null
-      if (code !== 'command_in_flight') {
-        console.warn(`could not turn Row 5's outlet 5 back on: HTTP ${answer.status()} ${code ?? ''}`)
-        return
+      if (answer.ok()) sent = true
+      else {
+        // Only an Off still under way passes; anything else won't by waiting.
+        const code = answer.status() === 409 ? ((await answer.json()) as { error?: { code?: string } }).error?.code : null
+        if (code !== 'command_in_flight') return warn(`HTTP ${answer.status()} ${code ?? ''}`)
+        await page.waitForTimeout(1_000)
       }
-    } catch (error) {
-      console.warn("could not turn Row 5's outlet 5 back on", error)
-      return
     }
-    await page.waitForTimeout(1_000)
+    while (sent && Date.now() < until) {
+      if ((await outletFive(page)).relay === 'on') return
+      await page.waitForTimeout(500)
+    }
+    warn('not on after 25 s')
+  } catch (error) {
+    warn(error)
   }
-  console.warn("could not turn Row 5's outlet 5 back on: still busy after 25 s")
 }
 
 test('a strip can be renamed, and back', async ({ page }) => {
