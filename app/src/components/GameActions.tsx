@@ -47,7 +47,7 @@ export function GameActions({ game, readAt }: { game: Game; readAt: number }) {
   const me = session?.kind === 'signed_in' ? session.actor : null
   // The press is kept per game, not here: a sheet switched to another
   // game mid-press, and back, finds it still sending or answered.
-  const press = useLatestPress(game.asset_id)
+  const press = useLatestPress(pressKey(game.asset_id))
   // Kept per game for the same reason.
   const lockChange = useLatestLockChange(game.asset_id)
   const changingLock = lockChange?.answer === 'waiting'
@@ -229,7 +229,7 @@ const FOUR_ACROSS = 'min-h-12 gap-1 px-1 [&_svg:not([class*=size-])]:size-4'
  * Always there, so a screen reader announces each change. Flush right, and
  * grows upward over the name when a reason runs long.
  */
-function LineOver({ line }: { line: Line | null }) {
+export function LineOver({ line }: { line: Line | null }) {
   return (
     <output
       className={cn(
@@ -274,7 +274,8 @@ function AskLock({ name, mode, onConfirm }: { name: string; mode: 'on' | 'off'; 
   )
 }
 
-function Panel({ children }: { children: ReactNode }) {
+/** A note in place of the buttons. */
+export function Panel({ children }: { children: ReactNode }) {
   return (
     <section aria-label="Actions" className="font-medium">
       <p>{children}</p>

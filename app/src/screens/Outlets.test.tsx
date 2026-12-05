@@ -217,6 +217,63 @@ describe('a strip', () => {
     expect(sheet).toHaveTextContent('Kasa label: West Neon')
   })
 
+  it('switches an outlet with no game off by its own route, and says so', async () => {
+    const posts: { url: string; body: unknown }[] = []
+    serve(operator, (url, init) => {
+      if (init?.method !== 'POST') return null
+      posts.push({ url, body: JSON.parse(String(init.body)) })
+      return Promise.resolve(
+        json(
+          {
+            command_id: 'c1',
+            kind: 'turn_off',
+            expect: { relay: 'off' },
+            timeout_ms: 23_500,
+            stream: '/api/v2/stream',
+            terminal_phases: ['confirmed', 'failed', 'timed_out', 'refused', 'superseded'],
+          },
+          202,
+        ),
+      )
+    })
+    renderAt('/outlets/D1')
+    await userEvent.click(await screen.findByRole('button', { name: /^Outlet 2: Open/ }))
+    const actions = within(within(await screen.findByRole('dialog')).getByRole('region', { name: 'Actions' }))
+    // West Neon is on: On would change nothing. No game: nothing to reboot or lock.
+    expect(actions.getByRole('button', { name: 'On' })).toBeDisabled()
+    expect(actions.queryByRole('button', { name: 'Reboot' })).toBeNull()
+    expect(actions.queryByRole('button', { name: 'Lock' })).toBeNull()
+
+    await userEvent.click(actions.getByRole('button', { name: 'Off' }))
+    await vi.waitFor(() => expect(actions.getByRole('status')).toHaveTextContent('Turning off…'))
+    expect(posts).toEqual([{ url: '/api/v2/outlets/2/power', body: { on: false } }])
+    expect(actions.getByRole('button', { name: 'On' })).toBeDisabled()
+    expect(actions.getByRole('button', { name: 'Off' })).toBeDisabled()
+  })
+
+  it('says why switching an outlet was refused, and lets it be tried again', async () => {
+    serve(operator, (_url, init) =>
+      init?.method === 'POST'
+        ? Promise.resolve(json({ error: { code: 'not_controllable', message: 'the collector is offline' } }, 409))
+        : null,
+    )
+    renderAt('/outlets/D1')
+    await userEvent.click(await screen.findByRole('button', { name: /^Outlet 2: Open/ }))
+    const actions = within(within(await screen.findByRole('dialog')).getByRole('region', { name: 'Actions' }))
+    await userEvent.click(actions.getByRole('button', { name: 'Off' }))
+    await vi.waitFor(() => expect(actions.getByRole('status')).toHaveTextContent('Couldn’t turn off: the collector is offline'))
+    expect(actions.getByRole('button', { name: 'Off' })).toBeEnabled()
+  })
+
+  it('tells someone without power control that they can’t switch an outlet', async () => {
+    serve(viewer)
+    renderAt('/outlets/D1')
+    await userEvent.click(await screen.findByRole('button', { name: /^Outlet 2: Open/ }))
+    const sheet = await screen.findByRole('dialog')
+    expect(sheet).toHaveTextContent('Your account can’t switch outlets.')
+    expect(within(sheet).queryByRole('button', { name: 'Off' })).toBeNull()
+  })
+
   it('says what is on a game’s outlet even before the games are read', async () => {
     serve(operator, (url) => (url === '/api/v2/machines' ? new Promise(() => {}) : null))
     renderAt('/outlets/D1')

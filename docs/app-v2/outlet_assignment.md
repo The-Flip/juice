@@ -317,6 +317,18 @@ route.
 - Tests: Playwright against `--interactive` (its `_FakePlug` switches any
   outlet), Vitest for the store and the lifecycle by outlet, the states
   gallery's open-outlet sheet in each phase.
+- **Built (December 2026).** A command is filed under its game's asset tag,
+  or under its outlet (`outletKey`) when there is none (`commandKey` in
+  `src/domain/commands.ts`), so the store, its timers and the command lines
+  are the game's. The outlet's command is the one heard on the stream, with
+  no read to set against it (an `Outlet` carries no pending command), so one
+  whose end was missed shows as lost rather than being corrected by a
+  re-read. The strips are re-read when it ends (`outletCommandEnded`).
+  A known edge: an open outlet relabelled to a game while its sheet is open
+  and Off is pressed files the 202 under the outlet and the stream's frames
+  under the game, so that line ends as lost. The relabel's `assignments`
+  frame re-reads the strips and the sheet becomes the game's, with its own
+  buttons, so nobody is left looking at it.
 
 ### 5. tap: writing a label
 

@@ -93,6 +93,48 @@ test('an outlet with no game says so, and what its label is', async ({ page }) =
   await expect(sheet).toContainText('Outlet 5-5')
 })
 
+test('an operator switches an outlet with no game off and on, and sees each confirmed', async ({ page }) => {
+  await page.goto(ROW_5)
+  await signIn(page)
+  const row = outlets(page).getByRole('button', { name: /^Outlet 5: Open/ })
+  try {
+    await expect(row).toContainText('powered')
+    await row.click()
+    const sheet = page.getByRole('dialog')
+    const actions = sheet.getByRole('region', { name: 'Actions' })
+    // On would change nothing.
+    await expect(actions.getByRole('button', { name: 'On' })).toBeDisabled()
+    // No game: nothing to reboot or lock.
+    await expect(actions.getByRole('button', { name: 'Reboot' })).toHaveCount(0)
+    await expect(actions.getByRole('button', { name: 'Lock' })).toHaveCount(0)
+
+    await actions.getByRole('button', { name: 'Off' }).click()
+    await expect(actions.getByRole('status')).toHaveText('Turned off')
+    // Its status is read again when the command ends: there are no ticks without a game.
+    await expect(sheet.getByRole('paragraph').filter({ hasText: /^Off$/ })).toBeVisible()
+    await expect(sheet).toContainText('0 W')
+    await expect(actions.getByRole('button', { name: 'Off' })).toBeDisabled()
+    await expectNoAxeViolations(page)
+    // And the strip's list, behind the sheet.
+    await page.keyboard.press('Escape')
+    await expect(row).toContainText('off')
+
+    await row.click()
+    await actions.getByRole('button', { name: 'On' }).click()
+    await expect(actions.getByRole('status')).toHaveText('Turned on')
+    await page.keyboard.press('Escape')
+    await expect(row).toContainText('powered')
+  } finally {
+    // On again even when the test fails, as the fixture had it.
+    const strip = (await (await page.request.get('/api/v2/strips')).json()).strips.find(
+      (each: { device_id: string }) => each.device_id === deviceOf(ROW_5),
+    )
+    const plug = strip.outlets.find((each: { outlet: number }) => each.outlet === 5).plug_id
+    const restored = await page.request.post(`/api/v2/outlets/${plug}/power`, { data: { on: true } })
+    if (!restored.ok()) console.warn(`could not turn Row 5's outlet 5 back on: HTTP ${restored.status()}`)
+  }
+})
+
 test('a strip can be renamed, and back', async ({ page }) => {
   await page.goto(ROW_8)
   await signIn(page)

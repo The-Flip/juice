@@ -6,10 +6,16 @@ import {
   isBeingSwitched,
   askFirstText,
   asksFirst,
+  commandKey,
   commandLine,
   currentCommand,
   gameActions,
+  heardCommand,
+  outletActions,
+  outletKey,
   newerNotice,
+  NOT_ALLOWED_TEXT,
+  notAllowedText,
   refusalText,
   pressNotice,
   isSending,
@@ -103,6 +109,58 @@ describe('gameActions', () => {
       enabled: { turn_on: false, turn_off: true, reboot: true },
       lockAs: 'on',
     })
+  })
+})
+
+describe('outletActions', () => {
+  const open = { relay: 'on' as const }
+
+  it('shows nothing to a visitor, and says so to someone without power control', () => {
+    expect(outletActions(open, null, { kind: 'visitor' })).toEqual({ kind: 'hidden' })
+    expect(outletActions(open, null, { kind: 'ended' })).toEqual({ kind: 'hidden' })
+    const sam: Session = { kind: 'signed_in', name: 'Sam', actor: 's@x', canControlPower: false }
+    expect(outletActions(open, null, sam)).toEqual({ kind: 'not_allowed' })
+  })
+
+  it('offers On and Off, greying the one that would change nothing', () => {
+    expect(outletActions(open, null, operator)).toEqual({ kind: 'buttons', enabled: { turn_on: false, turn_off: true } })
+    expect(outletActions({ relay: 'off' }, null, operator)).toEqual({ kind: 'buttons', enabled: { turn_on: true, turn_off: false } })
+  })
+
+  it('offers both when juice does not know which way the relay is', () => {
+    expect(outletActions({ relay: null }, null, operator)).toEqual({ kind: 'buttons', enabled: { turn_on: true, turn_off: true } })
+  })
+
+  it('greys both while a command is under way, and not once it has ended', () => {
+    expect(outletActions(open, command({ phase: 'awaiting_relay' }), operator)).toEqual({
+      kind: 'buttons',
+      enabled: { turn_on: false, turn_off: false },
+    })
+    expect(outletActions(open, command({ phase: 'failed' }), operator)).toEqual({
+      kind: 'buttons',
+      enabled: { turn_on: false, turn_off: true },
+    })
+  })
+})
+
+describe('commandKey', () => {
+  it('files a command under its game, or under its outlet when it has none', () => {
+    expect(commandKey({ asset_id: 'M0021', plug_id: 4 })).toBe('M0021')
+    expect(commandKey({ asset_id: null, plug_id: 4 })).toBe(outletKey(4))
+  })
+
+  it('never files an outlet where a game could be', () => {
+    expect(outletKey(4)).not.toMatch(/^[A-Z]\d+$/)
+    expect(outletKey(4)).not.toBe(outletKey(40))
+  })
+})
+
+describe('heardCommand', () => {
+  it('is the command heard, or nothing once it was put away', () => {
+    const heard = command()
+    expect(heardCommand({ seen: 'command', command: heard })).toBe(heard)
+    expect(heardCommand({ seen: 'dismissed', at: 5 })).toBeNull()
+    expect(heardCommand(null)).toBeNull()
   })
 })
 
@@ -313,6 +371,18 @@ describe('refusalText', () => {
     expect(refusalText(new ApiError(409, 'command_in_flight', 'busy'), 'turn_off')).toBe(
       'Someone else is switching this game.',
     )
+  })
+
+  it('says outlets, not games, for an outlet with no game', () => {
+    expect(refusalText(new ApiError(401, 'unauthenticated', 'x'), 'turn_off', 'outlets')).toBe(
+      'Your session ended. Sign in again to switch outlets.',
+    )
+    expect(refusalText(new ApiError(403, 'forbidden', 'x'), 'turn_off', 'outlets')).toBe('Your account can’t switch outlets.')
+    expect(refusalText(new ApiError(409, 'command_in_flight', 'busy'), 'turn_off', 'outlets')).toBe(
+      'Someone else is switching this outlet.',
+    )
+    expect(notAllowedText('outlets')).toBe('Your account can’t switch outlets.')
+    expect(notAllowedText('games')).toBe(NOT_ALLOWED_TEXT)
   })
 
   it('says it may not have been sent when juice took too long to answer', () => {

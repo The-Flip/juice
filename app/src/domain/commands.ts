@@ -90,6 +90,47 @@ export function gameActions(game: Game, command: TrackedCommand | null, session:
   }
 }
 
+/** What this person can do to an outlet with no game: On and Off, nothing to reboot or lock. */
+export type OutletActions =
+  | { kind: 'hidden' }
+  | { kind: 'not_allowed' }
+  | { kind: 'buttons'; enabled: Record<'turn_on' | 'turn_off', boolean> }
+
+/**
+ * On and Off for an outlet with no game (a neon sign, a spare), by the
+ * game's rules without its lock: visitors see nothing, the button that would
+ * change nothing is greyed, and both are while a command is under way.
+ */
+export function outletActions(outlet: { relay: 'on' | 'off' | null }, command: TrackedCommand | null, session: Session): OutletActions {
+  if (session.kind !== 'signed_in') return { kind: 'hidden' }
+  if (!session.canControlPower) return { kind: 'not_allowed' }
+  if (isBeingSwitched(command)) return { kind: 'buttons', enabled: { turn_on: false, turn_off: false } }
+  return { kind: 'buttons', enabled: { turn_on: outlet.relay !== 'on', turn_off: outlet.relay !== 'off' } }
+}
+
+/**
+ * Where a command is filed in what this client has heard: under its game's
+ * asset tag, or, on an outlet with no game, under the outlet. One lifecycle
+ * for both.
+ */
+export function commandKey(command: { asset_id: string | null; plug_id: number }): string {
+  return command.asset_id ?? outletKey(command.plug_id)
+}
+
+/** The key an outlet's commands are filed under: never an asset tag. */
+export function outletKey(plugId: number): string {
+  return `outlet ${plugId}`
+}
+
+/**
+ * The command heard of, if it is still to be shown. An outlet with no game
+ * has no read of its own command to set against it, as a game has
+ * (`currentCommand`): a command the stream went quiet about ends as `lost`.
+ */
+export function heardCommand(heard: Heard | null): TrackedCommand | null {
+  return heard?.seen === 'command' ? heard.command : null
+}
+
 /** Turning off or rebooting a game someone is playing asks first. */
 export function asksFirst(game: Game, kind: Kind): kind is Exclude<Kind, 'turn_on'> {
   return game.status === 'playing' && kind !== 'turn_on'
@@ -242,22 +283,33 @@ export function alreadyText(kind: Kind): string {
   }
 }
 
+/** What is being switched: games, or (on a strip's page) outlets with no game. */
+export type Switching = 'games' | 'outlets'
+
 /** Why someone can't switch games, as a press, a run or its preview says it. */
-export const SESSION_ENDED_TEXT = 'Your session ended. Sign in again to switch games.'
-export const NOT_ALLOWED_TEXT = 'Your account can’t switch games.'
+export const SESSION_ENDED_TEXT = sessionEndedText('games')
+export const NOT_ALLOWED_TEXT = notAllowedText('games')
+
+export function sessionEndedText(what: Switching): string {
+  return `Your session ended. Sign in again to switch ${what}.`
+}
+
+export function notAllowedText(what: Switching): string {
+  return `Your account can’t switch ${what}.`
+}
 
 /** What to say when a press was refused, or never answered. */
-export function refusalText(error: unknown, kind: Kind): string {
+export function refusalText(error: unknown, kind: Kind, what: Switching = 'games'): string {
   const problem = requestProblem(error)
   switch (problem.kind) {
     case 'session_ended':
-      return SESSION_ENDED_TEXT
+      return sessionEndedText(what)
     case 'not_allowed':
-      return NOT_ALLOWED_TEXT
+      return notAllowedText(what)
     case 'answered': {
       const { error } = problem
       if (error.code !== 'command_in_flight') return `Couldn’t ${WORDS[kind].verb}: ${error.message}`
-      return inFlightText(error)
+      return inFlightText(error, what)
     }
     case 'no_answer':
       return 'No answer from juice, so it may not have been sent. Check the status.'
@@ -272,10 +324,11 @@ export function refusalText(error: unknown, kind: Kind): string {
   }
 }
 
-/** Who is switching the game, from a `command_in_flight` refusal. */
-export function inFlightText(error: ApiError): string {
+/** Who is switching the game (or outlet), from a `command_in_flight` refusal. */
+export function inFlightText(error: ApiError, what: Switching = 'games'): string {
   const holder = error.detail?.command
-  return holder ? `${who(holder.actor)} ${WORDS[holder.kind].theirs}.` : 'Someone else is switching this game.'
+  if (holder) return `${who(holder.actor)} ${WORDS[holder.kind].theirs}.`
+  return `Someone else is switching this ${what === 'games' ? 'game' : 'outlet'}.`
 }
 
 /** The question asked before turning off or rebooting a game being played, and its button. */
@@ -304,7 +357,7 @@ export const PRESS_NOTICE_MS = 60_000
  * command says, for a minute: after that the status above it is what's
  * true (a strip switched by hand, a collector come back).
  */
-export function pressNotice(press: Press | null, now: number): Notice | null {
+export function pressNotice(press: Press | null, now: number, what: Switching = 'games'): Notice | null {
   if (!press || now - press.at > PRESS_NOTICE_MS) return null
   switch (press.answer) {
     case 'waiting':
@@ -313,7 +366,7 @@ export function pressNotice(press: Press | null, now: number): Notice | null {
     case 'already':
       return { text: alreadyText(press.kind), tone: 'done', at: press.at }
     case 'refused':
-      return { text: refusalText(press.error, press.kind), tone: 'problem', at: press.at }
+      return { text: refusalText(press.error, press.kind, what), tone: 'problem', at: press.at }
     default: {
       const unknown: never = press
       throw new Error(`unknown press: ${JSON.stringify(unknown)}`)

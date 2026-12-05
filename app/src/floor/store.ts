@@ -7,7 +7,7 @@ import type { Status } from '@/domain/status'
 import type { BulkOperation, CommandAccepted, CommandEvent, ReadingTick, Unreachable } from '@/api/schema'
 import type { Game } from '@/domain/games'
 import { gamesNeedingAttention } from '@/domain/attention'
-import { hasEnded, type Heard, type TrackedCommand } from '@/domain/commands'
+import { commandKey, hasEnded, type Heard, type TrackedCommand } from '@/domain/commands'
 import { floorCounts, type FloorCounts } from '@/domain/counts'
 import { hearMine, keptOperation, laterWord, type HeardOperation } from '@/domain/operations'
 import { applyTick, withLive, type LiveGames } from '@/domain/stream'
@@ -17,13 +17,14 @@ const CONFIRMED_SHOWN_MS = 5_000
 // Beyond the server's own timeout, for its timed_out frame to arrive first.
 const GIVE_UP_GRACE_MS = 5_000
 
-// One timer per game: the clearing of "Turned off", or the giving up on a
-// command the stream has gone quiet about. Outside the state: nothing renders it.
+// One timer per game, or per outlet with no game (`commandKey`): the clearing
+// of "Turned off", or the giving up on a command the stream has gone quiet
+// about. Outside the state: nothing renders it.
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 
-function setTimer(assetId: string, ms: number, then: () => void) {
-  clearTimeout(timers.get(assetId))
-  timers.set(assetId, setTimeout(then, ms))
+function setTimer(key: string, ms: number, then: () => void) {
+  clearTimeout(timers.get(key))
+  timers.set(key, setTimeout(then, ms))
 }
 
 function clearTimers() {
@@ -42,17 +43,20 @@ interface FloorStore {
   live: LiveGames
   /** When the last tick came: how old the live fields are once the stream is down. */
   lastTickAt: number | null
-  /** Each game's command, as last heard, by asset tag. */
+  /**
+   * Each game's command, as last heard, by asset tag; and each command on an
+   * outlet with no game, by `outletKey` (`commandKey` says which).
+   */
   commands: Readonly<Record<string, Heard>>
   setConnection: (connection: Connection) => void
   takeTick: (tick: ReadingTick) => void
   clearLive: () => void
   /** A command frame from the stream. */
   takeCommand: (event: CommandEvent) => void
-  /** The 202 to a press: a command to follow, unless the stream already told of it. */
-  takeAccepted: (assetId: string, accepted: CommandAccepted, actor: string | null) => void
-  /** Puts a game's command out of sight: a new press is about to say something. */
-  dismissCommand: (assetId: string) => void
+  /** The 202 to a press on a game or outlet (its `commandKey`): a command to follow, unless the stream already told of it. */
+  takeAccepted: (key: string, accepted: CommandAccepted, actor: string | null) => void
+  /** Puts a game's or outlet's command out of sight: a new press is about to say something. */
+  dismissCommand: (key: string) => void
   /** The bulk run, as last heard, whoever started it. */
   operation: HeardOperation | null
   /**
@@ -85,24 +89,24 @@ interface FloorStore {
 const MINE_KEY = 'juice.operation.mine'
 
 export const useFloor = create<FloorStore>()((set, get) => {
-  function hear(assetId: string, command: TrackedCommand, timeoutMs: number) {
+  function hear(key: string, command: TrackedCommand, timeoutMs: number) {
     const heard: Heard = { seen: 'command', command }
-    set((state) => ({ commands: { ...state.commands, [assetId]: heard } }))
-    const stillThisWord = () => get().commands[assetId] === heard
+    set((state) => ({ commands: { ...state.commands, [key]: heard } }))
+    const stillThisWord = () => get().commands[key] === heard
     if (command.phase === 'confirmed') {
-      setTimer(assetId, CONFIRMED_SHOWN_MS, () => {
-        if (stillThisWord()) get().dismissCommand(assetId)
+      setTimer(key, CONFIRMED_SHOWN_MS, () => {
+        if (stillThisWord()) get().dismissCommand(key)
       })
     } else if (!hasEnded(command.phase)) {
       // Missed frames would leave the buttons greyed out for good: once the
       // server itself would have given up, so does the page. It says it lost
       // track, not that the outlet didn't move, and keeps the time of the last
       // real word, so a read since then (which knows) wins over it.
-      setTimer(assetId, timeoutMs + GIVE_UP_GRACE_MS, () => {
-        if (stillThisWord()) hear(assetId, { ...command, phase: 'lost' }, 0)
+      setTimer(key, timeoutMs + GIVE_UP_GRACE_MS, () => {
+        if (stillThisWord()) hear(key, { ...command, phase: 'lost' }, 0)
       })
     } else {
-      clearTimeout(timers.get(assetId))
+      clearTimeout(timers.get(key))
     }
   }
 
@@ -123,20 +127,18 @@ export const useFloor = create<FloorStore>()((set, get) => {
     takeTick: (tick) => set((state) => ({ live: applyTick(state.live, tick), lastTickAt: Date.now() })),
     clearLive: () => set({ live: {} }),
     takeCommand: (event) => {
-      // A command on an outlet no game is on: nothing on screen to update.
-      if (event.asset_id === null) return
       const { command_id, kind, phase, attempt, actor, error } = event
-      hear(event.asset_id, { command_id, kind, phase, attempt, actor, error, heardAt: Date.now() }, event.timeout_ms)
+      hear(commandKey(event), { command_id, kind, phase, attempt, actor, error, heardAt: Date.now() }, event.timeout_ms)
     },
-    takeAccepted: (assetId, accepted, actor) => {
-      const heard = get().commands[assetId]
+    takeAccepted: (key, accepted, actor) => {
+      const heard = get().commands[key]
       if (heard?.seen === 'command' && heard.command.command_id === accepted.command_id) return
       const { command_id, kind, timeout_ms } = accepted
-      hear(assetId, { command_id, kind, phase: 'accepted', attempt: 1, actor, error: null, heardAt: Date.now() }, timeout_ms)
+      hear(key, { command_id, kind, phase: 'accepted', attempt: 1, actor, error: null, heardAt: Date.now() }, timeout_ms)
     },
-    dismissCommand: (assetId) => {
-      clearTimeout(timers.get(assetId))
-      set((state) => ({ commands: { ...state.commands, [assetId]: { seen: 'dismissed', at: Date.now() } } }))
+    dismissCommand: (key) => {
+      clearTimeout(timers.get(key))
+      set((state) => ({ commands: { ...state.commands, [key]: { seen: 'dismissed', at: Date.now() } } }))
     },
     takeOperation: (word) => {
       const operation = laterWord(get().operation, word)
@@ -215,9 +217,9 @@ useFloor.subscribe((state, previous) => {
   else localStorage.removeItem(MINE_KEY)
 })
 
-/** What this client last heard of a game's command, or null if nothing. */
-export function useHeardCommand(assetId: string): Heard | null {
-  return useFloor((state) => state.commands[assetId] ?? null)
+/** What this client last heard of a game's command (by asset tag), or an outlet's (`outletKey`), or null if nothing. */
+export function useHeardCommand(key: string): Heard | null {
+  return useFloor((state) => state.commands[key] ?? null)
 }
 
 /** The bulk run as last heard, whoever started it. */

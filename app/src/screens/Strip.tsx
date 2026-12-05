@@ -9,6 +9,7 @@ import { useSession } from '@/api/me'
 import { renameStrip, takeStrip, useStrips } from '@/api/strips'
 import { GameSheetGame } from '@/components/GameSheet'
 import { LoadError } from '@/components/LoadError'
+import { OutletActions } from '@/components/OutletActions'
 import { OutletContents, OutletRow, StripsNotShown } from '@/components/StripParts'
 import { StripsMap } from '@/components/StripsMap'
 import { Button } from '@/components/ui/button'
@@ -138,7 +139,14 @@ function Details({ strip, strips, canRename }: { strip: StripData; strips: reado
       <Sheet open={outlet !== null} onOpenChange={(isOpen) => isOpen || setOpen(null)}>
         {outlet && (
           <SheetContent>
-            {outlet.machine ? <OutletGame machine={outlet.machine} games={games} /> : <OutletContents outlet={outlet} />}
+            {outlet.machine ? (
+              <OutletGame machine={outlet.machine} games={games} />
+            ) : (
+              <>
+                <OutletContents outlet={outlet} />
+                <OutletActions outlet={outlet} />
+              </>
+            )}
           </SheetContent>
         )}
       </Sheet>

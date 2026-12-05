@@ -2,6 +2,7 @@ import { act, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FloorMap, StreamFrame, Unreachable } from '@/api/schema'
 import type { Game } from '@/domain/games'
+import { outletKey } from '@/domain/commands'
 import { useFloor } from '@/floor/store'
 import { controlledStream, json, renderAt } from '@/test-render'
 
@@ -558,6 +559,54 @@ describe('the wiring, live', () => {
     act(() => answerFirstRead())
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
     expect(screen.getByText('Art row')).toBeInTheDocument()
+  })
+
+  const outletCommand = (seq: number, phase: 'awaiting_relay' | 'confirmed'): StreamFrame => ({
+    type: 'command',
+    seq,
+    command_id: 'c9',
+    kind: 'turn_off',
+    phase,
+    attempt: 1,
+    actor: 'dana@example.org',
+    error: null,
+    asset_id: null,
+    plug_id: 7,
+    operation_id: null,
+    source: 'individual',
+    issued_at: '2026-12-05T12:00:00+00:00',
+    confirmed_by: null,
+    expect: { relay: 'off' },
+    timeout_ms: 23_500,
+  })
+
+  it('keeps word of a command on an outlet with no game, under the outlet', async () => {
+    const stream = controlledStream()
+    serveStrips(stream)
+    renderAt('/outlets')
+    await screen.findByText('Row 1')
+    await connect(stream)
+
+    act(() => stream.send(outletCommand(2, 'awaiting_relay')))
+    await vi.waitFor(() => {
+      const heard = useFloor.getState().commands[outletKey(7)]
+      expect(heard?.seen === 'command' && heard.command.phase).toBe('awaiting_relay')
+    })
+  })
+
+  it('reads the strips again when a command on an outlet with no game ends: it has no ticks', async () => {
+    const stream = controlledStream()
+    const { stripReads } = serveStrips(stream)
+    renderAt('/outlets')
+    await screen.findByText('Row 1')
+    await connect(stream)
+
+    act(() => stream.send(outletCommand(2, 'awaiting_relay')))
+    const reads = stripReads.mock.calls.length
+    stripReads.mockImplementation(async () => json({ strips: [strip('Switched')] }))
+    act(() => stream.send(outletCommand(3, 'confirmed')))
+    expect(await screen.findByText('Switched')).toBeInTheDocument()
+    expect(stripReads.mock.calls.length).toBe(reads + 1)
   })
 
   it('reads a strip and the games again when a game moves outlets', async () => {
