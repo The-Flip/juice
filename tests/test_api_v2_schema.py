@@ -153,6 +153,32 @@ async def test_the_audit_log_matches_its_wire_type(store: Store) -> None:
 
 
 @pytest.mark.asyncio
+async def test_strips_and_outlets_match_their_wire_types(store: Store) -> None:
+    """Signed in only, so not in _PATHS: a strip with a Kasa name and one
+    without, an outlet with a game and one without, reachable and not."""
+    reachable = _state()
+    reachable.plugs[2] = (DEV, DEV + "01", "Unused")
+    reachable.strip_aliases[DEV] = "Power Strip_98E1"
+    reachable.plugs[3] = ("PLUG_B", "", "Duck Locker - M0037")
+    reachable.plug_has_emeter[3] = False
+    dead = _state()
+    dead.offline_since[DEV] = datetime.now(UTC)
+    for state in (reachable, dead):
+        async with TestClient(TestServer(_app(state, store))) as client:
+            await client.get("/login")
+            for route, path in {
+                "GET /api/v2/strips": "/api/v2/strips",
+                "GET /api/v2/strips/{device_id}": f"/api/v2/strips/{DEV}",
+                "GET /api/v2/outlets": "/api/v2/outlets",
+                "GET /api/v2/outlets/{plug_id}": "/api/v2/outlets/1",
+            }.items():
+                _decode(await _get(client, path), route)
+            resp = await client.put(f"/api/v2/strips/{DEV}/name", json={"name": "Art row"})
+            assert resp.status == 200
+            _decode(await resp.read(), "PUT /api/v2/strips/{device_id}/name")
+
+
+@pytest.mark.asyncio
 async def test_the_type_carries_the_redaction(store: Store) -> None:
     """Operator-only keys are UNSET for anonymous callers, and omitted, not null."""
     state = _variants()["pending"]

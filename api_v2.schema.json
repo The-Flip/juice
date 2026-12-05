@@ -18,6 +18,26 @@
       "title": "AlreadyThere",
       "type": "object"
     },
+    "AssignmentsFrame": {
+      "additionalProperties": false,
+      "description": "A game was put on an outlet or taken off one: read the strips and the\ngames again. Signed in only, since it is about wiring.",
+      "properties": {
+        "seq": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "assignments"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq"
+      ],
+      "title": "AssignmentsFrame",
+      "type": "object"
+    },
     "BulkOperation": {
       "additionalProperties": false,
       "description": "All on or all off: what it will switch, in order, and how it is going.",
@@ -1046,6 +1066,136 @@
       "title": "OperationTarget",
       "type": "object"
     },
+    "Outlet": {
+      "additionalProperties": false,
+      "description": "One switchable outlet, with or without a game, in the status vocabulary\ngames use. It has no activity: there is no game to classify.",
+      "properties": {
+        "alias": {
+          "type": "string"
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "draw_watts": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "has_emeter": {
+          "type": "boolean"
+        },
+        "machine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OutletMachine"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outlet": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plug_id": {
+          "type": "integer"
+        },
+        "relay": {
+          "anyOf": [
+            {
+              "enum": [
+                "off",
+                "on"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "abandoned",
+            "attract",
+            "no_draw",
+            "off",
+            "playing",
+            "powered",
+            "unreachable"
+          ]
+        },
+        "status_since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "plug_id",
+        "alias",
+        "status",
+        "relay",
+        "draw_watts",
+        "status_since",
+        "has_emeter",
+        "machine",
+        "device_id",
+        "outlet"
+      ],
+      "title": "Outlet",
+      "type": "object"
+    },
+    "OutletList": {
+      "additionalProperties": false,
+      "properties": {
+        "outlets": {
+          "items": {
+            "$ref": "#/$defs/Outlet"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "outlets"
+      ],
+      "title": "OutletList",
+      "type": "object"
+    },
+    "OutletMachine": {
+      "additionalProperties": false,
+      "description": "The game on an outlet now.",
+      "properties": {
+        "asset_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset_id",
+        "name"
+      ],
+      "title": "OutletMachine",
+      "type": "object"
+    },
     "PendingCommand": {
       "additionalProperties": false,
       "description": "A command in flight. `status` is observed; this is intent (\u00a71).",
@@ -1374,10 +1524,17 @@
         },
         {
           "$ref": "#/$defs/FloorMapFrame"
+        },
+        {
+          "$ref": "#/$defs/StripFrame"
+        },
+        {
+          "$ref": "#/$defs/AssignmentsFrame"
         }
       ],
       "discriminator": {
         "mapping": {
+          "assignments": "#/$defs/AssignmentsFrame",
           "command": "#/$defs/CommandEvent",
           "floor_map": "#/$defs/FloorMapFrame",
           "hello": "#/$defs/StreamHello",
@@ -1385,7 +1542,8 @@
           "lock": "#/$defs/LockFrame",
           "operation": "#/$defs/OperationFrame",
           "reading_tick": "#/$defs/ReadingTick",
-          "resync_required": "#/$defs/ResyncRequired"
+          "resync_required": "#/$defs/ResyncRequired",
+          "strip": "#/$defs/StripFrame"
         },
         "propertyName": "type"
       }
@@ -1430,6 +1588,155 @@
         "infrastructure"
       ],
       "title": "StreamHello",
+      "type": "object"
+    },
+    "Strip": {
+      "additionalProperties": false,
+      "description": "A strip, or a plug with one outlet, and every outlet on it.",
+      "properties": {
+        "circuit_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "draw_watts": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kasa_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "named": {
+          "type": "boolean"
+        },
+        "outlets": {
+          "items": {
+            "$ref": "#/$defs/Outlet"
+          },
+          "type": "array"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sort_order": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "reachable",
+            "unreachable"
+          ]
+        },
+        "unmeasured_outlets": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "device_id",
+        "name",
+        "named",
+        "kasa_name",
+        "status",
+        "since",
+        "circuit_id",
+        "sort_order",
+        "draw_watts",
+        "unmeasured_outlets",
+        "outlets"
+      ],
+      "title": "Strip",
+      "type": "object"
+    },
+    "StripFrame": {
+      "additionalProperties": false,
+      "description": "A strip was renamed: read it again. Signed in only, as strips are.",
+      "properties": {
+        "device_id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "strip"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "device_id"
+      ],
+      "title": "StripFrame",
+      "type": "object"
+    },
+    "StripList": {
+      "additionalProperties": false,
+      "properties": {
+        "strips": {
+          "items": {
+            "$ref": "#/$defs/Strip"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "strips"
+      ],
+      "title": "StripList",
+      "type": "object"
+    },
+    "StripNameEdit": {
+      "additionalProperties": false,
+      "description": "`PUT /api/v2/strips/{device_id}/name`'s body. An empty name clears\njuice's, and the strip goes back to its Kasa name.",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "StripNameEdit",
       "type": "object"
     },
     "TickMachine": {
@@ -1637,11 +1944,23 @@
     "GET /api/v2/operations/preview": {
       "$ref": "#/$defs/OperationPlan"
     },
+    "GET /api/v2/outlets": {
+      "$ref": "#/$defs/OutletList"
+    },
+    "GET /api/v2/outlets/{plug_id}": {
+      "$ref": "#/$defs/Outlet"
+    },
     "GET /api/v2/power-events": {
       "$ref": "#/$defs/PowerEventList"
     },
     "GET /api/v2/stream": {
       "$ref": "#/$defs/StreamFrame"
+    },
+    "GET /api/v2/strips": {
+      "$ref": "#/$defs/StripList"
+    },
+    "GET /api/v2/strips/{device_id}": {
+      "$ref": "#/$defs/Strip"
     },
     "POST /api/v2/machines/{asset_id}/power": {
       "$ref": "#/$defs/CommandAccepted"
@@ -1660,6 +1979,9 @@
     },
     "PUT /api/v2/machines/{asset_id}/lock": {
       "$ref": "#/$defs/Machine"
+    },
+    "PUT /api/v2/strips/{device_id}/name": {
+      "$ref": "#/$defs/Strip"
     }
   },
   "title": "juice /api/v2"

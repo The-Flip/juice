@@ -46,11 +46,13 @@ V2_EVENT_TYPES = frozenset(
         "infrastructure",
         "lock",
         "floor_map",
+        "strip",
+        "assignments",
     }
 )
 
 # Renames applied on the way out. The v1 name stays on the bus untouched.
-_RENAMES = {"readings": "reading_tick", "lock_change": "lock"}
+_RENAMES = {"readings": "reading_tick", "lock_change": "lock", "strip_name_change": "strip"}
 
 # Delivered to anonymous subscribers. A reading tick carries only plug ids and
 # status — no strip names, no actors — and a resync notice is equally true for a
@@ -139,6 +141,9 @@ def project(
         }
         if not public:
             out["locked_by"] = event.get("actor") if event.get("mode") else None
+    elif kind == "strip":
+        # v1's `strip_name_change`, as a hint: the app reads the strip again.
+        out = {"type": "strip", "device_id": event["device_id"]}
     elif kind == "command" and public:  # pragma: no cover - filtered above
         out = redact(out, public=True)
 

@@ -321,6 +321,7 @@ def apply_devices(
     else:
         _warned_empty_roster = False
 
+    before = dict(state.assignments) if state is not None else None
     for entry in entries:
         # Per entry, and each one wrapped, so one device's failure is isolated
         # from the rest: a single malformed entry must not
@@ -330,6 +331,12 @@ def apply_devices(
             _apply_entry(state, store, entry, machines, ts, control)
         except Exception:
             log.warning("tap roster: skipping an unusable entry %r", entry, exc_info=True)
+
+    # One hint per roster that moved a game, for every screen showing wiring
+    # (`/api/v2/stream`'s `assignments`). tap re-sends its roster on any change
+    # and housekeeping re-applies the store's every minute: most move nothing.
+    if state is not None and state.assignments != before:
+        publish(state, {"type": "assignments"})
 
 
 def _apply_entry(

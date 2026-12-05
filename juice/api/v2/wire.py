@@ -345,6 +345,20 @@ class FloorMapFrame(Wire, tag_field="type", tag="floor_map"):
     version: str
 
 
+class StripFrame(Wire, tag_field="type", tag="strip"):
+    """A strip was renamed: read it again. Signed in only, as strips are."""
+
+    seq: int
+    device_id: str
+
+
+class AssignmentsFrame(Wire, tag_field="type", tag="assignments"):
+    """A game was put on an outlet or taken off one: read the strips and the
+    games again. Signed in only, since it is about wiring."""
+
+    seq: int
+
+
 StreamFrame = (
     StreamHello
     | ReadingTick
@@ -354,6 +368,8 @@ StreamFrame = (
     | InfrastructureFrame
     | LockFrame
     | FloorMapFrame
+    | StripFrame
+    | AssignmentsFrame
 )
 
 
@@ -426,6 +442,74 @@ class ErrorBody(Wire):
     error: ErrorDetail
 
 
+# --- GET /api/v2/strips and /outlets: the wiring (signed in only) ------------
+
+
+class OutletMachine(Wire):
+    """The game on an outlet now."""
+
+    asset_id: str
+    name: str
+
+
+class Outlet(Wire):
+    """One switchable outlet, with or without a game, in the status vocabulary
+    games use. It has no activity: there is no game to classify."""
+
+    plug_id: int
+    # Its Kasa label, which is what puts a game on it (`<name> - <asset id>`).
+    alias: str
+    status: Status
+    # Null when unreachable, as on a game.
+    relay: Literal["on", "off"] | None
+    draw_watts: float | None
+    status_since: str | None
+    has_emeter: bool
+    # Null when no game is on it.
+    machine: OutletMachine | None
+    device_id: str
+    # Its place on the strip, 1 to 6; null on a plug with one outlet.
+    outlet: int | None
+
+
+class OutletList(Wire):
+    outlets: list[Outlet]
+
+
+class Strip(Wire):
+    """A strip, or a plug with one outlet, and every outlet on it."""
+
+    device_id: str
+    # juice's name for it, else its name in the Kasa app, else what is on a
+    # one-outlet plug, else a short device id: never empty.
+    name: str
+    # Whether `name` is juice's or the Kasa app's rather than made up.
+    named: bool
+    # What the Kasa app calls it; null until tap has said.
+    kasa_name: str | None
+    status: Literal["reachable", "unreachable"]
+    # Unreachable since when; null when reachable.
+    since: str | None
+    circuit_id: int | None
+    # The old pages' order; the app places strips by where their games stand.
+    sort_order: int | None
+    # What was measured; null when nothing was.
+    draw_watts: float | None
+    unmeasured_outlets: int
+    outlets: list[Outlet]
+
+
+class StripList(Wire):
+    strips: list[Strip]
+
+
+class StripNameEdit(Wire):
+    """`PUT /api/v2/strips/{device_id}/name`'s body. An empty name clears
+    juice's, and the strip goes back to its Kasa name."""
+
+    name: str
+
+
 # --- GET /api/v2/power-events: the audit log (signed in only) ---------------
 
 
@@ -486,6 +570,12 @@ RESPONSES: dict[str, Any] = {
     "DELETE /api/v2/machines/{asset_id}/lock": Machine,
     # 200, the map as it now stands.
     "PUT /api/v2/floor-map": FloorMap,
+    "GET /api/v2/outlets": OutletList,
+    "GET /api/v2/outlets/{plug_id}": Outlet,
+    "GET /api/v2/strips": StripList,
+    "GET /api/v2/strips/{device_id}": Strip,
+    # 200, the strip as it now stands.
+    "PUT /api/v2/strips/{device_id}/name": Strip,
     "GET /api/v2/power-events": PowerEventList,
     "GET /api/v2/operations/current": CurrentOperation,
     "GET /api/v2/operations/preview": OperationPlan,
@@ -497,5 +587,5 @@ UNION_NAMES: dict[str, str] = {"GET /api/v2/stream": "StreamFrame"}
 
 # Shapes no single route owns, which the schema carries all the same: the 200
 # of a write that had nothing to do, the error body every route can send, and
-# the one request body the app builds that is more than a field or two.
-SHARED: list[Any] = [AlreadyThere, ErrorBody, FloorMapEdit]
+# the request bodies the app builds.
+SHARED: list[Any] = [AlreadyThere, ErrorBody, FloorMapEdit, StripNameEdit]

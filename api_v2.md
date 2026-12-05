@@ -367,6 +367,23 @@ all null. Everyone receives it; `locked_by` is there for operators only.
 {"seq": 12, "type": "floor_map", "version": "a81c55e07f3d2b90"}
 ```
 
+**`strip`** — a strip was renamed (§7). It carries only its `device_id`:
+read the strip again. Signed-in subscribers only.
+
+```json
+{"seq": 14, "type": "strip", "device_id": "8006B6174F…"}
+```
+
+**`assignments`** — a game was put on an outlet or taken off one, however it
+happened (an outlet relabelled in the Kasa app, today). It carries nothing:
+read again whatever you show of the wiring (`/strips`, `/outlets`, and a
+machine's `plug_id`, `strip` and `outlet`). Signed-in subscribers only. Sent
+once per change of roster, and not when a roster changes no game.
+
+```json
+{"seq": 15, "type": "assignments"}
+```
+
 **`resync_required`** — you fell behind and events were dropped. Refetch
 `/api/v2/floor`.
 
@@ -407,8 +424,9 @@ Show a visible "stale" indicator while resyncing, and back off on repeated
 resyncs — a client resyncing every second is what overflowed the queue.
 
 Anonymous subscribers receive `hello`, `reading_tick`, `lock` (without
-`locked_by`) and `resync_required` only. Command and operation traffic names
-people, and `infrastructure` names strips.
+`locked_by`), `floor_map` and `resync_required` only. Command and operation
+traffic names people, and `infrastructure`, `strip` and `assignments` are
+about the wiring.
 
 ---
 
@@ -550,16 +568,49 @@ null. Bulk steps mint commands too, correlated by `operation_id`.
 ```text
 GET /api/v2/outlets              GET /api/v2/outlets/{plug_id}
 GET /api/v2/strips               GET /api/v2/strips/{device_id}
+PUT /api/v2/strips/{device_id}/name
 GET /api/v2/circuits
 GET /api/v2/power-events         ?before=<event_id>&limit=<1..200>&asset_id=…
 ```
 
-Outlets carry the same status vocabulary as machines (with `activity` always
-null — an outlet has no machine to classify) plus `machine`, which is `null`
-when unassigned.
+All signed in only; the schema types them (`Outlet`, `Strip`).
+
+Outlets carry the same status vocabulary as machines, without `activity` (an
+outlet has no game to classify, so its status is `off`, `no_draw`, `powered`
+or `unreachable`), plus `alias`, the Kasa label that puts a game on it, and
+`machine`, which is `null` when no game is on it. `outlet` is its place on the
+strip, 1–6, and `null` on a plug with one outlet.
+
+```json
+{"plug_id": 7, "alias": "Comet - M0021", "status": "powered", "relay": "on",
+ "draw_watts": 131.0, "status_since": "…", "has_emeter": true,
+ "machine": {"asset_id": "M0021", "name": "Comet"},
+ "device_id": "8006…", "outlet": 3}
+```
 
 Strips carry `outlets`, `draw_watts` and `unmeasured_outlets` — a strip with an
-unmetered outlet does not report a total that silently omits it.
+unmetered outlet does not report a total that silently omits it. `name` is
+juice's name for the strip, else what the Kasa app calls it, else what is on a
+plug with one outlet, else a short device id, so it is never empty; `named`
+says whether it is one of the first two. `kasa_name` is what the Kasa app calls
+it, as tap reports it, and `null` until tap has. `status` is `reachable` or
+`unreachable`, with `since` when unreachable. `sort_order` is the old pages'
+manual order; `/strips` lists by it, but a client may place strips another way.
+
+```json
+{"device_id": "8006…", "name": "Double row, back half", "named": true,
+ "kasa_name": "Power Strip_98E1", "status": "reachable", "since": null,
+ "circuit_id": 2, "sort_order": 7, "draw_watts": 875.0,
+ "unmeasured_outlets": 0, "outlets": […]}
+```
+
+**`PUT /api/v2/strips/{device_id}/name`** — body `{"name": "…"}`, needs
+`control_power`. juice's name for the strip, at most 100 characters once the
+whitespace around it is trimmed; an empty name clears juice's, and the strip
+goes back to its Kasa name. Answers 200 with the strip as it now stands, and
+sends `strip` on the stream. 404 `unknown_strip`; 400 `bad_request` for a body
+that isn't `{"name": text}` or a name too long. The Kasa app's own name is
+never changed.
 
 `power-events` is the audit log: `event_id`, `ts`, `action`, `source`, `result`
 (`ok`/`error`/`refused`), `actor`, `error`, `operation_id`, `machine`, and for
