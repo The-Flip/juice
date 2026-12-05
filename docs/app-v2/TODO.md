@@ -20,7 +20,10 @@ gets its own plan before it is built (`app/CLAUDE.md` §1).
    * add a machine to an open plug
    Decided and prototyped in `outlet_assignment.md`: strips first, then the
    assignment actions on a strip's page.
-6. Soon I want to improve machine state detection. For that we'll need good labeled
+6. The tests.e2e.serve data is confusingly different from production in terms
+   of machines and locations. Let's get a fresh backup of production and sync
+   things up, while keeping all the useful test case distinctions.
+7. Soon I want to improve machine state detection. For that we'll need good labeled
    data for a bunch of machines. I'd like to add something in the gear menu on a
    machine page. It will bring up a calibration interface showing the details of
    the current calibration and give 3 start buttons: attract, playing, idle. If
