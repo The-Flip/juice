@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { rememberSignedIn } from './api/me'
@@ -171,6 +171,11 @@ describe('the shell', () => {
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
     renderAt('/games?q=bl')
     const games = within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Games' })
+    // Opening it in another tab leaves this one where it is.
+    fireEvent.click(games, { ctrlKey: true })
+    fireEvent.click(games, { metaKey: true })
+    fireEvent.click(games, { button: 1 })
+    expect(scrollTo).not.toHaveBeenCalled()
     await userEvent.click(games)
     expect(scrollTo).toHaveBeenCalledWith(0, 0)
     scrollTo.mockRestore()

@@ -37,8 +37,10 @@ function Item({ to, icon: Icon, label, current }: { to: string; icon: LucideIcon
   return (
     <Link
       to={to}
-      onClick={() => {
-        if (showing) window.scrollTo(0, 0)
+      onClick={(event) => {
+        // A click that opens it in another tab leaves this one where it is.
+        const elsewhere = event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+        if (showing && !elsewhere) window.scrollTo(0, 0)
       }}
       aria-current={current ? 'page' : undefined}
       className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-sm text-muted-foreground aria-[current=page]:font-semibold aria-[current=page]:text-foreground"

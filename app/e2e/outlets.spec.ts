@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import type { StripList } from '../src/api/schema.ts'
 import { expectNoAxeViolations, navBar, signIn } from './fixtures.ts'
 
 // Outlets: the strips (docs/app-v2/outlet_assignment.md, "Strips"). The fixture has eight,
@@ -161,8 +162,7 @@ test('an operator switches an outlet with no game off and on, and sees each conf
 async function outletFive(page: Page): Promise<{ plug_id: number; relay: 'on' | 'off' | null }> {
   const read = await page.request.get('/api/v2/strips')
   expect(read.ok()).toBe(true)
-  type Read = { strips: { device_id: string; outlets: { outlet: number; plug_id: number; relay: 'on' | 'off' | null }[] }[] }
-  const { strips } = (await read.json()) as Read
+  const { strips } = (await read.json()) as StripList
   const outlet = strips.find((each) => each.device_id === deviceOf(ROW_5))?.outlets.find((each) => each.outlet === 5)
   if (outlet === undefined) throw new Error('the fixture has no outlet 5 on Row 5')
   return outlet
