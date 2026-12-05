@@ -28,8 +28,8 @@ const STEADY_MS = 10_000
  * once; and null on every hello and after missed frames, since a save made
  * while this client wasn't listening sends it no frame. `wiringChanged` is
  * told when a strip is renamed or a game moves outlets, so what the screen
- * read of the strips can be read again; a move re-reads the games as well,
- * whose strip and outlet it changes.
+ * read of the strips can be read again; both re-read the games as well,
+ * which say what strip and outlet each is on.
  */
 export function startFloorStream(
   resync: () => Promise<unknown>,
@@ -99,8 +99,9 @@ export function startFloorStream(
       commandEnded(frame.asset_id)
       requestResync()
     }
-    if (frame.type === 'strip') wiringChanged()
-    if (frame.type === 'assignments') {
+    // Either changes what a game says of its outlet (its strip's name, or
+    // which strip it is on): read the games again too.
+    if (frame.type === 'strip' || frame.type === 'assignments') {
       wiringChanged()
       requestResync()
     }

@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FloorMap, Outlet, Strip } from '@/api/schema'
@@ -249,6 +249,28 @@ describe('a strip', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     const put = server.mock.calls.find(([url, init]) => String(url) === '/api/v2/strips/D1/name' && init?.method === 'PUT')
     expect(JSON.parse(String(put?.[1]?.body))).toEqual({ name: 'Back wall' })
+  })
+
+  it('leaves a rename behind on its own strip, so going to another can’t rename that one', async () => {
+    serve(operator)
+    const { router } = renderAt('/strips/D1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Rename' }))
+    await userEvent.type(within(await screen.findByRole('dialog')).getByRole('textbox', { name: 'Name' }), ' wing')
+    await act(() => router.navigate('/strips/D2'))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Coin-op' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('says when the floor map couldn’t be read again, and keeps the one it has', async () => {
+    let mapFails = false
+    serve(viewer, (url) => (url === '/api/v2/floor-map' && mapFails ? Promise.reject(new TypeError('fetch failed')) : null))
+    const { client } = renderAt('/strips/D1')
+    await screen.findByRole('heading', { level: 2, name: 'Where it is' })
+    expect(await screen.findByRole('list', { name: 'Floor map' })).toBeInTheDocument()
+    mapFails = true
+    await act(() => client.refetchQueries({ queryKey: ['floor-map'] }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Can’t reach juice')
+    expect(screen.getByRole('list', { name: 'Floor map' })).toBeInTheDocument()
   })
 
   it('says why a rename came to nothing, and keeps what was typed', async () => {

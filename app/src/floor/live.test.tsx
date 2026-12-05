@@ -528,6 +528,38 @@ describe('the wiring, live', () => {
     expect(await screen.findByText('Art row')).toBeInTheDocument()
   })
 
+  it('reads the games again when a strip is renamed, since a game says which strip it is on', async () => {
+    const stream = controlledStream()
+    const { gamesReads } = serveStrips(stream)
+    renderAt('/strips/D1')
+    await screen.findByRole('heading', { level: 1, name: 'Row 1' })
+    await connect(stream)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const games = gamesReads.mock.calls.length
+
+    act(() => stream.send({ type: 'strip', seq: 2, device_id: 'D1' }))
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    await vi.waitFor(() => expect(gamesReads.mock.calls.length).toBeGreaterThan(games))
+  })
+
+  it('doesn’t keep the first read of the strips when the stream connects while it is on its way', async () => {
+    const stream = controlledStream()
+    const { stripReads } = serveStrips(stream)
+    let answerFirstRead!: () => void
+    stripReads.mockImplementationOnce(() => new Promise((resolve) => (answerFirstRead = () => resolve(json({ strips: [strip('Row 1')] })))))
+    renderAt('/strips')
+    await vi.waitFor(() => expect(stripReads).toHaveBeenCalledTimes(1))
+
+    // A rename made before the stream connected sends no frame; the hello says
+    // only that one may have been missed, and the first read began before it.
+    stripReads.mockImplementation(async () => json({ strips: [strip('Art row')] }))
+    act(() => stream.send(hello))
+    expect(await screen.findByText('Art row')).toBeInTheDocument()
+    act(() => answerFirstRead())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(screen.getByText('Art row')).toBeInTheDocument()
+  })
+
   it('reads a strip and the games again when a game moves outlets', async () => {
     const stream = controlledStream()
     const { stripReads, gamesReads } = serveStrips(stream)

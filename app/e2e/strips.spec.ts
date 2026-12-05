@@ -104,12 +104,15 @@ test('a strip can be renamed, and back', async ({ page }) => {
     await sheet.getByRole('button', { name: 'Save' }).click()
     await expect(sheet).toHaveCount(0)
   }
-  await rename('Back wall')
-  await expect(page.getByRole('heading', { level: 1, name: 'Back wall' })).toBeVisible()
-  await page.getByRole('link', { name: 'Strips' }).first().click()
-  await expect(strips(page)).toContainText('Back wall')
-
+  try {
+    await rename('Back wall')
+    await expect(page.getByRole('heading', { level: 1, name: 'Back wall' })).toBeVisible()
+    await page.getByRole('link', { name: 'Strips' }).first().click()
+    await expect(strips(page)).toContainText('Back wall')
+  } finally {
+    // Back as it was even when the test fails, or a retry would start from "Back wall".
+    await page.request.put(`/api/v2/strips/${ROW_8.split('/').pop()}/name`, { data: { name: 'Row 8' } })
+  }
   await page.goto(ROW_8)
-  await rename('Row 8')
   await expect(page.getByRole('heading', { level: 1, name: 'Row 8' })).toBeVisible()
 })

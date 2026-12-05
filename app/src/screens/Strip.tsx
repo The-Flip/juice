@@ -71,7 +71,8 @@ function Body({ deviceId, canRename }: { deviceId: string; canRename: boolean })
   return (
     <>
       {strips.isError && <LoadError error={strips.error} retrying={strips.isFetching} />}
-      <Details strip={strip} strips={strips.data.strips} canRename={canRename} />
+      {/* Keyed: a sheet or a rename left open on one strip never carries over to the next. */}
+      <Details key={strip.device_id} strip={strip} strips={strips.data.strips} canRename={canRename} />
     </>
   )
 }
@@ -116,6 +117,8 @@ function Details({ strip, strips, canRename }: { strip: StripData; strips: reado
       </ul>
 
       <h2 className="mt-6 mb-2 text-lg font-semibold">Where it is</h2>
+      {/* A failed read says so, with the map as last read under it, if there is one. */}
+      {map.isError && <LoadError error={map.error} retrying={map.isFetching} />}
       {map.data ? (
         stripPlace(strip, map.data.places) !== null ? (
           <>
@@ -128,9 +131,7 @@ function Details({ strip, strips, canRename }: { strip: StripData; strips: reado
         ) : (
           <p className="text-muted-foreground">None of its games is on the floor map.</p>
         )
-      ) : map.isError ? (
-        <LoadError error={map.error} retrying={map.isFetching} />
-      ) : (
+      ) : map.isError ? null : (
         <p className="text-muted-foreground">Loading the floor map…</p>
       )}
 

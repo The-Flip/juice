@@ -53,11 +53,11 @@ def _utc_iso(value: Any) -> str | None:
     return stamped.isoformat()
 
 
-def _typed(body: Any, wire_type: type) -> web.Response:
+def _typed(body: Any, wire_type: type[msgspec.Struct]) -> web.Response:
     """Send `body` as its wire type: built and checked on the way out, so a
     key the type doesn't declare is a server error here, not a surprise in the
     app."""
-    typed = msgspec.convert(body, wire_type, strict=True)
+    typed: msgspec.Struct = msgspec.convert(body, wire_type, strict=True)
     return web.Response(body=msgspec.json.encode(typed), content_type="application/json")
 
 
