@@ -159,7 +159,7 @@ describe('heardCommand', () => {
   it('is the command heard, or nothing once it was put away', () => {
     const heard = command()
     expect(heardCommand({ seen: 'command', command: heard })).toBe(heard)
-    expect(heardCommand({ seen: 'dismissed', at: 5 })).toBeNull()
+    expect(heardCommand({ seen: 'dismissed', at: 5, commandId: null })).toBeNull()
     expect(heardCommand(null)).toBeNull()
   })
 })
@@ -294,11 +294,11 @@ describe('currentCommand', () => {
   })
 
   it('shows nothing once dismissed, even what an older read had in flight', () => {
-    expect(currentCommand({ ...game, pending_command: pending }, 1_000, { seen: 'dismissed', at: 2_000 })).toBeNull()
+    expect(currentCommand({ ...game, pending_command: pending }, 1_000, { seen: 'dismissed', at: 2_000, commandId: null })).toBeNull()
   })
 
   it('shows what a read after a dismissal has in flight', () => {
-    expect(currentCommand({ ...game, pending_command: pending }, 3_000, { seen: 'dismissed', at: 2_000 })).toEqual(
+    expect(currentCommand({ ...game, pending_command: pending }, 3_000, { seen: 'dismissed', at: 2_000, commandId: null })).toEqual(
       command({ heardAt: 3_000 }),
     )
   })

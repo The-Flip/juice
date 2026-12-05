@@ -594,6 +594,25 @@ describe('the wiring, live', () => {
     })
   })
 
+  it('doesn’t bring back a command the stream confirmed when its 202 comes late', async () => {
+    vi.useFakeTimers()
+    const floor = useFloor.getState()
+    const frame = outletCommand(2, 'confirmed')
+    if (frame.type !== 'command') throw new Error('a command frame')
+    floor.takeCommand(frame)
+    // "Turned off" goes after five seconds; then the press's answer arrives.
+    vi.advanceTimersByTime(5_000)
+    floor.takeAccepted(outletKey(7), {
+      command_id: 'c9',
+      kind: 'turn_off',
+      expect: { relay: 'off' },
+      timeout_ms: 23_500,
+      stream: '/api/v2/stream',
+      terminal_phases: ['confirmed', 'failed', 'timed_out', 'refused', 'superseded'],
+    }, 'dana@example.org')
+    expect(useFloor.getState().commands[outletKey(7)]?.seen).toBe('dismissed')
+  })
+
   it('reads the strips again when a command on an outlet with no game ends: it has no ticks', async () => {
     const stream = controlledStream()
     const { stripReads } = serveStrips(stream)

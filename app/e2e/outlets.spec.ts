@@ -94,8 +94,13 @@ test('an outlet with no game says so, and what its label is', async ({ page }) =
 })
 
 test('an operator switches an outlet with no game off and on, and sees each confirmed', async ({ page }) => {
+  // Room for the cleanup after a failure: an Off the outlet never confirms
+  // holds it for the server's 23.5 s, and the failure should be what is reported.
+  test.setTimeout(60_000)
   await page.goto(ROW_5)
   await signIn(page)
+  // Found first, so the cleanup has it whatever happens after.
+  const plug = (await outletFive(page)).plug_id
   const row = outlets(page).getByRole('button', { name: /^Outlet 5: Open/ })
   try {
     await expect(row).toContainText('powered')
@@ -125,15 +130,46 @@ test('an operator switches an outlet with no game off and on, and sees each conf
     await page.keyboard.press('Escape')
     await expect(row).toContainText('powered')
   } finally {
-    // On again even when the test fails, as the fixture had it.
-    const strip = (await (await page.request.get('/api/v2/strips')).json()).strips.find(
-      (each: { device_id: string }) => each.device_id === deviceOf(ROW_5),
-    )
-    const plug = strip.outlets.find((each: { outlet: number }) => each.outlet === 5).plug_id
-    const restored = await page.request.post(`/api/v2/outlets/${plug}/power`, { data: { on: true } })
-    if (!restored.ok()) console.warn(`could not turn Row 5's outlet 5 back on: HTTP ${restored.status()}`)
+    // On again even when the test fails, as the fixture had it; after any
+    // Off still under way, which refuses it. Never thrown: that would hide why the test failed.
+    await turnBackOn(page, plug)
   }
 })
+
+/** Row 5's outlet 5, which has no game, as juice last read it. */
+async function outletFive(page: Page): Promise<{ plug_id: number; relay: 'on' | 'off' | null }> {
+  const read = await page.request.get('/api/v2/strips')
+  expect(read.ok()).toBe(true)
+  type Read = { strips: { device_id: string; outlets: { outlet: number; plug_id: number; relay: 'on' | 'off' | null }[] }[] }
+  const { strips } = (await read.json()) as Read
+  const outlet = strips.find((each) => each.device_id === deviceOf(ROW_5))?.outlets.find((each) => each.outlet === 5)
+  if (outlet === undefined) throw new Error('the fixture has no outlet 5 on Row 5')
+  return outlet
+}
+
+async function turnBackOn(page: Page, plug: number) {
+  const until = Date.now() + 25_000
+  while (Date.now() < until) {
+    try {
+      // Already on (the test got that far): sending On anyway would leave a
+      // command in flight for whatever presses this outlet next.
+      if ((await outletFive(page)).relay === 'on') return
+      const answer = await page.request.post(`/api/v2/outlets/${plug}/power`, { data: { on: true } })
+      if (answer.ok()) return
+      // Only an Off still under way passes; anything else won't by waiting.
+      const code = answer.status() === 409 ? ((await answer.json()) as { error?: { code?: string } }).error?.code : null
+      if (code !== 'command_in_flight') {
+        console.warn(`could not turn Row 5's outlet 5 back on: HTTP ${answer.status()} ${code ?? ''}`)
+        return
+      }
+    } catch (error) {
+      console.warn("could not turn Row 5's outlet 5 back on", error)
+      return
+    }
+    await page.waitForTimeout(1_000)
+  }
+  console.warn("could not turn Row 5's outlet 5 back on: still busy after 25 s")
+}
 
 test('a strip can be renamed, and back', async ({ page }) => {
   await page.goto(ROW_8)

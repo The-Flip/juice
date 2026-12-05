@@ -30,9 +30,10 @@ export interface TrackedCommand {
 /**
  * What this client last heard about a game's command: the command, or
  * that it was put out of sight (by a new press, or once "Turned off" has been
- * on screen long enough) at `at`.
+ * on screen long enough) at `at`, with the id of the one put away, so a late
+ * 202 for it can't bring it back.
  */
-export type Heard = { seen: 'command'; command: TrackedCommand } | { seen: 'dismissed'; at: number }
+export type Heard = { seen: 'command'; command: TrackedCommand } | { seen: 'dismissed'; at: number; commandId: string | null }
 
 export type GameActions =
   | { kind: 'hidden' }

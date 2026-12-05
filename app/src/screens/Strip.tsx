@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft } from 'lucide-react'
 import { Link, useParams } from 'react-router'
@@ -69,16 +69,28 @@ function Body({ deviceId, canRename }: { deviceId: string; canRename: boolean })
       </>
     )
   }
+  // Said again in an open outlet's sheet, which covers it: that outlet's status is as last read.
+  const readError = strips.isError ? <LoadError error={strips.error} retrying={strips.isFetching} /> : null
   return (
     <>
-      {strips.isError && <LoadError error={strips.error} retrying={strips.isFetching} />}
+      {readError}
       {/* Keyed: a sheet or a rename left open on one strip never carries over to the next. */}
-      <Details key={strip.device_id} strip={strip} strips={strips.data.strips} canRename={canRename} />
+      <Details key={strip.device_id} strip={strip} strips={strips.data.strips} canRename={canRename} readError={readError} />
     </>
   )
 }
 
-function Details({ strip, strips, canRename }: { strip: StripData; strips: readonly StripData[]; canRename: boolean }) {
+function Details({
+  strip,
+  strips,
+  canRename,
+  readError,
+}: {
+  strip: StripData
+  strips: readonly StripData[]
+  canRename: boolean
+  readError: ReactNode
+}) {
   const now = useNow()
   const games = useGames()
   const map = useFloorMap()
@@ -143,6 +155,7 @@ function Details({ strip, strips, canRename }: { strip: StripData; strips: reado
               <OutletGame machine={outlet.machine} games={games} />
             ) : (
               <>
+                {readError}
                 <OutletContents outlet={outlet} />
                 <OutletActions outlet={outlet} />
               </>

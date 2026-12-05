@@ -265,6 +265,41 @@ describe('a strip', () => {
     expect(actions.getByRole('button', { name: 'Off' })).toBeEnabled()
   })
 
+  it('reads the strips again when an outlet was already that way: it has no ticks to say so', async () => {
+    let reads = 0
+    const off = { ...ART, outlets: [ART.outlets[0]!, outlet(2, { alias: 'West Neon' })] }
+    serve(operator, (url, init) => {
+      if (init?.method === 'POST') return Promise.resolve(json({ ok: true, already: true }))
+      if (url !== '/api/v2/strips') return null
+      reads += 1
+      return Promise.resolve(json({ strips: [COIN, reads > 1 ? off : ART, DUCK] }))
+    })
+    renderAt('/outlets/D1')
+    await userEvent.click(await screen.findByRole('button', { name: /^Outlet 2: Open/ }))
+    const actions = within(within(await screen.findByRole('dialog')).getByRole('region', { name: 'Actions' }))
+    await userEvent.click(actions.getByRole('button', { name: 'Off' }))
+    await vi.waitFor(() => expect(actions.getByRole('status')).toHaveTextContent('Already off.'))
+    // Read again, it was off: On is the one to press.
+    await vi.waitFor(() => expect(actions.getByRole('button', { name: 'On' })).toBeEnabled())
+    expect(actions.getByRole('button', { name: 'Off' })).toBeDisabled()
+  })
+
+  it('says inside an outlet’s sheet when its status couldn’t be read again', async () => {
+    let reads = 0
+    serve(operator, (url, init) => {
+      if (init?.method === 'POST') return Promise.resolve(json({ ok: true, already: true }))
+      if (url !== '/api/v2/strips') return null
+      reads += 1
+      return Promise.resolve(reads > 1 ? json({ error: { code: 'internal', message: 'boom' } }, 500) : json({ strips: [COIN, ART, DUCK] }))
+    })
+    renderAt('/outlets/D1')
+    await userEvent.click(await screen.findByRole('button', { name: /^Outlet 2: Open/ }))
+    const sheet = await screen.findByRole('dialog')
+    await userEvent.click(within(within(sheet).getByRole('region', { name: 'Actions' })).getByRole('button', { name: 'Off' }))
+    expect(await within(sheet).findByRole('alert')).toBeInTheDocument()
+    expect(within(sheet).getByRole('button', { name: /Retry/ })).toBeInTheDocument()
+  })
+
   it('tells someone without power control that they can’t switch an outlet', async () => {
     serve(viewer)
     renderAt('/outlets/D1')

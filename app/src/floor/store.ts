@@ -131,14 +131,20 @@ export const useFloor = create<FloorStore>()((set, get) => {
       hear(commandKey(event), { command_id, kind, phase, attempt, actor, error, heardAt: Date.now() }, event.timeout_ms)
     },
     takeAccepted: (key, accepted, actor) => {
+      // Already heard of, or already shown ending and put away: the stream is ahead of this answer.
       const heard = get().commands[key]
-      if (heard?.seen === 'command' && heard.command.command_id === accepted.command_id) return
+      const known = heard?.seen === 'command' ? heard.command.command_id : heard?.commandId
+      if (known === accepted.command_id) return
       const { command_id, kind, timeout_ms } = accepted
       hear(key, { command_id, kind, phase: 'accepted', attempt: 1, actor, error: null, heardAt: Date.now() }, timeout_ms)
     },
     dismissCommand: (key) => {
       clearTimeout(timers.get(key))
-      set((state) => ({ commands: { ...state.commands, [key]: { seen: 'dismissed', at: Date.now() } } }))
+      set((state) => {
+        const heard = state.commands[key]
+        const commandId = heard?.seen === 'command' ? heard.command.command_id : (heard?.commandId ?? null)
+        return { commands: { ...state.commands, [key]: { seen: 'dismissed', at: Date.now(), commandId } } }
+      })
     },
     takeOperation: (word) => {
       const operation = laterWord(get().operation, word)

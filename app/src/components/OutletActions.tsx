@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { requestProblem } from '@/api/client'
 import { outletPressKey, sendOutletCommand, useLatestPress, type OutletKind } from '@/api/commands'
 import { useSession } from '@/api/me'
+import { STRIPS_KEY } from '@/api/strips'
 import { LineOver, Panel } from '@/components/GameActions'
 import { Button } from '@/components/ui/button'
 import {
@@ -46,6 +47,8 @@ export function OutletActions({ outlet }: { outlet: Outlet }) {
     onMutate: () => useFloor.getState().dismissCommand(key),
     onSuccess: (answer) => {
       if (answer.kind === 'accepted') useFloor.getState().takeAccepted(key, answer.accepted, me)
+      // Already that way: the read said otherwise, and no command will end to read it again.
+      else void queryClient.invalidateQueries({ queryKey: STRIPS_KEY })
     },
     // Ask who is looking again, so an ended session gets its banner.
     onError: (error: unknown) => {
