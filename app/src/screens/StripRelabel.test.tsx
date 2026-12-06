@@ -442,6 +442,70 @@ describe('an outlet’s label on a strip’s page', () => {
     expect(await sheet.findByRole('link', { name: 'Blackout' })).toHaveAttribute('href', '/m/M0013')
   })
 
+  it('names an outlet with no game, starting from what its label says', async () => {
+    const puts: unknown[] = []
+    const named = { plug_id: 2, device_id: 'D1', outlet: 2, before: 'West Neon', after: 'East Neon', action: 'label' } as const
+    const { server, stream } = serve(operator, (url, init) => {
+      if (url === '/api/v2/outlets/2/label/preview?label=East%20Neon') return Promise.resolve(json({ writes: [named], shortened: false }))
+      if (url === '/api/v2/outlets/2/label' && init?.method === 'PUT') {
+        puts.push(JSON.parse(String(init.body)))
+        const started: Relabel = { ...move('running', [{ ...named, phase: 'pending', error: null } as LabelWrite]), kind: 'label', asset_id: null, name: null, plug_id: 2 }
+        return Promise.resolve(json({ relabel: started }, 202))
+      }
+      return null
+    })
+    renderAt('/outlets/D1')
+    act(() => stream.send(hello()))
+    const sheet = await openOutlet(/^Outlet 2: Open/)
+    await userEvent.click(sheet.getByRole('button', { name: 'Name this outlet' }))
+    const field = sheet.getByRole('textbox', { name: 'Name' })
+    expect(field).toHaveValue('West Neon')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'East Neon')
+    await userEvent.click(sheet.getByRole('button', { name: 'Next' }))
+    expect(await sheet.findByRole('heading', { name: 'Name Art row, outlet 2 “East Neon”?' })).toBeInTheDocument()
+    await userEvent.click(sheet.getByRole('button', { name: 'Name it' }))
+    expect(await sheet.findByRole('status')).toHaveTextContent('Naming Art row, outlet 2…')
+    expect(puts).toEqual([{ label: 'East Neon' }])
+    // No game: the sheet's heading is the outlet, not a link.
+    expect(sheet.getByRole('heading', { name: 'Art row, outlet 2' })).toBeInTheDocument()
+
+    // A naming moves no game, so no `assignments` frame says to: its end re-reads the strips.
+    const readsBefore = server.mock.calls.filter(([url]) => String(url) === '/api/v2/strips').length
+    act(() =>
+      stream.send({
+        type: 'relabel',
+        seq: 2,
+        relabel: { ...move('done', [{ ...named, phase: 'done', error: null } as LabelWrite]), kind: 'label', asset_id: null, name: null, plug_id: 2 },
+      }),
+    )
+    await vi.waitFor(() => expect(server.mock.calls.filter(([url]) => String(url) === '/api/v2/strips').length).toBeGreaterThan(readsBefore))
+  })
+
+  it('starts empty on a spare, and says why a name was refused', async () => {
+    const refused = { error: { code: 'bad_request', message: '“M0042 sign” has an asset id in it' } }
+    serve(operator, (url) => (url.startsWith('/api/v2/outlets/7/label/preview') ? Promise.resolve(json(refused, 400)) : null))
+    renderAt('/outlets/D2')
+    const sheet = await openOutlet(/^Outlet 1: Open/)
+    await userEvent.click(sheet.getByRole('button', { name: 'Name this outlet' }))
+    const field = sheet.getByRole('textbox', { name: 'Name' })
+    expect(field).toHaveValue('')
+    await userEvent.type(field, 'M0042 sign')
+    await userEvent.click(sheet.getByRole('button', { name: 'Next' }))
+    expect(await sheet.findByText('juice refused: “M0042 sign” has an asset id in it')).toBeInTheDocument()
+    expect(sheet.queryByRole('button', { name: 'Name it' })).toBeNull()
+    // Back to the field with what was typed, to fix it.
+    await userEvent.click(sheet.getByRole('button', { name: 'Cancel' }))
+    expect(sheet.getByRole('textbox', { name: 'Name' })).toHaveValue('M0042 sign')
+  })
+
+  it('offers no name for a game’s outlet: its label is the game’s', async () => {
+    serve(operator)
+    renderAt('/outlets/D1')
+    const sheet = await openOutlet(/^Outlet 1: Blackout/)
+    expect(sheet.queryByRole('button', { name: 'Name this outlet' })).toBeNull()
+  })
+
   it('shows on the strip’s page a change someone else is making, and how it ended until dismissed', async () => {
     const { stream } = serve(operator)
     renderAt('/outlets/D1')

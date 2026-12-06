@@ -27,8 +27,8 @@ const STEADY_MS = 10_000
  * the stream says someone saved the floor map, which is otherwise read only
  * once; and null on every hello and after missed frames, since a save made
  * while this client wasn't listening sends it no frame. `wiringChanged` is
- * told when a strip is renamed or a game moves outlets, so what the screen
- * read of the strips can be read again; both re-read the games as well,
+ * told when a strip is renamed, a game moves outlets or an outlet's label
+ * changes, so what the screen read of the strips can be read again; both re-read the games as well,
  * which say what strip and outlet each is on. `outletCommandEnded` is told
  * when a command on an outlet with no game ends: its status changes only in
  * a read of the strips, since ticks are per game.
@@ -112,7 +112,12 @@ export function startFloorStream(
     // failed or not; a failed write sends no `assignments` to say so.
     if (frame.type === 'relabel') {
       floor.takeRelabel(frame.relabel)
-      if (frame.relabel.state !== 'running') commandEnded(frame.relabel.asset_id)
+      if (frame.relabel.state !== 'running') {
+        // A naming has no game whose Recent to read again.
+        if (frame.relabel.asset_id !== null) commandEnded(frame.relabel.asset_id)
+        // A naming moves no game, so no `assignments` frame says the label changed.
+        if (frame.relabel.kind === 'label') wiringChanged()
+      }
     }
     // Either changes what a game says of its outlet (its strip's name, or
     // which strip it is on): read the games again too.

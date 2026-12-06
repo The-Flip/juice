@@ -268,8 +268,8 @@ sees it, since strips are wiring. The design is in `outlet_assignment.md`
   opens a sheet: the game on it with the game's own buttons, or what the
   outlet is when it has none, with On and Off. Under either, **This outlet**:
   its Kasa label, and for anyone who can control power, Move to another
-  outlet and Take off the floor (a game's), or Put a game on this outlet (an
-  open one's). Each shows the labels it will write, before → after, and
+  outlet and Take off the floor (a game's), or Put a game on this outlet and Name this
+  outlet (an open one's: a sign's name, say). Each shows the labels it will write, before → after, and
   what to watch for, then how each write went. Rename, for anyone who can
   control power.
 

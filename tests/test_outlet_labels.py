@@ -15,7 +15,9 @@ from juice.outlet_labels import (
     UNUSED,
     LabelWrite,
     game_label,
+    outlet_name,
     writes_to_free,
+    writes_to_name,
     writes_to_put,
 )
 
@@ -141,4 +143,36 @@ class TestWritesToFree:
     def test_one_write_of_unused(self) -> None:
         assert writes_to_free(PLUGS, 1) == [
             LabelWrite(plug_id=1, before="Comet - M0003", after=UNUSED, action="unassign")
+        ]
+
+
+class TestOutletName:
+    """A name for an outlet with no game ("East Neon"), as the person typed it."""
+
+    def test_trimmed(self) -> None:
+        assert outlet_name("  East Neon ") == "East Neon"
+
+    def test_empty_marks_it_unused(self) -> None:
+        assert outlet_name("") == UNUSED
+        assert outlet_name("   ") == UNUSED
+
+    def test_too_long_is_refused_not_cut(self) -> None:
+        with pytest.raises(ValueError, match="at most 32 letters .*1 too long"):
+            outlet_name("x" * 33)
+        assert outlet_name("x" * 32) == "x" * 32
+
+    def test_measured_in_bytes(self) -> None:
+        with pytest.raises(ValueError):
+            outlet_name("é" * 17)
+
+    def test_a_name_with_an_asset_tag_in_it_is_refused(self) -> None:
+        """It would put a game on the outlet: that is Put a game, not a name."""
+        with pytest.raises(ValueError, match="game"):
+            outlet_name("M0042 sign")
+
+
+class TestWritesToName:
+    def test_one_write_of_the_name(self) -> None:
+        assert writes_to_name(PLUGS, 2, "East Neon") == [
+            LabelWrite(plug_id=2, before="Unused", after="East Neon", action="label")
         ]

@@ -158,6 +158,12 @@ describe('an outlet', () => {
     expect(labelNote(outlet(1, { alias: 'West Neon' }))).toBe('West Neon')
     expect(labelNote(outlet(1, { alias: ' Godzilla Display Case ' }))).toBe('Godzilla Display Case')
   })
+
+  it('reads a name that only starts like a spare’s as a name', () => {
+    // Someone named these: "Plug 3" and "Outlet 5-5" are a spare's whole label, not the start of one.
+    expect(labelNote(outlet(1, { alias: 'Outlet lamp' }))).toBe('Outlet lamp')
+    expect(labelNote(outlet(1, { alias: 'Plug sign' }))).toBe('Plug sign')
+  })
 })
 
 describe('a rename that came to nothing', () => {

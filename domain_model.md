@@ -113,7 +113,9 @@ machine (`collector_tap.apply_devices`). To reassign, the outlet is relabelled:
 in the Kasa app, after which tap notices on its next device sweep and re-sends
 its roster, or from the web app, which writes the label through tap
 (`PUT`/`DELETE /api/v2/outlets/{plug_id}/game`, `juice/relabel.py`) and applies
-it as soon as tap says the strip took it. There is still no assignment kept
+it as soon as tap says the strip took it. The app also names an outlet with no
+game ("West Neon", `PUT /api/v2/outlets/{plug_id}/label`), refusing a name with
+an asset tag in it, so naming never assigns. There is still no assignment kept
 apart from the label: the app writes the label, never a competing mapping, so
 the Kasa app and juice always agree. A machine that moved leaves a stale open assignment
 on the old (now offline) outlet, which `handle_machines` suppresses when the same

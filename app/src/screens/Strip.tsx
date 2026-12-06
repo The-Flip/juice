@@ -11,14 +11,14 @@ import { renameStrip, takeStrip, useStrips } from '@/api/strips'
 import { GameSheetGame } from '@/components/GameSheet'
 import { LoadError } from '@/components/LoadError'
 import { OutletActions } from '@/components/OutletActions'
-import { ChangeSent, ConfirmChange, MoveList, OutletLabel, PutList, RelabelLine, type SheetStep } from '@/components/OutletChanges'
+import { ChangeSent, ConfirmChange, MoveList, NameOutlet, OutletLabel, PutList, RelabelLine, type SheetStep } from '@/components/OutletChanges'
 import { OutletContents, OutletRow, StripsNotShown } from '@/components/StripParts'
 import { StripsMap } from '@/components/StripsMap'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { describeLoadError } from '@/api/client'
 import { gamePath } from '@/domain/games'
-import { nothingMoreToSay, openOutletsByStrip, relabelRefusalText } from '@/domain/relabels'
+import { changeAbout, nothingMoreToSay, openOutletsByStrip, relabelRefusalText } from '@/domain/relabels'
 import {
   isPlug,
   stripDrawText,
@@ -106,7 +106,7 @@ function Details({
   const plug = isPlug(strip)
   // Only while the sheet still asks that question: one closed or moved on mid-send stays as it is.
   const sender = useSendChange((relabel, change) =>
-    setStep((now) => (now.kind === 'confirm' && now.change === change ? { kind: 'sent', relabelId: relabel?.relabel_id ?? null, assetId: change.assetId, name: change.name } : now)),
+    setStep((now) => (now.kind === 'confirm' && now.change === change ? { kind: 'sent', relabelId: relabel?.relabel_id ?? null, ...changeAbout(change, strips) } : now)),
   )
   const openOutlets = openOutletsByStrip(strips, map.data?.places ?? []).reduce((sum, each) => sum + each.outlets.length, 0)
   const toStep = (next: SheetStep) => {
@@ -228,6 +228,16 @@ function Details({
                       }
                     />
                   )
+                case 'name':
+                  return (
+                    <NameOutlet
+                      outlet={outlet}
+                      strips={strips}
+                      typed={step.label}
+                      onBack={back}
+                      onNext={(label) => toStep({ kind: 'confirm', change: { kind: 'label', plugId: outlet.plug_id, label } })}
+                    />
+                  )
                 case 'confirm':
                   return (
                     <ConfirmChange
@@ -235,12 +245,13 @@ function Details({
                       strips={strips}
                       sending={sender.sending}
                       refusal={sender.error ? relabelRefusalText(sender.error, 'sending', strips) : null}
-                      onBack={back}
+                      // A name comes back to its field, as typed; anything else, to the outlet.
+                      onBack={() => (step.change.kind === 'label' ? toStep({ kind: 'name', label: step.change.label }) : back())}
                       onSend={(offMap) => sender.send(step.change, offMap)}
                     />
                   )
                 case 'sent':
-                  return <ChangeSent relabelId={step.relabelId} assetId={step.assetId} name={step.name} strips={strips} onClose={closeSheet} />
+                  return <ChangeSent relabelId={step.relabelId} assetId={step.assetId} title={step.title} strips={strips} onClose={closeSheet} />
                 default: {
                   const unknown: never = step
                   throw new Error(`unknown sheet step: ${JSON.stringify(unknown)}`)

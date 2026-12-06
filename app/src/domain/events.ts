@@ -5,6 +5,7 @@ import type { PowerEvent } from '@/api/schema'
 import { requestProblem } from '@/api/client'
 import { clockText } from './clock'
 import { who } from './commands'
+import { UNUSED } from './strips'
 
 /** How many entries the game page shows. */
 export const RECENT_ENTRIES = 5
@@ -124,6 +125,9 @@ function describe(event: PowerEvent, me: string | null): { text: string; tone: R
       return { tone, text: ok ? `${name} put this on an outlet` : `${name} couldn’t put this on an outlet${reason}` }
     case 'unassign':
       return { tone, text: ok ? `${name} took this off its outlet` : `${name} couldn’t take this off its outlet${reason}` }
+    case 'label':
+      if (!ok) return { tone, text: `${name} couldn’t name this outlet${reason}` }
+      return { tone, text: event.message === UNUSED ? `${name} marked this outlet unused` : `${name} named this outlet “${event.message ?? ''}”` }
     case 'turn_on':
     case 'turn_off':
     case 'reboot':

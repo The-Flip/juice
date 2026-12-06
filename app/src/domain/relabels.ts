@@ -8,7 +8,7 @@ import { requestProblem } from '@/api/client'
 import { who } from './commands'
 import { gamesMatching } from './search'
 import type { Session } from './session'
-import { isPlug, labelNote, stripName, stripsInFloorOrder, whereOnStrip, type Outlet } from './strips'
+import { isPlug, isSpareLabel, labelNote, stripName, stripsInFloorOrder, UNUSED, whereOnStrip, type Outlet } from './strips'
 
 /**
  * A change as this client last heard of it: `live` while the stream tells of
@@ -17,10 +17,15 @@ import { isPlug, labelNote, stripName, stripsInFloorOrder, whereOnStrip, type Ou
  */
 export type HeardRelabel = { heard: 'live' | 'lost'; relabel: Relabel }
 
-/** What someone asked for: this game on this outlet, or this outlet's game off the floor. */
+/**
+ * What someone asked for: this game on this outlet, this outlet's game off
+ * the floor, or this outlet (with no game) named as typed; empty marks it unused.
+ */
 export type Change =
   | { kind: 'put'; plugId: number; assetId: string; name: string }
   | { kind: 'free'; plugId: number; assetId: string; name: string }
+  | { kind: 'label'; plugId: number; label: string }
+
 
 /** An outlet as staff say it: "Row 6, outlet 1", or a plug by what it is called. */
 export function outletWhere(strips: readonly Strip[], plugId: number): string {
@@ -66,8 +71,26 @@ export function gamesToPut(map: FloorMap, strips: readonly Strip[], query: strin
   return { onNoOutlet: found.filter((game) => game.on === null), onAnOutlet: found.filter((game) => game.on !== null) }
 }
 
-/** What the confirmation says: its question, its button, and what to do with the cable. */
-export function changeWords(change: Change, writes: readonly LabelWritePlan[], strips: readonly Strip[]): { title: string; confirm: string; cable: string } {
+// An asset tag, as juice finds one in a label (`juice/identity.py`): a name may hold none.
+const ASSET_TAG = /M\d+/
+
+/** What the name field starts from: what the label says, unless it is a spare's or could never be a name. */
+export function nameToStartFrom(outlet: Outlet): string {
+  const note = labelNote(outlet)
+  return note === null || ASSET_TAG.test(note) ? '' : note
+}
+
+/** What a change is about, for the sheet that follows it: its game, or the outlet a naming is of. */
+export function changeAbout(change: Change, strips: readonly Strip[]): { title: string; assetId: string | null } {
+  return change.kind === 'label' ? { title: outletWhere(strips, change.plugId), assetId: null } : { title: change.name, assetId: change.assetId }
+}
+
+/** What the confirmation says: its question, its button, and what to do with the cable (nothing, for a name). */
+export function changeWords(
+  change: Change,
+  writes: readonly LabelWritePlan[],
+  strips: readonly Strip[],
+): { title: string; confirm: string; cable: string | null } {
   switch (change.kind) {
     case 'put': {
       const where = outletWhere(strips, change.plugId)
@@ -78,6 +101,14 @@ export function changeWords(change: Change, writes: readonly LabelWritePlan[], s
     }
     case 'free':
       return { title: `Take ${change.name} off the floor?`, confirm: 'Take off the floor', cable: 'Unplug it when you move it.' }
+    case 'label': {
+      const where = outletWhere(strips, change.plugId)
+      // The label juice will write, once the preview says: the name trimmed, or Unused.
+      const label = writes[0]?.after ?? (change.label.trim() || UNUSED)
+      return label === UNUSED
+        ? { title: `Mark ${where} unused?`, confirm: 'Mark unused', cable: null }
+        : { title: `Name ${where} “${label}”?`, confirm: 'Name it', cable: null }
+    }
     default: {
       const unknown: never = change
       throw new Error(`unknown change: ${JSON.stringify(unknown)}`)
@@ -92,7 +123,7 @@ export function changeWords(change: Change, writes: readonly LabelWritePlan[], s
  */
 export function changeWarnings(change: Change, plan: RelabelPlan, strips: readonly Strip[], relay: 'on' | 'off' | null): string[] {
   const warnings: string[] = []
-  if (relay === 'on' && plan.writes.some((write) => write.action === 'unassign')) {
+  if (change.kind !== 'label' && relay === 'on' && plan.writes.some((write) => write.action === 'unassign')) {
     warnings.push(`${change.name} is on. Turn it off before you unplug it.`)
   }
   const target = plan.writes.find((write) => write.action === 'assign')
@@ -102,6 +133,10 @@ export function changeWarnings(change: Change, plan: RelabelPlan, strips: readon
     const drawing = outlet.relay === 'on' && (outlet.draw_watts ?? 0) > 0 ? `something on it is drawing ${Math.round(outlet.draw_watts ?? 0)} W` : null
     if (note !== null) warnings.push(`This outlet is labelled “${note}”. That label is replaced${drawing ? `, and ${drawing}` : ''}.`)
     else if (drawing) warnings.push(`Something on this outlet is drawing ${Math.round(outlet.draw_watts ?? 0)} W.`)
+  }
+  const named = change.kind === 'label' ? plan.writes[0]?.after : undefined
+  if (named !== undefined && named !== UNUSED && isSpareLabel(named)) {
+    warnings.push(`“${named}” reads as a spare outlet’s label, so the outlet will show no name. Leave “unused” out to show it.`)
   }
   if (plan.shortened) warnings.push('The name is shortened to fit the Kasa label. The asset tag in it is what counts.')
   return warnings
@@ -148,11 +183,21 @@ export function isOlder(a: Relabel, b: Relabel): boolean {
   return Date.parse(a.started_at) < Date.parse(b.started_at)
 }
 
-type Doing = 'move' | 'put' | 'free'
+type Doing = 'move' | 'put' | 'free' | 'label'
 
 function doing(relabel: Relabel): Doing {
-  if (relabel.kind === 'free') return 'free'
+  if (relabel.kind === 'free' || relabel.kind === 'label') return relabel.kind
   return relabel.writes.some((write) => write.action === 'unassign') ? 'move' : 'put'
+}
+
+/** The game a change is about; a naming has none, and says its outlet instead. */
+function gameOf(relabel: Relabel): string {
+  return relabel.name ?? relabel.asset_id ?? 'the game'
+}
+
+/** The label a naming writes. */
+function nameOf(relabel: Relabel): string {
+  return relabel.writes[0]?.after ?? UNUSED
 }
 
 /** "moving Comet", "putting Comet on Row 6, outlet 2", "taking Comet off the floor". */
@@ -160,11 +205,13 @@ function doingText(relabel: Relabel, strips: readonly Strip[]): string {
   const what = doing(relabel)
   switch (what) {
     case 'move':
-      return `moving ${relabel.name}`
+      return `moving ${gameOf(relabel)}`
     case 'put':
-      return `putting ${relabel.name} on ${outletWhere(strips, relabel.plug_id)}`
+      return `putting ${gameOf(relabel)} on ${outletWhere(strips, relabel.plug_id)}`
     case 'free':
-      return `taking ${relabel.name} off the floor`
+      return `taking ${gameOf(relabel)} off the floor`
+    case 'label':
+      return `naming ${outletWhere(strips, relabel.plug_id)}`
     default: {
       const unknown: never = what
       throw new Error(`unknown change: ${String(unknown)}`)
@@ -189,21 +236,24 @@ export function relabelHeadline(heard: HeardRelabel, me: string | null, strips: 
   }
   switch (relabel.state) {
     case 'running': {
-      const words = what === 'move' ? `moving ${relabel.name} to ${where}` : doingText(relabel, strips)
+      const words = what === 'move' ? `moving ${gameOf(relabel)} to ${where}` : doingText(relabel, strips)
       return { text: relabel.started_by === me ? `${capital(words)}…` : `${who(relabel.started_by)} is ${words}…`, tone: 'progress' }
     }
     case 'done': {
-      const text = { move: `Moved ${relabel.name} to ${where}.`, put: `Put ${relabel.name} on ${where}.`, free: `Took ${relabel.name} off the floor.` }[what]
+      const game = gameOf(relabel)
+      const named = nameOf(relabel) === UNUSED ? `Marked ${where} unused.` : `Named ${where} “${nameOf(relabel)}”.`
+      const text = { move: `Moved ${game} to ${where}.`, put: `Put ${game} on ${where}.`, free: `Took ${game} off the floor.`, label: named }[what]
       return { text, tone: 'done' }
     }
     case 'failed': {
-      const tried = { move: `move ${relabel.name}`, put: `put ${relabel.name} on ${where}`, free: `take ${relabel.name} off the floor` }[what]
+      const game = gameOf(relabel)
+      const tried = { move: `move ${game}`, put: `put ${game} on ${where}`, free: `take ${game} off the floor`, label: `name ${where}` }[what]
       // The old outlet cleared, and the new one not known to be labelled.
       const halfway = what === 'move' && relabel.writes.some((write) => write.action === 'unassign' && write.phase === 'done')
       // Otherwise the strip may have taken a label juice couldn't record: the write says which.
       // Even then the new outlet may have taken its label, unrecorded: say where to look first.
       const left = halfway
-        ? `Its old outlet is cleared: if ${where}’s label isn’t ${relabel.name}’s, put it on an outlet again.`
+        ? `Its old outlet is cleared: if ${where}’s label isn’t ${game}’s, put it on an outlet again.`
         : 'Look at the outlet to see where it stands.'
       return { text: `Couldn’t ${tried}. ${left}`, tone: 'problem' }
     }

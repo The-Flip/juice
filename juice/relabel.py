@@ -11,7 +11,7 @@ first.
 
 A `relabel` frame with the whole relabel goes out as it starts, as each write
 is sent (which also shows the one before it done) and as it ends; each
-write leaves a `power_events` row (`assign` / `unassign`, the relabel's id as
+write leaves a `power_events` row (`assign` / `unassign` / `label`, the relabel's id as
 its `operation_id`, the label written as its `message`).
 """
 
@@ -157,8 +157,9 @@ def _end(relabel: Relabel, error: str) -> None:
 def _audit(store: Store, relabel: Relabel, step, ts: datetime, result: str) -> None:
     """The write's row, naming the relabel's game rather than whatever the
     outlet held then: an `assign` that failed left it holding nothing, and
-    the game's page must still say so."""
-    store.ensure_machine(relabel.asset_id, relabel.name)
+    the game's page must still say so. A naming has no game."""
+    if relabel.asset_id is not None:
+        store.ensure_machine(relabel.asset_id, relabel.name or relabel.asset_id)
     store.record_power_event(
         ts,
         step.plug_id,

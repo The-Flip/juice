@@ -214,3 +214,59 @@ test('a game on a strip juice can’t reach can’t be moved or taken off', asyn
   await expect(here.getByRole('button', { name: /^Take off the floor/ })).toBeDisabled()
   await expect(here).toContainText('juice can’t reach this strip')
 })
+
+test('an operator names an outlet with no game, marks it unused, and a name with an asset id is refused', async ({ page }) => {
+  await page.goto(stripPage(6))
+  await signIn(page)
+  const sheet = page.getByRole('dialog')
+  try {
+    await outlets(page).getByRole('button', { name: /^Outlet 3: Open/ }).click()
+    await sheet.getByRole('region', { name: 'This outlet' }).getByRole('button', { name: 'Name this outlet' }).click()
+    // The fixture's spare label means nothing: the field starts empty.
+    const field = sheet.getByRole('textbox', { name: 'Name' })
+    await expect(field).toHaveValue('')
+    await field.fill('M0042 sign')
+    await sheet.getByRole('button', { name: 'Next' }).click()
+    await expect(sheet).toContainText('has an asset id in it')
+    await expect(sheet.getByRole('button', { name: 'Name it' })).toHaveCount(0)
+
+    // Back to the field, as typed, to fix it.
+    await sheet.getByRole('button', { name: 'Cancel' }).click()
+    await expect(sheet.getByRole('textbox', { name: 'Name' })).toHaveValue('M0042 sign')
+    await sheet.getByRole('textbox', { name: 'Name' }).fill('East Neon')
+    await sheet.getByRole('button', { name: 'Next' }).click()
+    await expect(sheet.getByRole('heading', { name: 'Name Row 6, outlet 3 “East Neon”?' })).toBeVisible()
+    await expect(sheet.getByRole('list', { name: 'Kasa labels' })).toContainText('East Neon')
+    await expectNoAxeViolations(page)
+    await sheet.getByRole('button', { name: 'Name it' }).click()
+    await expect(sheet.getByRole('status')).toHaveText('Named Row 6, outlet 3 “East Neon”.')
+    await page.keyboard.press('Escape')
+    await expect(outlets(page).getByRole('button', { name: /^Outlet 3: Open/ })).toContainText('“East Neon”')
+
+    // Empty marks it unused.
+    await outlets(page).getByRole('button', { name: /^Outlet 3: Open/ }).click()
+    await sheet.getByRole('button', { name: 'Name this outlet' }).click()
+    await expect(sheet.getByRole('textbox', { name: 'Name' })).toHaveValue('East Neon')
+    await sheet.getByRole('textbox', { name: 'Name' }).fill('')
+    await sheet.getByRole('button', { name: 'Next' }).click()
+    await sheet.getByRole('button', { name: 'Mark unused' }).click()
+    await expect(sheet.getByRole('status')).toHaveText('Marked Row 6, outlet 3 unused.')
+  } finally {
+    // The fixture's own label back.
+    await nameBack(page.request, 6, 3, 'Outlet 6-3')
+  }
+})
+
+/** Names an outlet back through the API, once no change is running. Warns rather than throws: it is a cleanup. */
+async function nameBack(request: APIRequestContext, row: number, outlet: number, label: string) {
+  const plug = await plugOf(request, row, outlet)
+  const until = Date.now() + 30_000
+  while (Date.now() < until) {
+    const answer = await request.put(`/api/v2/outlets/${plug}/label`, { data: { label } })
+    if (answer.ok()) return
+    const code = ((await answer.json()) as { error?: { code?: string } }).error?.code
+    if (code !== 'relabel_in_flight') return console.warn(`could not name Row ${row}, outlet ${outlet} back: ${code ?? answer.status()}`)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+  console.warn(`Row ${row}, outlet ${outlet} not named back after 30 s`)
+}
