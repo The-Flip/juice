@@ -84,6 +84,10 @@ class FakeDevice:
         self.closes = 0
         self.relay_calls: list[tuple[str, bool]] = []
         self.relay_state: dict[str, bool] = {}
+        self.alias_calls: list[tuple[str, str]] = []
+        self.alias_state: dict[str, str] = {}
+        self._labels: dict[str, str] = {}
+        self.label_max: int | None = None
 
     async def open(self) -> None:
         self.opens += 1
@@ -98,6 +102,7 @@ class FakeDevice:
             raise self.roster_fail
         self.roster_fetches += 1
         self._roster = [f"{self.device_id}{i:02d}" for i in range(self._outlets)]
+        self.alias_state.update(self._labels)
         self.roster_age = 0
 
     async def sweep(self) -> Sweep:
@@ -115,6 +120,7 @@ class FakeDevice:
         # trips, as `_read_outlet` does in both adapters, so a switch that
         # lands during the sleep is not in this sweep's readings.
         relays = dict(self.relay_state)
+        aliases = dict(self.alias_state)
         if self._sweep_ms:
             self.sweeping = True
             try:
@@ -140,7 +146,7 @@ class FakeDevice:
             outlets=[
                 OutletReading(
                     child_id=f"{self.device_id}{i:02d}",
-                    alias=f"outlet {i}",
+                    alias=aliases.get(f"{self.device_id}{i:02d}", f"outlet {i}"),
                     relay_on=relays.get(f"{self.device_id}{i:02d}", True),
                     power_mw=None if self.meters_fail else self.watts,
                     voltage_mv=None if self.meters_fail else 119_000,
@@ -156,6 +162,18 @@ class FakeDevice:
 
     def note_relay(self, child_id: str, on: bool) -> None:
         self.relay_state[child_id] = on
+
+    def note_alias(self, child_id: str, alias: str) -> None:
+        self.alias_state[child_id] = alias
+
+    async def set_alias(self, child_id: str, alias: str) -> None:
+        self.alias_calls.append((child_id, alias))
+        if self.fail_with is not None:
+            raise self.fail_with
+        # On the device now; the cached roster learns it from `note_alias` or the
+        # next refresh, as a real adapter's does. `label_max` models a strip
+        # that keeps only so much of a label.
+        self._labels[child_id] = alias[: self.label_max]
 
     async def set_relay(self, child_id: str, on: bool) -> None:
         self.relay_calls.append((child_id, on))

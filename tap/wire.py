@@ -60,9 +60,14 @@ Frames, server -> tap
 ``nack``       ``{batch, code, message?}``. ``code`` is ``"transient"`` (tap
                resends that batch and everything after it) or ``"bad_batch"``
                (tap skips it permanently and logs an error).
-``command``    ``{command_id, kind, device_id, child_id, expires_at?}``.
-               ``kind`` is ``"turn_on"`` or ``"turn_off"``. ``child_id`` is
-               ``""`` for a single-outlet device.
+``command``    ``{command_id, kind, device_id, child_id, expires_at?, alias?}``.
+               ``kind`` is ``"turn_on"``, ``"turn_off"`` or ``"set_alias"``.
+               ``child_id`` is ``""`` for a single-outlet device (whose one
+               outlet's label is the device's own). ``set_alias`` writes
+               ``alias``, a string tap never interprets, as the outlet's label,
+               and is answered once the strip accepts it; the ``devices`` frame
+               carrying the new label follows at once. A tap older than
+               ``set_alias`` answers it with ``unknown command kind``.
 ``ping``       ``{token}``; tap replies with ``pong`` carrying the same token.
 
 Rules a server implementer needs and cannot infer

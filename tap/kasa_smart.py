@@ -24,6 +24,7 @@ draws power with the relay on, and a relay can be on with nothing plugged in.
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import time
 from datetime import UTC, datetime
@@ -168,6 +169,15 @@ class SmartPowerDevice:
                 child["device_on"] = on
                 break
 
+    def note_alias(self, child_id: str, alias: str) -> None:
+        """Patch the cached roster after we relabel an outlet ourselves."""
+        for child in self._roster or ():
+            if child.get("device_id", "") == child_id:
+                child["nickname"] = _encode_alias(alias)
+                break
+        if not child_id:
+            self.alias = alias
+
     async def refresh_roster(self) -> None:
         """Re-read the outlet roster. Off the sweep's critical path."""
         # Left set on the way out of a failure, exactly as in `sweep`: this
@@ -258,3 +268,18 @@ class SmartPowerDevice:
                 await self._query({"set_device_info": {"device_on": on}})
         except BaseException as e:
             raise translate(e) from e
+
+    async def set_alias(self, child_id: str, alias: str) -> None:
+        params = {"nickname": _encode_alias(alias)}
+        try:
+            if child_id:
+                await self._child_query(child_id, "set_device_info", params)
+            else:
+                await self._query({"set_device_info": params})
+        except BaseException as e:
+            raise translate(e) from e
+
+
+def _encode_alias(alias: str) -> str:
+    """SMART firmware keeps `nickname` base64-encoded: `decode_alias` undone."""
+    return base64.b64encode(alias.encode()).decode()

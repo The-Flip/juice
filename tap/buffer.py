@@ -222,6 +222,10 @@ class Buffer:
         self._closed = False
         # (device_id, child_id) -> (outlet alias, has_emeter, device alias)
         self._pending_devices: dict[tuple[str, str], tuple[str, bool, str, int]] = {}
+        # (device_id, child_id) -> (label, ms) for a label tap wrote itself, until
+        # a sweep taken after it is committed: one taken before it read the old
+        # label, and must not write that back. Writer thread only.
+        self._relabelled: dict[tuple[str, str], tuple[str, int]] = {}
         # Assigned by the single writer thread, so it is monotonic by
         # construction. Derived on open from the day files *and* a high-water
         # mark kept in meta.sqlite: the files are pruned and the meta database
@@ -592,12 +596,21 @@ class Buffer:
                 # batch's newest would let a stale device ride on a current
                 # one -- `_aliases` ages on this column.
                 key = (sweep.device_id, outlet.child_id)
+                alias, device_alias = outlet.alias, sweep.device_alias
+                relabelled = self._relabelled.get(key)
+                if relabelled is not None:
+                    if ts_ms < relabelled[1]:
+                        alias = relabelled[0]
+                        if not outlet.child_id:
+                            device_alias = relabelled[0]
+                    else:
+                        del self._relabelled[key]
                 pending = self._pending_devices.get(key)
                 if pending is None or pending[3] <= ts_ms:
                     self._pending_devices[key] = (
-                        outlet.alias,
+                        alias,
                         sweep.has_emeter,
-                        sweep.device_alias,
+                        device_alias,
                         ts_ms,
                     )
 
@@ -680,6 +693,32 @@ class Buffer:
             "last_seen = MAX(devices.last_seen, excluded.last_seen)",
             rows,
         )
+
+    async def set_alias(self, device_id: str, child_id: str, alias: str, at: datetime) -> None:
+        """Put a label tap wrote, at `at`, in the roster now.
+
+        The uplink re-sends the roster when it changes, so the label reaches the
+        server at once rather than with the next sweep's commit. A single plug's
+        one outlet (`child_id` empty) carries the device's own label, which
+        changes with it.
+        """
+        await self._run(self._set_alias, device_id, child_id, alias, int(at.timestamp() * 1000))
+
+    def _set_alias(self, device_id: str, child_id: str, alias: str, at_ms: int) -> None:
+        if self._meta is None:  # pragma: no cover - open() always runs first
+            return
+        self._relabelled[(device_id, child_id)] = (alias, at_ms)
+        if child_id:
+            self._meta.execute(
+                "UPDATE devices SET alias = ? WHERE device_id = ? AND child_id = ?",
+                (alias, device_id, child_id),
+            )
+        else:
+            self._meta.execute(
+                "UPDATE devices SET alias = ?, device_alias = ? "
+                "WHERE device_id = ? AND child_id = ''",
+                (alias, alias, device_id),
+            )
 
     # ---- gaps ---------------------------------------------------------------
 

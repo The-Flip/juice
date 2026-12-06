@@ -231,6 +231,56 @@ def relay_cmd(ctx: click.Context, target: str, on: bool, family: str) -> None:
     _dispatch(_run())
 
 
+@cli.command("alias")
+@click.argument("target")
+@click.argument("text")
+@click.option(
+    "--family", type=click.Choice(["auto", "smart", "iot"]), default="auto", help="Protocol to use."
+)
+@click.pass_context
+def alias_cmd(ctx: click.Context, target: str, text: str, family: str) -> None:
+    """Label one outlet: `tap alias HOST:CHILD_ID "Blackout - M0013"`.
+
+    Then reads the strip again and prints what it now says, so writing a long
+    label shows the longest one it keeps. The text is written as given: the
+    `<name> - <asset id>` form is juice's, not tap's.
+    """
+    config = _load(ctx)
+    setup_logging(config.log_level)
+    host, _, child_id = target.partition(":")
+
+    async def _run() -> None:
+        from tap.config import DeviceSpec
+        from tap.device import Family
+        from tap.kasa_common import probe_family
+        from tap.poller import build_device
+
+        resolved = Family(family)
+        if resolved is Family.AUTO:
+            resolved, _model = await probe_family(host, credentials=_credentials(config, host))
+        device = build_device(DeviceSpec(host=host, family=resolved), config)
+        await device.open()
+
+        async def label() -> str:
+            await device.refresh_roster()
+            for outlet in (await device.sweep()).outlets:
+                if outlet.child_id == child_id:
+                    return outlet.alias
+            raise click.ClickException(f"{host} has no outlet {child_id or '(single)'}")
+
+        try:
+            await label()
+            await device.set_alias(child_id, text)
+            click.echo(f"{host}:{child_id or '(single)'} -> {text!r}")
+            now = await label()
+            suffix = "" if now == text else ", not what was written"
+            click.echo(f"reads back {now!r} ({len(now)} characters){suffix}")
+        finally:
+            await device.close()
+
+    _dispatch(_run())
+
+
 @cli.command("status")
 @click.option("--url", default="http://127.0.0.1:8010", help="Base URL of a running tap.")
 def status_cmd(url: str) -> None:

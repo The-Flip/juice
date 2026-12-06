@@ -68,6 +68,7 @@ class FakeServer:
             self.arrivals.append(kind)
             if kind == wire.HELLO:
                 self.hello = frame
+                self._ws = ws
                 await ws.send_json({**self.welcome, "resume_from": self._resume_from})
                 for extra in self.to_send:
                     await ws.send_json(extra)
@@ -110,6 +111,10 @@ class FakeServer:
             if frame["batch"] == batch_id:
                 await self._ack(self._ws, self.held.pop(i))
                 return
+
+    async def send(self, frame: dict) -> None:
+        """A frame from the server, mid-session."""
+        await self._ws.send_json(frame)
 
     async def nack(self, batch_id: str, code: str) -> None:
         self.held = [f for f in self.held if f["batch"] != batch_id]
@@ -563,6 +568,110 @@ class TestCommands:
             await wait_for(lambda: server.command_results)
         assert server.command_results[0]["status"] == "error"
         assert "self_destruct" in server.command_results[0]["error"]
+
+
+class TestLabelCommands:
+    """`set_alias`: juice composes the label, tap writes it, and the roster
+    carrying it goes out at once rather than at the next minute's check."""
+
+    @staticmethod
+    def _command(**fields) -> dict:
+        return {
+            "type": wire.COMMAND,
+            "command_id": "a1",
+            "kind": "set_alias",
+            "device_id": "DEV1",
+            "child_id": "DEV100",
+            "alias": "Blackout - M0013",
+            **fields,
+        }
+
+    async def test_a_label_is_written_and_the_roster_sent_at_once(self, buf):
+        health = Health()
+        await _fill(buf, 2)
+        written = []
+
+        class _Poller:
+            async def set_alias(self, child_id, alias):
+                # What the real poller does once the strip has accepted it.
+                written.append((child_id, alias))
+                await buf.set_alias("DEV1", child_id, alias, datetime.now(UTC))
+
+        class Pollers:
+            def find(self, device_id):
+                return _Poller() if device_id == "DEV1" else None
+
+        server = FakeServer()
+        async with _running(server, buf, health, Pollers()):
+            await wait_for(lambda: server.devices is not None)
+            await server.send(self._command())
+            await wait_for(lambda: server.command_results)
+            # DEVICES_INTERVAL is a minute: only the command can have sent it.
+            await wait_for(lambda: len(server.device_frames) >= 2, timeout=2)
+        assert written == [("DEV100", "Blackout - M0013")]
+        assert server.command_results[0] == wire.command_result("a1", "ok")
+        assert server.device_frames[-1]["devices"][0]["alias"] == "Blackout - M0013"
+
+    async def test_a_label_the_strip_refused_is_reported(self, buf):
+        health = Health()
+
+        class _Poller:
+            async def set_alias(self, child_id, alias):
+                raise TimeoutError("strip did not answer")
+
+        class Pollers:
+            def find(self, device_id):
+                return _Poller()
+
+        server = FakeServer()
+        server.to_send = [self._command()]
+        async with _running(server, buf, health, Pollers()):
+            await wait_for(lambda: server.command_results)
+        assert server.command_results[0]["status"] == "error"
+        assert "strip did not answer" in server.command_results[0]["error"]
+
+    @pytest.mark.parametrize("alias", [None, 7])
+    async def test_a_label_that_is_not_text_is_refused(self, buf, alias):
+        health = Health()
+
+        class Pollers:
+            def find(self, device_id):
+                raise AssertionError("a malformed command must not reach a strip")
+
+        server = FakeServer()
+        command = self._command(alias=alias)
+        if alias is None:
+            del command["alias"]
+        server.to_send = [command]
+        async with _running(server, buf, health, Pollers()):
+            await wait_for(lambda: server.command_results)
+        assert server.command_results[0] == wire.command_result(
+            "a1", "error", "set_alias needs an alias"
+        )
+
+    async def test_an_expired_label_is_refused(self, buf):
+        health = Health()
+        stale = (datetime.now(UTC) - timedelta(minutes=2)).isoformat()
+        server = FakeServer()
+        server.to_send = [self._command(expires_at=stale)]
+        async with _running(server, buf, health, None):
+            await wait_for(lambda: server.command_results)
+        assert server.command_results[0] == wire.command_result("a1", "error", "expired")
+
+    async def test_a_label_for_an_unknown_device_is_refused(self, buf):
+        health = Health()
+
+        class Pollers:
+            def find(self, device_id):
+                return None
+
+        server = FakeServer()
+        server.to_send = [self._command(device_id="NOPE")]
+        async with _running(server, buf, health, Pollers()):
+            await wait_for(lambda: server.command_results)
+        assert server.command_results[0] == wire.command_result(
+            "a1", "error", "unknown device NOPE"
+        )
 
 
 class TestLagUnderAFullWindow:

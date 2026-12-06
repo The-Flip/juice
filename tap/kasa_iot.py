@@ -191,6 +191,19 @@ class IotPowerDevice:
                 child["state"] = int(on)
                 break
 
+    def note_alias(self, child_id: str, alias: str) -> None:
+        """Patch the cached roster after we relabel an outlet ourselves.
+
+        A single plug's one outlet is labelled with the device's own alias, so
+        that changes with it; a strip's outlet leaves the strip's name alone.
+        """
+        for child in self._roster or ():
+            if child.get("id", "") == child_id:
+                child["alias"] = alias
+                break
+        if not child_id:
+            self.alias = alias
+
     async def refresh_roster(self) -> None:
         """Re-read the outlet roster. See kasa_smart.refresh_roster."""
         # See kasa_smart.refresh_roster: the phase survives a failure.
@@ -243,6 +256,16 @@ class IotPowerDevice:
 
     async def set_relay(self, child_id: str, on: bool) -> None:
         state: dict[str, Any] = {"system": {"set_relay_state": {"state": 1 if on else 0}}}
+        payload: dict[str, Any] = (
+            {"context": {"child_ids": [child_id]}, **state} if child_id else state
+        )
+        try:
+            await self._query(payload)
+        except BaseException as e:
+            raise translate(e) from e
+
+    async def set_alias(self, child_id: str, alias: str) -> None:
+        state: dict[str, Any] = {"system": {"set_dev_alias": {"alias": alias}}}
         payload: dict[str, Any] = (
             {"context": {"child_ids": [child_id]}, **state} if child_id else state
         )

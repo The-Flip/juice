@@ -167,6 +167,18 @@ class PowerDevice(Protocol):
         """Switch one outlet. `child_id` is empty for a single-outlet device."""
         ...
 
+    def note_alias(self, child_id: str, alias: str) -> None:
+        """Record a label we wrote ourselves, into the cached roster.
+
+        Labels are served from the roster too. On a single-outlet device the
+        outlet's label is the device's own, so `alias` changes with it.
+        """
+        ...
+
+    async def set_alias(self, child_id: str, alias: str) -> None:
+        """Write one outlet's label. An opaque string: tap never reads meaning into it."""
+        ...
+
     async def close(self) -> None:
         """Release the connection. Must be safe to call when never opened."""
         ...
