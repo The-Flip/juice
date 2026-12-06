@@ -10,7 +10,7 @@ import { gamesNeedingAttention } from '@/domain/attention'
 import { commandKey, hasEnded, type Heard, type TrackedCommand } from '@/domain/commands'
 import { floorCounts, type FloorCounts } from '@/domain/counts'
 import { hearMine, keptOperation, laterWord, type HeardOperation } from '@/domain/operations'
-import { isOlder, laterRelabel, type HeardRelabel, type MapLine } from '@/domain/relabels'
+import { isOlder, laterRelabel, nothingMoreToSay, type HeardRelabel, type MapLine } from '@/domain/relabels'
 import { applyTick, withLive, type LiveGames } from '@/domain/stream'
 
 // How long "Turned off" stays: the status says it from then on.
@@ -345,4 +345,15 @@ export function untilRelabelEnds(started: Relabel): Promise<HeardRelabel> {
       resolve(ended)
     })
   })
+}
+
+/**
+ * Puts away the change `relabelId` when a sheet that showed how it ended is
+ * closed: it needn't be said again on the page, unless there is still more
+ * to say (the floor map step after it, still going or gone wrong).
+ */
+export function dismissSeenRelabel(relabelId: string | null) {
+  const { relabel: heard, relabelMaps, dismissRelabel } = useFloor.getState()
+  if (relabelId === null || heard?.relabel.relabel_id !== relabelId) return
+  if (nothingMoreToSay(heard, relabelMaps[relabelId] ?? null)) dismissRelabel()
 }

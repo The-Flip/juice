@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { describeLoadError } from '@/api/client'
 import { gamePath } from '@/domain/games'
-import { changeAbout, nothingMoreToSay, openOutletsByStrip, relabelRefusalText } from '@/domain/relabels'
+import { changeAbout, openOutletsByStrip, relabelRefusalText } from '@/domain/relabels'
 import {
   isPlug,
   stripDrawText,
@@ -28,7 +28,7 @@ import {
   whyNotRenamed,
   type Strip as StripData,
 } from '@/domain/strips'
-import { useFloor } from '@/floor/store'
+import { dismissSeenRelabel } from '@/floor/store'
 import { useNow } from '@/lib/useNow'
 
 /**
@@ -118,12 +118,8 @@ function Details({
     setOpen(plugId)
   }
   const closeSheet = () => {
-    // How a change sent from the sheet ended has been seen there: the page
-    // needn't say it again, unless there is still something to say.
-    const { relabel: heard, relabelMaps } = useFloor.getState()
-    if (step.kind === 'sent' && heard?.relabel.relabel_id === step.relabelId) {
-      if (nothingMoreToSay(heard, relabelMaps[heard.relabel.relabel_id] ?? null)) useFloor.getState().dismissRelabel()
-    }
+    // How a change sent from the sheet ended has been seen there.
+    if (step.kind === 'sent') dismissSeenRelabel(step.relabelId)
     setOpen(null)
   }
   return (

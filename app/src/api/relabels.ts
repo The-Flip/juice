@@ -2,13 +2,15 @@
 // floor (api_v2.md §6 "Outlets"): juice writes the Kasa labels, and the
 // stream's `relabel` frames say how each went. Taking a game off the floor
 // map as well is a floor-map save of its own.
+import { useEffect, useRef, useState } from 'react'
 import { queryOptions, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import type { Relabel, RelabelPlan, RelabelStarted } from '@/api/schema'
+import type { Relabel, RelabelPlan, RelabelStarted, Strip } from '@/api/schema'
 import { ApiError, getJson, requestProblem, sendJson } from '@/api/client'
 import { FLOOR_MAP_KEY, readFloorMap } from '@/api/floorMap'
 import { placedFrom, placesToSave, takeOff } from '@/domain/floorEdit'
+import type { OutletRun, OutletState, OutletStep } from '@/domain/floorOutlets'
 import { relabelRefusalText, type Change, type MapLine } from '@/domain/relabels'
-import { untilRelabelEnds, useFloor } from '@/floor/store'
+import { dismissSeenRelabel, untilRelabelEnds, useFloor } from '@/floor/store'
 
 const gamePath = (plugId: number) => `/api/v2/outlets/${plugId}/game`
 const labelPath = (plugId: number) => `/api/v2/outlets/${plugId}/label`
@@ -27,7 +29,7 @@ export function relabelPreviewQuery(change: Change) {
 function previewPath(change: Change): string {
   switch (change.kind) {
     case 'put':
-      return `${gamePath(change.plugId)}/preview?asset_id=${encodeURIComponent(change.assetId)}`
+      return `${gamePath(change.plugId)}/preview?asset_id=${encodeURIComponent(change.assetId)}${change.replacing ? `&replacing=${encodeURIComponent(change.replacing)}` : ''}`
     case 'free':
       return `${gamePath(change.plugId)}/preview`
     case 'label':
@@ -53,7 +55,8 @@ export async function sendChange(change: Change): Promise<Relabel | null> {
 function send(change: Change): Promise<Response> {
   switch (change.kind) {
     case 'put':
-      return sendJson('PUT', gamePath(change.plugId), { asset_id: change.assetId })
+      // The game being replaced, if any: juice refuses if another is there now.
+      return sendJson('PUT', gamePath(change.plugId), change.replacing ? { asset_id: change.assetId, replacing: change.replacing } : { asset_id: change.assetId })
     case 'free':
       // The game confirmed, not one put there since: juice refuses if it has changed.
       return sendJson('DELETE', `${gamePath(change.plugId)}?asset_id=${encodeURIComponent(change.assetId)}`)
@@ -134,4 +137,71 @@ export function useSendChange(onSent: (relabel: Relabel | null, change: Change) 
     error: send.isError ? send.error : null,
     reset: () => send.reset(),
   }
+}
+
+/**
+ * Carrying out the outlet changes a floor map save's Review asked for, one
+ * after another (the floor runs one change at a time), each bound to its
+ * game. The first that fails or is refused stops the rest; leaving the page
+ * starts no more, though the one already sent goes on.
+ */
+export function useOutletChanges() {
+  const queryClient = useQueryClient()
+  const [run, setRun] = useState<OutletRun[] | null>(null)
+  const left = useRef(false)
+  useEffect(() => {
+    left.current = false
+    return () => {
+      left.current = true
+    }
+  }, [])
+
+  async function start(steps: readonly OutletStep[], strips: readonly Strip[]) {
+    let now: OutletRun[] = steps.map((step) => ({ ...step, state: { kind: 'waiting' } }))
+    const say = (at: number, state: OutletState) => {
+      now = now.map((each, i) => (i === at ? { ...each, state } : each))
+      if (!left.current) setRun(now)
+    }
+    setRun(now)
+    for (let at = 0; at < now.length; at++) {
+      if (left.current) return
+      say(at, { kind: 'changing' })
+      const why = await changeOne(asChange(now[at]!), strips)
+      if (why === null) {
+        say(at, { kind: 'done' })
+        continue
+      }
+      say(at, { kind: 'failed', why })
+      for (let rest = at + 1; rest < now.length; rest++) say(rest, { kind: 'not_tried' })
+      return
+    }
+  }
+
+  /** Sends one change and waits for its labels: null when done, else why not. */
+  async function changeOne(change: Change, strips: readonly Strip[]): Promise<string | null> {
+    try {
+      const relabel = await sendChange(change)
+      // Nothing to do: it was so already.
+      if (!relabel) return null
+      useFloor.getState().takeRelabel(relabel)
+      const ended = await untilRelabelEnds(relabel)
+      if (ended.heard === 'lost') return 'Lost track of it. Look at its strip.'
+      if (ended.relabel.state !== 'done') return 'Its label wasn’t written. Look at its strip.'
+      // Said here as it went: the strip pages needn't say it again. One that failed they still do.
+      dismissSeenRelabel(relabel.relabel_id)
+      return null
+    } catch (error) {
+      if (error instanceof ApiError && error.detail?.relabel) useFloor.getState().takeRelabel(error.detail.relabel)
+      if (requestProblem(error).kind === 'session_ended') void queryClient.invalidateQueries({ queryKey: ['me'] })
+      return relabelRefusalText(error, 'sending', strips)
+    }
+  }
+
+  return { run, start: (steps: readonly OutletStep[], strips: readonly Strip[]) => void start(steps, strips), clear: () => setRun(null) }
+}
+
+function asChange(step: OutletStep): Change {
+  const { kind, plugId, assetId, name, replacing } = step
+  if (kind === 'free') return { kind, plugId, assetId, name }
+  return replacing ? { kind, plugId, assetId, name, replacing: replacing.assetId } : { kind, plugId, assetId, name }
 }

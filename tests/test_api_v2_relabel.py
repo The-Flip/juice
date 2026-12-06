@@ -219,6 +219,109 @@ class TestFree:
         assert state.plug_objects[comet].labels == ["Unused"]
 
 
+class TestReplace:
+    """Replacing a game on its outlet: one write, from the old game's label to
+    the new one's, bound to the game the person meant to replace."""
+
+    async def _put(self, state, store, plug_id, body):
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.put(f"/api/v2/outlets/{plug_id}/game", json=body)
+            answer = await resp.json()
+            if resp.status == 202:
+                await _finished(state)
+            return resp.status, answer
+
+    async def test_the_label_goes_straight_to_the_new_game(self, store: Store) -> None:
+        state = _floor(store)
+        comet = _plug(state, "Comet - M0003")
+        status, body = await self._put(
+            state, store, comet, {"asset_id": "M0009", "replacing": "M0003"}
+        )
+        assert status == 202
+        assert [(w["plug_id"], w["before"], w["after"]) for w in body["relabel"]["writes"]] == [
+            (comet, "Comet - M0003", "Star Trip - M0009"),
+        ]
+        assert state.plug_objects[comet].labels == ["Star Trip - M0009"]
+        assert state.assignments[comet][1] == "M0009"
+        assert all(tag != "M0003" for _n, tag, _y in state.assignments.values())
+
+    async def test_a_new_game_on_another_outlet_moves(self, store: Store) -> None:
+        state = _floor(store)
+        comet, spare = _plug(state, "Comet - M0003"), _plug(state, "Unused")
+        neon = _plug(state, "West Neon")
+        # Star Trip on outlet 2 of A, to be put where Comet is.
+        state.plugs[spare] = (*state.plugs[spare][:2], "Star Trip - M0009")
+        state.plug_objects[spare].alias = "Star Trip - M0009"
+        state.assignments[spare] = ("Star Trip", "M0009", 1979)
+        status, body = await self._put(
+            state, store, comet, {"asset_id": "M0009", "replacing": "M0003"}
+        )
+        assert status == 202
+        assert [(w["plug_id"], w["after"]) for w in body["relabel"]["writes"]] == [
+            (spare, "Unused"),
+            (comet, "Star Trip - M0009"),
+        ]
+        assert neon not in [w["plug_id"] for w in body["relabel"]["writes"]]
+
+    async def test_another_game_there_now_is_refused(self, store: Store) -> None:
+        state = _floor(store)
+        comet = _plug(state, "Comet - M0003")
+        status, body = await self._put(
+            state, store, comet, {"asset_id": "M0009", "replacing": "M0042"}
+        )
+        assert status == 409
+        assert body["error"]["code"] == "outlet_changed"
+        assert body["error"]["detail"]["machine"] == {"asset_id": "M0003", "name": "Comet"}
+        assert state.plug_objects[comet].labels == []
+
+    async def test_an_outlet_emptied_since_is_filled(self, store: Store) -> None:
+        """Nothing anyone confirmed is overwritten."""
+        state = _floor(store)
+        spare = _plug(state, "Unused")
+        status, _body = await self._put(
+            state, store, spare, {"asset_id": "M0009", "replacing": "M0003"}
+        )
+        assert status == 202
+        assert state.plug_objects[spare].labels == ["Star Trip - M0009"]
+
+    async def test_the_new_game_already_there_is_nothing_to_do(self, store: Store) -> None:
+        state = _floor(store)
+        comet = _plug(state, "Comet - M0003")
+        status, body = await self._put(
+            state, store, comet, {"asset_id": "M0003", "replacing": "M0009"}
+        )
+        assert status == 200
+        assert body == {"ok": True, "already": True}
+
+    @pytest.mark.parametrize("replacing", [3, "", None])
+    async def test_a_bad_replacing_is_400(self, store: Store, replacing) -> None:
+        state = _floor(store)
+        comet = _plug(state, "Comet - M0003")
+        status, body = await self._put(
+            state, store, comet, {"asset_id": "M0009", "replacing": replacing}
+        )
+        assert status == 400
+        assert body["error"]["code"] == "bad_request"
+
+    async def test_the_preview_replaces_too(self, store: Store) -> None:
+        state = _floor(store)
+        comet = _plug(state, "Comet - M0003")
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            ok = await client.get(
+                f"/api/v2/outlets/{comet}/game/preview?asset_id=M0009&replacing=M0003"
+            )
+            assert ok.status == 200
+            writes = (await ok.json())["writes"]
+            stale = await client.get(
+                f"/api/v2/outlets/{comet}/game/preview?asset_id=M0009&replacing=M0042"
+            )
+            assert stale.status == 409
+            assert (await stale.json())["error"]["code"] == "outlet_changed"
+        assert [(w["plug_id"], w["after"]) for w in writes] == [(comet, "Star Trip - M0009")]
+
+
 class TestPreview:
     async def test_what_a_put_would_write(self, store: Store) -> None:
         state = _floor(store)

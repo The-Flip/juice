@@ -1,12 +1,15 @@
 import { useCallback, type CSSProperties } from 'react'
 import { Link } from 'react-router'
+import { useSession } from '@/api/me'
 import type { Game } from '@/domain/games'
 import { GameActions } from '@/components/GameActions'
 import { LockNote } from '@/components/LockNote'
 import { StatusChip } from '@/components/StatusChip'
+import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { gameName, NOT_MONITORED_TEXT, type Tile } from '@/domain/floorMap'
 import { gamePath, statusSinceText, whereItIsPluggedIn } from '@/domain/games'
+import { plugInPath } from '@/domain/looseEnds'
 import { useGameNow } from '@/floor/store'
 import { useNow } from '@/lib/useNow'
 
@@ -86,17 +89,31 @@ export function GameSheetBody({ tile, readAt }: { tile: Tile; readAt: number }) 
     case 'monitored':
       return <GameSheetGame game={tile.game} readAt={readAt} />
     case 'not_monitored':
-      return (
-        <>
-          <SheetTitle>{gameName(tile)}</SheetTitle>
-          <SheetDescription>{NOT_MONITORED_TEXT}</SheetDescription>
-        </>
-      )
+      return <NotMonitored tile={tile} />
     default: {
       const unknown: never = tile
       throw new Error(`unknown tile: ${String(unknown)}`)
     }
   }
+}
+
+/** A game on the map juice doesn't monitor: on no outlet. Someone who can change outlets can plug it in. */
+function NotMonitored({ tile }: { tile: Tile }) {
+  const session = useSession().data
+  const canPlugIn = session?.kind === 'signed_in' && session.canControlPower
+  return (
+    <>
+      <SheetTitle>{gameName(tile)}</SheetTitle>
+      <SheetDescription>{NOT_MONITORED_TEXT}</SheetDescription>
+      {canPlugIn && (
+        <div className="mt-2 flex justify-end">
+          <Button asChild>
+            <Link to={plugInPath(tile.place.asset_id)}>Plug in</Link>
+          </Button>
+        </div>
+      )}
+    </>
+  )
 }
 
 /**

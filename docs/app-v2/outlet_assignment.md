@@ -474,6 +474,100 @@ thing of its own.
   naming moves no game, so no `assignments` frame follows it: the app reads
   the strips again whenever a change ends.
 
+### 9. From the floor map to the outlets
+
+Added in December 2026: adding a game to the floor map usually means
+plugging it into something, and the two were separate screens with nothing
+between them. The most common edit is replacing a game, the new one plugged
+into the old one's outlet. So the editor's Review settles every outlet
+change a save implies, before Save, and the sheet stays open while Save
+carries them out. A map save is still a draft saved by hand, and the
+outlet changes start only once it has saved.
+
+**Server: replacing a game on its outlet.** `PUT /outlets/{plug_id}/game`
+takes `"replacing": "M0028"` beside `asset_id`: the outlet's label goes
+straight from the old game's to the new one's, one write, so it never reads
+`Unused` in between. Bound like `DELETE`'s `asset_id`: refused with 409
+`outlet_changed` (and `detail.machine`) if a third game is on the outlet now.
+An outlet with no game now is simply filled, since that overwrites nothing
+anyone confirmed. Without `replacing`, an outlet with a game is refused with
+`outlet_taken` as before. `preview` takes `replacing` too. A new game that
+is on another outlet moves, as any put does. Covered in `api_v2.md`.
+
+**The editor.**
+
+- **Replace…** beside Take off map, for a picked game. It opens the game
+  picker for that game's spot ("Replace Pokemon (Premium) with…"); the game
+  chosen takes the spot, moving there if it is already on the map, and the
+  old one comes off. One step to undo.
+- **Which games Review asks about** (worked out in `src/domain/`, from the
+  draft and the strips): every game the draft puts on the map or moves, and
+  every game taken off that is on an outlet. If a game taken off in the same
+  draft stood at the spot an arriving game now holds, and is on an outlet,
+  the two are a **pair**. Nothing is assumed about a game that is on an
+  outlet: it keeps it unless Review is told otherwise. Every choice is in
+  reach on the sheet, not behind another step.
+- **Review's Outlets section**, one entry per game:
+  - Arriving, a choice shown in full:
+    - *No change*, the default: "Stays on Row 6 · outlet 2" for a game on
+      an outlet, "Not plugged in" for one on none;
+    - *Pokemon (Premium)'s outlet, Row 5 · outlet 4*, for a pair only, and
+      its default when the arriving game is on no outlet;
+    - *Another outlet…*, which opens the nearest-first list in the sheet
+      itself (Plug in's list) and comes back with the outlet chosen and a
+      *Change*.
+    Two games can't choose the same outlet: one chosen in this Review is
+    left out of the others' lists.
+  - Taken off: today's *Also free its outlet* box, ticked. When its partner
+    takes its outlet, no box but a line saying so ("Its outlet goes to
+    Godzilla (Pro)"); the box comes back if the partner chooses otherwise.
+  - The outlets unreadable: "The outlets can’t be read, so none will be
+    changed. Change them from Outlets after saving." and no choices.
+- **Save** keeps the sheet open and turns it into the progress list:
+  "Map saved", then each outlet change, one at a time, each bound to its
+  game: a replace (`replacing`), a put, a free. Each line is *waiting*,
+  *changing*, *done*, *not done* with the reason and a link to its strip,
+  or *not tried*; the first that fails or is refused stops the rest. While
+  it runs the sheet can't be dismissed and Review can't start again;
+  leaving the page (browser Back) asks first, and leaving starts no more.
+  At the end, the arriving games left on no outlet, each with Plug in,
+  and **Done**, which closes the sheet onto the saved map.
+- A save that didn't take changes no outlets; the sheet says why, as now. A
+  save found later to have landed (the answer lost, the map re-read) says
+  the outlets weren't changed and Outlets' Loose ends lists them.
+- Gone, for this: the "After saving" box above the map and the list kept
+  in the tab.
+
+**Kept from the first version of this step:**
+
+- **Plug in** (`/outlets/plug-in/:asset_id`): the open outlets on strips
+  juice can reach, the strip whose games stand nearest the game first,
+  counted in spots of the map (rows and columns apart) to the strip's
+  nearest game, which its heading names; strips with no game on the map
+  after, and floor order for a game not on the map. Then step 7's question
+  and progress. A game that has an outlet by then says where. From a game's
+  sheet on the hub (a game juice doesn't monitor), Review's end, and Loose
+  ends.
+- **Loose ends** on Outlets: games on the map on no outlet, games on an
+  outlet not on the map, labels naming a game FlipFix doesn't have, each
+  with its fix. Collapsed to a line of counts until FlipFix says which games
+  need no power (below).
+
+**Done looks like:**
+
+- Replace Pokemon (Premium) with The Sports Zone, Review: Pokemon's outlet
+  is chosen for The Sports Zone. Save: "Map saved", "Row 5 · outlet 4:
+  Pokemon (Premium) → The Sports Zone", Done; Row 5's page shows The Sports
+  Zone on outlet 4 (e2e).
+- Take a game off and put another elsewhere: Review frees the first and
+  lists the second as not plugged in; *Another outlet…* picks Row 6 · outlet 2
+  inside the sheet; Save does both.
+- A refusal stops the rest and links to the strip; Back while it runs asks;
+  a viewer can't reach any of it.
+
 ### Not in this plan
 
+- Games that need no power: FlipFix is to say which, and then they leave
+  Loose ends and the hub calls them something other than "Not monitored".
+- Warning when a game moves far from its strip.
 - Setting FlipFix's location when a game comes off the floor.

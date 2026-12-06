@@ -219,6 +219,11 @@ test('dragging a game onto another pushes the line in front of it, then saves', 
     /Roto Pool\s*B4 → B5/,
   ])
   await review.getByRole('button', { name: 'Save' }).click()
+  // The review becomes the saved sheet: no outlet changed, as none was asked for.
+  const saved = page.getByRole('dialog', { name: 'Saved' })
+  await expect(saved).toContainText('Saved. 3 changes on the map for everyone.')
+  await expect(saved.getByRole('list', { name: 'Outlet changes' })).toHaveCount(0)
+  await saved.getByRole('button', { name: 'Done' }).click()
   await expect(page.getByRole('status', { name: 'Draft' })).toContainText('Saved')
   await expectAt(page, BAGATELLE.name, 'B3')
 

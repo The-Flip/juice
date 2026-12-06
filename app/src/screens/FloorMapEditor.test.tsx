@@ -73,6 +73,13 @@ async function save() {
   await userEvent.click(within(await screen.findByRole('dialog', { name: /^Save \d+ changes?\?$/ })).getByRole('button', { name: 'Save' }))
 }
 
+/** The sheet a save that took leaves open, saying so, closed by Done. */
+async function closeSaved() {
+  const saved = within(await screen.findByRole('dialog', { name: 'Saved' }))
+  expect(saved.getByText(/^Saved\./)).toBeInTheDocument()
+  await userEvent.click(saved.getByRole('button', { name: 'Done' }))
+}
+
 describe('the floor map editor', () => {
   it('asks a visitor to sign in, and shows no editor', async () => {
     serve(visitor)
@@ -181,7 +188,7 @@ describe('the floor map editor', () => {
     expect(within(review).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['BlackoutA1 → off the map'])
     await userEvent.click(within(review).getByRole('button', { name: 'Save' }))
 
-    expect(await screen.findByText(/^Saved\./)).toBeInTheDocument()
+    await closeSaved()
     expect(saves).toEqual([{ version: 'v1', places: [{ asset_id: 'M0018', column: 2, row: 3 }] }])
     expect(screen.getByRole('status', { name: 'Draft' })).toHaveTextContent('No changes')
     expect(within(editor()).getByRole('button', { name: 'Empty spot A1' })).toBeInTheDocument()
@@ -304,7 +311,7 @@ describe('the floor map editor', () => {
     await screen.findByRole('list', { name: 'Floor map editor' })
     await putHulkAt('C1')
     await save()
-    expect(await screen.findByText(/^Saved\./)).toBeInTheDocument()
+    await closeSaved()
     expect(screen.getByRole('status', { name: 'Draft' })).toHaveTextContent('No changes')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
@@ -515,7 +522,7 @@ describe('the floor map editor', () => {
     theirs = true
     await act(() => client.invalidateQueries({ queryKey: ['floor-map'] }))
     await act(async () => answer())
-    expect(await screen.findByText(/^Saved\./)).toBeInTheDocument()
+    await closeSaved()
     expect(await screen.findByRole('button', { name: /^Godzilla \(Premium\), C3$/ })).toBeInTheDocument()
     expect(client.getQueryData<FloorMap>(['floor-map'])?.version).toBe('v3')
   })
@@ -533,7 +540,9 @@ describe('the floor map editor', () => {
     await userEvent.keyboard('{Escape}')
     expect(screen.getByRole('dialog', { name: 'Save 1 change?' })).toBeInTheDocument()
     await act(async () => answer())
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    // Then the same sheet says it saved, until Done.
+    expect(await screen.findByRole('dialog', { name: 'Saved' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Save 1 change?' })).not.toBeInTheDocument()
   })
 
   it('ends on the map the server holds when the layout is put back while a save’s answer is on its way', async () => {
@@ -548,7 +557,7 @@ describe('the floor map editor', () => {
     // The stream had the map read meanwhile: A again, the very version the draft began from.
     await act(() => client.invalidateQueries({ queryKey: ['floor-map'] }))
     await act(async () => answer())
-    expect(await screen.findByText(/^Saved\./)).toBeInTheDocument()
+    await closeSaved()
     await vi.waitFor(() => expect(client.getQueryData<FloorMap>(['floor-map'])?.places).toHaveLength(2))
     expect(within(editor()).queryByRole('button', { name: /Hulk/ })).not.toBeInTheDocument()
   })

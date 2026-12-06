@@ -10,6 +10,8 @@ import {
   placesToSave,
   movedSaid,
   putAt,
+  replace,
+  replacedSaid,
   refusedSaid,
   sameSpot,
   scrollStep,
@@ -116,6 +118,22 @@ describe('putAt and takeOff', () => {
 
   it('takes a game off the map', () => {
     expect(takeOff(placed({ A: 'B2', B: 'B3' }), 'A')).toEqual(placed({ B: 'B3' }))
+  })
+})
+
+describe('replace', () => {
+  it('puts the new game at the old one’s spot and takes the old one off', () => {
+    expect(replace(placed({ A: 'B2', B: 'B3' }), 'A', 'N')).toEqual(placed({ N: 'B2', B: 'B3' }))
+  })
+
+  it('moves the new game there when it is on the map already', () => {
+    expect(replace(placed({ A: 'B2', B: 'B3' }), 'A', 'B')).toEqual(placed({ B: 'B2' }))
+  })
+
+  it('changes nothing for the game itself, or one not on the map', () => {
+    const before = placed({ A: 'B2' })
+    expect(replace(before, 'A', 'A')).toBe(before)
+    expect(replace(before, 'Z', 'N')).toBe(before)
   })
 })
 
@@ -289,6 +307,10 @@ describe('what the bar says', () => {
     expect(movedSaid(name, 'A', at('B2'), at('B3'), [])).toBe('Ballyhoo B2 → B3.')
     expect(movedSaid(name, 'A', at('B2'), at('B3'), ['B', 'C'])).toBe('Ballyhoo B2 → B3, pushing Roto Pool and Gorgar.')
     expect(movedSaid(name, 'A', undefined, at('C4'), [])).toBe('Ballyhoo put at C4.')
+  })
+
+  it('says which game replaced which, and where', () => {
+    expect(replacedSaid(name, 'A', 'B', at('B2'))).toBe('Roto Pool replaces Ballyhoo at B2.')
   })
 
   it('says which game is against the wall', () => {
