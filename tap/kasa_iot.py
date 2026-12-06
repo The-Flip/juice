@@ -37,7 +37,7 @@ from typing import Any
 
 from tap.config import Credentials
 from tap.device import Family, OutletReading, Sweep
-from tap.errors import DeviceAuthError, TransientError
+from tap.errors import DeviceAuthError, TapError, TransientError
 from tap.kasa_common import NO_RETRY, connect, translate
 
 log = logging.getLogger(__name__)
@@ -270,9 +270,18 @@ class IotPowerDevice:
             {"context": {"child_ids": [child_id]}, **state} if child_id else state
         )
         try:
-            await self._query(payload)
+            response = await self._query(payload)
         except BaseException as e:
             raise translate(e) from e
+        # The protocol hands the reply back unchecked (python-kasa checks it a
+        # layer up, in `_query_helper`): a nonzero `err_code` is the strip
+        # refusing the label, and sending it again would be refused again.
+        reply = (response.get("system") or {}).get("set_dev_alias") or {}
+        if reply.get("err_code", 0):
+            raise TapError(
+                f"{self.host}: label refused: err_code {reply['err_code']} "
+                f"({reply.get('err_msg', 'no message')})"
+            )
 
 
 def _scaled(

@@ -599,7 +599,9 @@ class Buffer:
                 alias, device_alias = outlet.alias, sweep.device_alias
                 relabelled = self._relabelled.get(key)
                 if relabelled is not None:
-                    if ts_ms < relabelled[1]:
+                    # A sweep sharing the write's millisecond may have begun
+                    # before it; one begun after reads the new label anyway.
+                    if ts_ms <= relabelled[1]:
                         alias = relabelled[0]
                         if not outlet.child_id:
                             device_alias = relabelled[0]

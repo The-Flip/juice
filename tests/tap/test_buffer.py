@@ -305,6 +305,16 @@ class TestAliases:
         await buf.flush()
         assert [a["alias"] for a in await buf.aliases()] == ["Blackout - M0013"]
 
+    async def test_a_sweep_stamped_in_the_same_millisecond_is_taken_as_before(self, buf):
+        """Both are stamped to the millisecond; one that shares the write's
+        may have begun before it, and one begun after reads the new label anyway."""
+        buf.submit(_sweep(BASE, n=1))
+        await buf.flush()
+        await buf.set_alias("DEV1", "DEV100", "Blackout - M0013", BASE + timedelta(seconds=1))
+        buf.submit(_sweep(BASE + timedelta(seconds=1), n=1))
+        await buf.flush()
+        assert [a["alias"] for a in await buf.aliases()] == ["Blackout - M0013"]
+
     async def test_a_sweep_taken_after_it_is_believed(self, buf):
         """Whatever the outlet says once the write is behind it is the truth: a
         label written again in the Kasa app, say."""

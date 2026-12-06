@@ -25,7 +25,7 @@ import pytest
 pytest.importorskip("kasa", reason="install with: uv sync --extra tap")
 
 from tap.device import Family
-from tap.errors import DeviceAuthError, TransientError
+from tap.errors import DeviceAuthError, TapError, TransientError
 from tap.kasa_common import decode_alias, translate
 from tap.kasa_iot import IotPowerDevice
 from tap.kasa_smart import SmartPowerDevice
@@ -296,6 +296,17 @@ class TestIotAlias:
         assert request["system"]["set_dev_alias"] == {"alias": "Duck Locker - M0037"}
         device.note_alias("", "Duck Locker - M0037")
         assert device.alias == "Duck Locker - M0037"
+
+    @pytest.mark.parametrize("child_id", ["CHILD00", ""])
+    async def test_a_label_the_strip_refuses_is_an_error_not_retried(self, child_id):
+        """python-kasa's protocol hands the reply back unchecked: an `err_code`
+        in it is the strip saying no, and must not be taken as written."""
+        device, proto = _iot_device(HS300_SYSINFO)
+        refusal = {"system": {"set_dev_alias": {"err_code": -3, "err_msg": "invalid argument"}}}
+        proto.responses["context" if child_id else "system"] = refusal
+        with pytest.raises(TapError, match="invalid argument") as raised:
+            await device.set_alias(child_id, "x" * 64)
+        assert not isinstance(raised.value, TransientError), "a refusal is not worth retrying"
 
     async def test_note_alias_updates_the_cached_label(self):
         device, _ = _iot_device(HS300_SYSINFO)
