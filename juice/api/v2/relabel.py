@@ -26,7 +26,14 @@ from juice.api.v2.collector import COLLECTOR_OFFLINE, collector_offline
 from juice.api.v2.writes import body_of, command_in_flight
 from juice.floor_state import LabelStep, Relabel, publish
 from juice.identity import extract_asset_tag
-from juice.outlet_labels import LabelWrite, game_label, writes_to_free, writes_to_put
+from juice.outlet_labels import (
+    LabelWrite,
+    game_label,
+    outlet_name,
+    writes_to_free,
+    writes_to_name,
+    writes_to_put,
+)
 from juice.relabel import relabel_view, run_relabel, where
 
 if TYPE_CHECKING:
@@ -37,7 +44,12 @@ class _Plan:
     """What a change would write, or nothing to do (`writes` empty)."""
 
     def __init__(
-        self, kind: str, asset_id: str, name: str, writes: list[LabelWrite], shortened: bool
+        self,
+        kind: str,
+        asset_id: str | None,
+        name: str | None,
+        writes: list[LabelWrite],
+        shortened: bool,
     ) -> None:
         self.kind = kind
         self.asset_id = asset_id
@@ -98,6 +110,41 @@ def _plan_free(state: FloorState, plug_id: int) -> _Plan | None:
     return _Plan("free", asset_id, name, writes_to_free(state.plugs, plug_id), False)
 
 
+def _plan_name(
+    state: FloorState, plug_id: int, typed: Any
+) -> tuple[_Plan | None, web.Response | None]:
+    """Naming an outlet with no game; nothing to do when it is named so already."""
+    if not isinstance(typed, str):
+        return None, errors.error(400, errors.BAD_REQUEST, "'label' must be a string")
+    try:
+        label = outlet_name(typed)
+    except ValueError as exc:
+        return None, errors.error(400, errors.BAD_REQUEST, str(exc))
+    there = state.assignments.get(plug_id)
+    if there is not None:
+        return None, errors.error(
+            409,
+            errors.OUTLET_TAKEN,
+            f"{there[0]} is on this outlet — its label is the game's",
+            machine={"asset_id": there[1], "name": there[0]},
+        )
+    # A label naming a game is the game's even when juice holds no
+    # assignment for it: none is made before FlipFix answers, nor for a game
+    # FlipFix adds, until housekeeping's next pass. No `machine`: none is on it yet.
+    tag = extract_asset_tag(state.plugs[plug_id][2])
+    if tag is not None and (not state.flipfix_machines or tag in state.flipfix_machines):
+        known = state.flipfix_machines.get(tag)
+        return None, errors.error(
+            409,
+            errors.OUTLET_TAKEN,
+            f"this outlet's label names {known['name'] if known else tag}, and juice hasn't "
+            "put that game on it yet. Try again in a minute",
+        )
+    if state.plugs[plug_id][2] == label:
+        return _Plan("label", None, None, [], False), None
+    return _Plan("label", None, None, writes_to_name(state.plugs, plug_id, label), False), None
+
+
 def _refusal(request: web.Request, plan: _Plan) -> web.Response | None:
     """What stops the writes, found without the network: no tap, a change
     already running, an outlet that cannot be written now, or one a power
@@ -110,7 +157,8 @@ def _refusal(request: web.Request, plan: _Plan) -> web.Response | None:
         return errors.error(
             409,
             errors.RELABEL_IN_FLIGHT,
-            f"{running.started_by} is changing {running.name}'s outlet",
+            f"{running.started_by} is changing "
+            + (f"{running.name}'s outlet" if running.name else "an outlet's label"),
             relabel=relabel_view(state, running),
         )
     for write in plan.writes:
@@ -208,6 +256,42 @@ async def handle_free_outlet(request: web.Request) -> web.Response:
 
 
 @access(Access.CONTROL)
+async def handle_put_label(request: web.Request) -> web.Response:
+    """PUT /api/v2/outlets/{plug_id}/label — {"label": "East Neon"}: name an
+    outlet with no game; an empty name marks it `Unused`."""
+    plug_id, bad = _plug_id(request)
+    if bad is not None:
+        return bad
+    assert plug_id is not None
+    body = await body_of(request)
+    plan, bad = _plan_name(request.app["floor_state"], plug_id, body.get("label"))
+    if bad is not None:
+        return bad
+    assert plan is not None
+    if not plan.writes:
+        return web.json_response(_ALREADY)
+    refusal = _refusal(request, plan)
+    if refusal is not None:
+        return refusal
+    return _start(request, plug_id, plan)
+
+
+@access(Access.CONTROL)
+async def handle_label_preview(request: web.Request) -> web.Response:
+    """GET /api/v2/outlets/{plug_id}/label/preview?label=East%20Neon: what
+    naming the outlet so would write, refused as the naming would be."""
+    plug_id, bad = _plug_id(request)
+    if bad is not None:
+        return bad
+    assert plug_id is not None
+    plan, bad = _plan_name(request.app["floor_state"], plug_id, request.query.get("label", ""))
+    if bad is not None:
+        return bad
+    assert plan is not None
+    return _plan_answer(request, plan)
+
+
+@access(Access.CONTROL)
 async def handle_preview(request: web.Request) -> web.Response:
     """GET /api/v2/outlets/{plug_id}/game/preview[?asset_id=M0003]: the writes
     putting that game here would make, or with no asset id, taking this
@@ -224,7 +308,15 @@ async def handle_preview(request: web.Request) -> web.Response:
             return bad
     else:
         plan = _plan_free(state, plug_id)
-    if plan is None or not plan.writes:
+    if plan is None:
+        return web.json_response({"writes": [], "shortened": False})
+    return _plan_answer(request, plan)
+
+
+def _plan_answer(request: web.Request, plan: _Plan) -> web.Response:
+    """A preview's answer: the writes, refused as sending them would be."""
+    state = request.app["floor_state"]
+    if not plan.writes:
         return web.json_response({"writes": [], "shortened": False})
     refusal = _refusal(request, plan)
     if refusal is not None:

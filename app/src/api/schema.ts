@@ -240,15 +240,16 @@ export interface EventMachine {
 }
 /**
  * A game put on an outlet (`put`), or taken off one (`free`), by writing
- * labels in order, the game's old outlet cleared first.
+ * labels in order, the game's old outlet cleared first; or an outlet with no
+ * game named (`label`).
  *
  * This interface was referenced by `JuiceApiV2`'s JSON-Schema
  * via the `definition` "Relabel".
  */
 export interface Relabel {
-  asset_id: string
-  kind: 'free' | 'put'
-  name: string
+  asset_id: string | null
+  kind: 'free' | 'label' | 'put'
+  name: string | null
   plug_id: number
   relabel_id: string
   shortened: boolean
@@ -266,7 +267,7 @@ export interface Relabel {
  * via the `definition` "LabelWrite".
  */
 export interface LabelWrite {
-  action: 'assign' | 'unassign'
+  action: 'assign' | 'label' | 'unassign'
   after: string
   before: string
   device_id: string
@@ -390,7 +391,7 @@ export interface InfrastructureList {
  * via the `definition` "LabelWritePlan".
  */
 export interface LabelWritePlan {
-  action: 'assign' | 'unassign'
+  action: 'assign' | 'label' | 'unassign'
   after: string
   before: string
   device_id: string
@@ -550,6 +551,16 @@ export interface OutletGameEdit {
   asset_id: string
 }
 /**
+ * `PUT /api/v2/outlets/{plug_id}/label`'s body: the name, as typed; empty
+ * marks the outlet `Unused`.
+ *
+ * This interface was referenced by `JuiceApiV2`'s JSON-Schema
+ * via the `definition` "OutletLabelEdit".
+ */
+export interface OutletLabelEdit {
+  label: string
+}
+/**
  * This interface was referenced by `JuiceApiV2`'s JSON-Schema
  * via the `definition` "OutletList".
  */
@@ -563,7 +574,7 @@ export interface OutletList {
  * via the `definition` "PowerEvent".
  */
 export interface PowerEvent {
-  action: 'assign' | 'lock' | 'reboot' | 'report' | 'turn_off' | 'turn_on' | 'unassign' | 'unlock'
+  action: 'assign' | 'label' | 'lock' | 'reboot' | 'report' | 'turn_off' | 'turn_on' | 'unassign' | 'unlock'
   actor: string
   error: string | null
   event_id: number

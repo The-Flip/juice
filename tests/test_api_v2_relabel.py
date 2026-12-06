@@ -545,14 +545,175 @@ class TestAudit:
         assert (event["action"], event["result"]) == ("assign", "error")
         assert event["machine"] == {"name": "Star Trip", "asset_id": "M0009"}
 
-    def test_the_old_pages_never_see_label_rows(self, store: Store) -> None:
+    @pytest.mark.parametrize("action", ["assign", "unassign", "label"])
+    def test_the_old_pages_never_see_label_rows(self, store: Store, action: str) -> None:
         from datetime import UTC, datetime
 
         plug_id = store.ensure_plug(STRIP, f"{STRIP}00", "Comet - M0003")
         store.record_power_event(
-            datetime(2026, 12, 1, tzinfo=UTC), plug_id, "assign", "individual", "dana", "ok"
+            datetime(2026, 12, 1, tzinfo=UTC), plug_id, action, "individual", "dana", "ok"
         )
         assert store.recent_power_events(locks=False) == []
+
+
+class TestName:
+    """Naming an outlet with no game: PUT /api/v2/outlets/{plug_id}/label."""
+
+    async def test_the_outlet_is_labelled_as_typed(self, store: Store) -> None:
+        state = _floor(store)
+        spare = _plug(state, "Unused")
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.put(f"/api/v2/outlets/{spare}/label", json={"label": " East Neon "})
+            assert resp.status == 202
+            body = await resp.json()
+            await _finished(state)
+
+        relabel = body["relabel"]
+        assert (relabel["kind"], relabel["asset_id"], relabel["name"]) == ("label", None, None)
+        assert [(w["before"], w["after"], w["action"]) for w in relabel["writes"]] == [
+            ("Unused", "East Neon", "label")
+        ]
+        assert state.plug_objects[spare].labels == ["East Neon"]
+        assert state.plugs[spare][2] == "East Neon"
+        assert spare not in state.assignments
+        [event] = store.recent_power_events()
+        assert (event["action"], event["result"], event["message"]) == ("label", "ok", "East Neon")
+        assert event["actor"] != ""
+
+    async def test_an_empty_name_marks_it_unused(self, store: Store) -> None:
+        state = _floor(store)
+        neon = _plug(state, "West Neon")
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.put(f"/api/v2/outlets/{neon}/label", json={"label": ""})
+            assert resp.status == 202
+            await _finished(state)
+        assert state.plug_objects[neon].labels == ["Unused"]
+
+    async def test_the_same_name_again_is_nothing_to_do(self, store: Store) -> None:
+        state = _floor(store)
+        neon = _plug(state, "West Neon")
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.put(f"/api/v2/outlets/{neon}/label", json={"label": "West Neon"})
+            assert resp.status == 200
+            assert await resp.json() == {"ok": True, "already": True}
+        assert state.plug_objects[neon].labels == []
+
+    @pytest.mark.parametrize(
+        ("label", "says"),
+        [("M0042 sign", "asset id"), ("x" * 33, "at most 32 letters"), (42, "'label'")],
+    )
+    async def test_a_name_that_cannot_be_one_is_refused(
+        self, store: Store, label: object, says: str
+    ) -> None:
+        state = _floor(store)
+        spare = _plug(state, "Unused")
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.put(f"/api/v2/outlets/{spare}/label", json={"label": label})
+            assert resp.status == 400
+            body = await resp.json()
+        assert body["error"]["code"] == "bad_request"
+        assert says in body["error"]["message"]
+        assert state.plug_objects[spare].labels == []
+
+    async def test_an_outlet_with_a_game_is_refused(self, store: Store) -> None:
+        """Its label is the game's: Take off the floor frees it first."""
+        state = _floor(store)
+        comet = _plug(state, "Comet - M0003")
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.put(f"/api/v2/outlets/{comet}/label", json={"label": "East Neon"})
+            assert resp.status == 409
+            body = await resp.json()
+        assert body["error"]["code"] == "outlet_taken"
+        assert body["error"]["detail"]["machine"] == {"asset_id": "M0003", "name": "Comet"}
+
+    async def test_a_label_naming_a_game_waits_for_flipfix(self, store: Store) -> None:
+        """Before FlipFix answers, juice assigns no game, so it can't tell
+        whether the asset tag in a label puts one on the outlet: the label stays."""
+        state = _floor(store)
+        comet = _plug(state, "Comet - M0003")
+        state.flipfix_machines = {}
+        del state.assignments[comet]
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.put(f"/api/v2/outlets/{comet}/label", json={"label": "East Neon"})
+            assert resp.status == 409
+            body = await resp.json()
+            preview = await client.get(f"/api/v2/outlets/{comet}/label/preview?label=East%20Neon")
+            assert preview.status == 409
+            assert (await preview.json())["error"]["code"] == "outlet_taken"
+        assert body["error"]["code"] == "outlet_taken"
+        assert "M0003" in body["error"]["message"]
+        assert "machine" not in body["error"].get("detail", {}), "no game is on it yet"
+        assert state.plug_objects[comet].labels == []
+
+    async def test_a_label_naming_a_game_flipfix_knows_is_refused(self, store: Store) -> None:
+        """Even with no assignment juice holds (FlipFix added the game since
+        the roster frame): the label is the game's, and it soon will be on it."""
+        state = _floor(store)
+        comet = _plug(state, "Comet - M0003")
+        del state.assignments[comet]
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.put(f"/api/v2/outlets/{comet}/label", json={"label": "East Neon"})
+            assert resp.status == 409
+            body = await resp.json()
+        assert body["error"]["code"] == "outlet_taken"
+        assert "Comet" in body["error"]["message"]
+        assert "machine" not in body["error"].get("detail", {}), "no game is on it yet"
+        assert state.plug_objects[comet].labels == []
+
+    async def test_a_label_naming_no_game_flipfix_knows_can_be_renamed(self, store: Store) -> None:
+        state = _floor(store)
+        spare = _plug(state, "Unused")
+        device_id, child_id, _alias = state.plugs[spare]
+        state.plugs[spare] = (device_id, child_id, "Gone - M0999")
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.put(f"/api/v2/outlets/{spare}/label", json={"label": "East Neon"})
+            assert resp.status == 202
+            await _finished(state)
+        assert state.plug_objects[spare].labels == ["East Neon"]
+
+    async def test_refused_while_another_change_runs(self, store: Store) -> None:
+        state = _floor(store)
+        comet, spare = _plug(state, "Comet - M0003"), _plug(state, "Unused")
+        state.plug_objects[comet].gate = asyncio.Event()
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            assert (await client.delete(f"/api/v2/outlets/{comet}/game")).status == 202
+            resp = await client.put(f"/api/v2/outlets/{spare}/label", json={"label": "East Neon"})
+            assert resp.status == 409
+            body = await resp.json()
+            state.plug_objects[comet].gate.set()
+            await _finished(state)
+        assert body["error"]["code"] == "relabel_in_flight"
+
+    async def test_what_a_name_would_write(self, store: Store) -> None:
+        state = _floor(store)
+        spare = _plug(state, "Unused")
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.get(f"/api/v2/outlets/{spare}/label/preview?label=East%20Neon")
+            assert resp.status == 200
+            body = await resp.json()
+            refused = await client.get(f"/api/v2/outlets/{spare}/label/preview?label=M0042")
+            assert refused.status == 400
+        assert [(w["before"], w["after"], w["action"]) for w in body["writes"]] == [
+            ("Unused", "East Neon", "label")
+        ]
+        assert state.current_relabel is None
+
+    async def test_needs_power_control(self, store: Store) -> None:
+        state = _floor(store)
+        spare = _plug(state, "Unused")
+        async with await _client(state, store) as client:
+            resp = await client.put(f"/api/v2/outlets/{spare}/label", json={"label": "East Neon"})
+        assert resp.status == 401
 
 
 class TestStream:

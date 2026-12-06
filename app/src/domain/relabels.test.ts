@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { FloorMap, LabelWrite, LabelWritePlan, Outlet, Relabel, Strip } from '@/api/schema'
 import { ApiError } from '@/api/client'
 import {
+  changeAbout,
+  nameToStartFrom,
   changeWords,
   changeWarnings,
   gamesToPut,
@@ -15,6 +17,7 @@ import {
   relabelRefusalText,
   writePhaseText,
   type Change,
+  type HeardRelabel,
 } from './relabels'
 
 function outlet(plugId: number, n: number | null, fields: Partial<Outlet> = {}): Outlet {
@@ -354,5 +357,73 @@ describe('mapLineText', () => {
     expect(mapLineText({ kind: 'failed', why: 'Can’t reach juice.' })).toBe(
       'Its outlet is free, but it is still on the floor map: Can’t reach juice. Take it off in Edit floor map.',
     )
+  })
+})
+
+describe('changeAbout', () => {
+  it('is the game, leading to its page; a naming, the outlet', () => {
+    expect(changeAbout({ kind: 'free', plugId: 1, assetId: 'M0001', name: 'Comet' }, STRIPS)).toEqual({ title: 'Comet', assetId: 'M0001' })
+    expect(changeAbout({ kind: 'label', plugId: 5, label: 'East Neon' }, STRIPS)).toEqual({ title: 'Row 2, outlet 2', assetId: null })
+  })
+})
+
+describe('nameToStartFrom', () => {
+  it('is what the label says, when it says something a name can be', () => {
+    expect(nameToStartFrom(outlet(2, 2, { alias: 'West Neon' }))).toBe('West Neon')
+  })
+  it('is empty on a spare, and on a label with an asset id in it, which no name may have', () => {
+    expect(nameToStartFrom(outlet(2, 2, { alias: 'Unused' }))).toBe('')
+    expect(nameToStartFrom(outlet(2, 2, { alias: 'Old - M0999' }))).toBe('')
+  })
+})
+
+describe('naming an outlet with no game', () => {
+  const naming: Change = { kind: 'label', plugId: 5, label: 'East Neon' }
+  const named = (after: string): LabelWritePlan => ({ plug_id: 5, device_id: 'B', outlet: 2, before: 'Unused', after, action: 'label' })
+  const change = (fields: Partial<Relabel>): HeardRelabel => ({
+    heard: 'live',
+    relabel: relabel({ kind: 'label', asset_id: null, name: null, plug_id: 5, writes: [write(5, 'Unused', 'East Neon', 'label', 'pending')], ...fields }),
+  })
+
+  it('asks before naming it, and before marking it unused', () => {
+    expect(changeWords(naming, [named('East Neon')], STRIPS)).toEqual({ title: 'Name Row 2, outlet 2 “East Neon”?', confirm: 'Name it', cable: null })
+    expect(changeWords({ ...naming, label: '' }, [named('Unused')], STRIPS)).toEqual({
+      title: 'Mark Row 2, outlet 2 unused?',
+      confirm: 'Mark unused',
+      cable: null,
+    })
+  })
+
+  it('has nothing to warn of: no game is unplugged, and the label it replaces is in the question', () => {
+    expect(changeWarnings(naming, { writes: [named('East Neon')], shortened: false }, STRIPS, null)).toEqual([])
+    expect(changeWarnings({ ...naming, label: '' }, { writes: [named('Unused')], shortened: false }, STRIPS, null)).toEqual([])
+  })
+
+  it('warns when a name reads as a spare’s label, so the outlet would show no name', () => {
+    expect(changeWarnings(naming, { writes: [named('Unused bench light')], shortened: false }, STRIPS, null)).toEqual([
+      '“Unused bench light” reads as a spare outlet’s label, so the outlet will show no name. Leave “unused” out to show it.',
+    ])
+    expect(changeWarnings(naming, { writes: [named('Outlet 3')], shortened: false }, STRIPS, null)).toEqual([
+      '“Outlet 3” reads as a spare outlet’s label, so the outlet will show no name. Say what is plugged in, such as “Outlet 3 sign”.',
+    ])
+  })
+
+  it('says how it is going, and how it ended', () => {
+    expect(relabelHeadline(change({}), 'dana@example.org', STRIPS).text).toBe('Naming Row 2, outlet 2…')
+    expect(relabelHeadline(change({}), 'sam@example.org', STRIPS).text).toBe('Dana is naming Row 2, outlet 2…')
+    expect(relabelHeadline(change({ state: 'done' }), 'dana@example.org', STRIPS).text).toBe('Named Row 2, outlet 2 “East Neon”.')
+    const unused = { state: 'done' as const, writes: [write(5, 'West Neon', 'Unused', 'label', 'done')] }
+    expect(relabelHeadline(change(unused), 'dana@example.org', STRIPS).text).toBe('Marked Row 2, outlet 2 unused.')
+    expect(relabelHeadline(change({ state: 'failed' }), 'dana@example.org', STRIPS).text).toBe(
+      'Couldn’t name Row 2, outlet 2. Look at the outlet to see where it stands.',
+    )
+    expect(relabelHeadline({ ...change({}), heard: 'lost' }, 'dana@example.org', STRIPS).text).toBe(
+      'Lost track of naming Row 2, outlet 2. Look at the outlets to see where it is.',
+    )
+  })
+
+  it('names who is naming an outlet when another change is refused', () => {
+    const error = new ApiError(409, 'relabel_in_flight', 'busy', { relabel: change({}).relabel })
+    expect(relabelRefusalText(error, 'sending', STRIPS)).toBe('Dana is already naming Row 2, outlet 2. Try again when that’s done.')
   })
 })

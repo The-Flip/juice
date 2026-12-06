@@ -121,15 +121,24 @@ export function outletTitle(outlet: Outlet): string {
 }
 
 // The labels spare outlets carry in the museum ("Unused", "Unused 9b - 2",
-// "Coin op unused (Plug 5)", "Plug 3"), and the fixture's ("Outlet 5-5").
-const SPARE = /^\s*$|unused|^\s*(plug|outlet)\b/i
+// "Coin op unused (Plug 5)", "Plug 3"), and the fixture's ("Outlet 5-5"):
+// "Plug" and "Outlet" only as the whole label, so "Outlet lamp" is a name.
+const SPARE = /^\s*$|unused|^\s*(plug|outlet)[\s\d-]*$/i
+
+/** The label juice writes on a spare outlet, and an empty name asks for. */
+export const UNUSED = 'Unused'
+
+/** Whether a label is a spare outlet's, saying nothing of what is on it. */
+export function isSpareLabel(label: string): boolean {
+  return SPARE.test(label)
+}
 
 /**
  * An outlet's Kasa label when it says what is on it ("West Neon"), or null
  * when it is a spare's. Only worth showing on an outlet with no game.
  */
 export function labelNote(outlet: Outlet): string | null {
-  return SPARE.test(outlet.alias) ? null : outlet.alias.trim()
+  return isSpareLabel(outlet.alias) ? null : outlet.alias.trim()
 }
 
 /** What an outlet with no game has on it: its label when that says, else nothing. */

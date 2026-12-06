@@ -384,8 +384,9 @@ once per change of roster, and not when a roster changes no game.
 {"seq": 15, "type": "assignments"}
 ```
 
-**`relabel`** — a game being put on an outlet or taken off one (§6,
-"Outlets"), whole: as it starts, as each label is sent (which also shows the
+**`relabel`** — a game being put on an outlet or taken off one, or an outlet
+with no game being named (`kind` `label`, with `asset_id` and `name` null)
+(§6, "Outlets"), whole: as it starts, as each label is sent (which also shows the
 one before it done), and as it ends. Replace what you hold by `relabel_id`.
 Signed-in subscribers only, since it names who started it.
 
@@ -556,6 +557,29 @@ Each write is a row in the audit log (§7): `assign` or `unassign`, with the
 label written as `message`, and the relabel's id as `operation_id`, so a
 move's two rows read as one.
 
+### `PUT /api/v2/outlets/{plug_id}/label` — body `{"label": "East Neon"}`
+### `GET /api/v2/outlets/{plug_id}/label/preview?label=East%20Neon`
+
+Naming an outlet with no game: a sign, a display case, a power bar. Needs
+`control_power`. The name is written as the outlet's Kasa label as typed,
+trimmed; empty writes `Unused`. It is refused, not cut, when it is longer
+than the 32 bytes an HS300 outlet keeps, and refused when it has an asset id
+in it, which would put a game on the outlet (400 `bad_request` for both, the
+message saying which). An outlet with a game is refused (409 `outlet_taken`,
+`detail.machine`): its label is the game's. So is one whose label names a
+game juice hasn't put on it yet, one FlipFix knows or, before FlipFix has
+answered, any asset id: `outlet_taken` with no `detail.machine`, the message
+saying to try again in a minute. It runs as the changes above do
+and answers the same way: **202** `{"relabel": …}` with `kind` `label`, one
+write with `action` `label`, and `asset_id` and `name` null; **200**
+`{"ok": true, "already": true}` when the outlet is named so already. The
+other refusals are those above. `preview` answers what it would write,
+refused as it would be. Its audit row is a `label`, with the name as
+`message` and no `machine`.
+
+An outlet whose label changes but whose game does not sends no `assignments`
+frame: read the strips again when a `relabel` ends.
+
 ### Locks
 
 ### `PUT /api/v2/machines/{asset_id}/lock` — body `{"mode": "on"|"off", "message": "…"}`
@@ -701,7 +725,8 @@ never changed.
 `power-events` is the audit log: `event_id`, `ts`, `action`, `source`, `result`
 (`ok`/`error`/`refused`), `actor`, `error`, `operation_id`, `machine`, and for
 an `action` of `lock`, `lock_mode` and `message` (null on every other row;
-`unlock` rows carry neither). An `assign` or `unassign` row (a label juice
+`unlock` rows carry neither). A `label` row is an outlet with no game
+named, the name as `message`. An `assign` or `unassign` row (a label juice
 wrote, §6 "Outlets") carries the label written as `message`, its relabel's
 id as `operation_id`, and the relabel's game as `machine`, whatever the
 outlet held at the time: an `assign` that failed left it holding nothing, and

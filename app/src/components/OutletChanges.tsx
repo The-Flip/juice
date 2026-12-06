@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft } from 'lucide-react'
 import { Link } from 'react-router'
@@ -14,6 +14,7 @@ import {
   gamesToPut,
   labelActions,
   mapLineText,
+  nameToStartFrom,
   NOT_ALLOWED_TO_CHANGE,
   openOutletsByStrip,
   outletWhere,
@@ -40,13 +41,16 @@ export type SheetStep =
   | { kind: 'outlet' }
   | { kind: 'move'; assetId: string; name: string }
   | { kind: 'put' }
+  /** `label`: what was typed, when coming back from its question. */
+  | { kind: 'name'; label?: string }
   | { kind: 'confirm'; change: Change }
-  | { kind: 'sent'; relabelId: string | null; assetId: string; name: string }
+  /** `title` is the game, or the outlet a naming is of (`assetId` null). */
+  | { kind: 'sent'; relabelId: string | null; assetId: string | null; title: string }
 
 /**
  * "This outlet", in its sheet: its Kasa label, and what can be done with it.
  * An outlet with a game: Move to another outlet, Take off the floor. One
- * without: Put a game on this outlet.
+ * without: Put a game on this outlet, Name this outlet.
  */
 export function OutletLabel({
   outlet,
@@ -119,9 +123,14 @@ export function OutletLabelPanel({
                     </Button>
                   </div>
                 ) : (
-                  <Button variant="outline" className="min-h-12 w-full" disabled={blocked !== null} onClick={() => onStep({ kind: 'put' })}>
-                    Put a game on this outlet
-                  </Button>
+                  <div className="grid gap-1.5">
+                    <Button variant="outline" className="min-h-12" disabled={blocked !== null} onClick={() => onStep({ kind: 'put' })}>
+                      Put a game on this outlet
+                    </Button>
+                    <Button variant="outline" className="min-h-12" disabled={blocked !== null} onClick={() => onStep({ kind: 'name' })}>
+                      Name this outlet
+                    </Button>
+                  </div>
                 )}
               </>
             )
@@ -137,7 +146,7 @@ export function OutletLabelPanel({
 
 function Back({ onBack }: { onBack: () => void }) {
   return (
-    <Button variant="ghost" className="-ml-2 min-h-11 self-start px-2" onClick={onBack}>
+    <Button type="button" variant="ghost" className="-ml-2 min-h-11 self-start px-2" onClick={onBack}>
       <ChevronLeft aria-hidden className="size-5" />
       Back
     </Button>
@@ -286,6 +295,53 @@ function GameChoiceRow({ game, onChoose }: { game: GameChoice; onChoose: (game: 
   )
 }
 
+/**
+ * Naming an outlet with no game: one field, starting from what its label
+ * says when it says something ("West Neon"), empty on a spare's. Next asks
+ * the server what it would write, as every change does.
+ */
+export function NameOutlet({
+  outlet,
+  strips,
+  typed,
+  onBack,
+  onNext,
+}: {
+  outlet: Outlet
+  strips: readonly Strip[]
+  /** What was typed before, when coming back from its question. */
+  typed?: string
+  onBack: () => void
+  onNext: (label: string) => void
+}) {
+  const [label, setLabel] = useState(typed ?? nameToStartFrom(outlet))
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    onNext(label)
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-3">
+      <Back onBack={onBack} />
+      <SheetTitle>Name {outletWhere(strips, outlet.plug_id)}</SheetTitle>
+      <SheetDescription>What’s plugged in here, as the Kasa app will show it. Leave it empty to mark the outlet unused.</SheetDescription>
+      <label className="flex flex-col gap-1">
+        <span className="font-medium">Name</span>
+        <input
+          value={label}
+          onChange={(event) => setLabel(event.target.value)}
+          autoComplete="off"
+          className="min-h-11 rounded-md border border-input bg-background px-3 text-base"
+        />
+      </label>
+      <div className="flex justify-end">
+        <Button type="submit" className="min-h-11">
+          Next
+        </Button>
+      </div>
+    </form>
+  )
+}
+
 /** The labels a change will write, before → after, from the server's preview; then Cancel or the change. */
 export function ConfirmChange({
   change,
@@ -311,8 +367,10 @@ export function ConfirmChange({
     if (sessionEnded) void queryClient.invalidateQueries({ queryKey: ['me'] })
   }, [sessionEnded, queryClient])
   // The game's relay now, for the warning to turn it off: live, else as the strips were read.
-  const live = useFloor((state) => state.live[change.assetId]?.relay)
-  const read = strips.flatMap((strip) => strip.outlets).find((outlet) => outlet.machine?.asset_id === change.assetId)?.relay
+  // A naming has no game: nothing to turn off.
+  const assetId = change.kind === 'label' ? null : change.assetId
+  const live = useFloor((state) => (assetId === null ? undefined : state.live[assetId]?.relay))
+  const read = strips.flatMap((strip) => strip.outlets).find((outlet) => assetId !== null && outlet.machine?.asset_id === assetId)?.relay
   // A refusal wins over an earlier plan: nothing is sent on a plan the latest question didn't get.
   const asked: Asked = preview.isError
     ? { kind: 'refused', text: relabelRefusalText(preview.error, 'checking', strips), retrying: preview.isFetching }
@@ -386,7 +444,7 @@ export function ConfirmChangeView({
                         {warning}
                       </p>
                     ))}
-                    <p>{words.cable}</p>
+                    {words.cable && <p>{words.cable}</p>}
                   </>
                 )
               default: {
@@ -446,13 +504,13 @@ function Writes({ writes, strips }: { writes: readonly (LabelWritePlan | LabelWr
 export function ChangeSent({
   relabelId,
   assetId,
-  name,
+  title,
   strips,
   onClose,
 }: {
   relabelId: string | null
-  assetId: string
-  name: string
+  assetId: string | null
+  title: string
   strips: readonly Strip[]
   onClose: () => void
 }) {
@@ -464,9 +522,13 @@ export function ChangeSent({
   return (
     <>
       <SheetTitle>
-        <Link to={gamePath(assetId)} className="underline underline-offset-4">
-          {name}
-        </Link>
+        {assetId === null ? (
+          title
+        ) : (
+          <Link to={gamePath(assetId)} className="underline underline-offset-4">
+            {title}
+          </Link>
+        )}
       </SheetTitle>
       <SheetDescription asChild>
         <div className="space-y-3">
