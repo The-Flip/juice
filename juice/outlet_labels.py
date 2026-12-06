@@ -71,13 +71,21 @@ def game_label(asset_id: str, name: str, short_name: str | None) -> tuple[str, b
     return f"{cut}{_SEPARATOR}{asset_id}", cut != shown
 
 
+# What a cut name may not end in: "Getaway:" reads as a name with a piece missing.
+_DANGLING = " \t:;,-–—/&+"
+
+
 def _cut(text: str, room: int) -> str:
-    """`text` in at most `room` UTF-8 bytes, whole characters only, without a
-    trailing space."""
+    """`text` in at most `room` UTF-8 bytes: at the last whole word that fits,
+    without punctuation left hanging, or inside a word too long to fit whole."""
     encoded = text.encode()
     if len(encoded) <= room:
         return text
-    return encoded[: max(room, 0)].decode(errors="ignore").rstrip()
+    cut = encoded[: max(room, 0)].decode(errors="ignore")
+    mid_word = not text[len(cut)].isspace()
+    if mid_word and " " in cut.strip():
+        cut = cut[: cut.rstrip().rfind(" ")]
+    return cut.rstrip(_DANGLING)
 
 
 def writes_to_put(

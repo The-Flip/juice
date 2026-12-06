@@ -56,6 +56,24 @@ class TestGameLabel:
         label, _ = game_label("M0042", "abcdefghijklmnopqrstuvw xyz", None)
         assert label == "abcdefghijklmnopqrstuvw - M0042"
 
+    def test_a_cut_falls_between_words(self) -> None:
+        """Never half a word: "Tales of the Arabian Nig" reads badly on a
+        museum's label."""
+        assert game_label("M0014", "Tales of the Arabian Nights", None) == (
+            "Tales of the Arabian - M0014",
+            True,
+        )
+
+    def test_a_cut_leaves_no_dangling_punctuation(self) -> None:
+        # 24 bytes of name end inside "Speedway"; the last whole word ends in a colon.
+        label, _ = game_label("M0042", "Getaway Getaway: Speedway Two", None)
+        assert label == "Getaway Getaway - M0042"
+
+    def test_one_long_word_is_cut_inside_it(self) -> None:
+        label, shortened = game_label("M0042", "Supercalifragilisticexpialidocious", None)
+        assert shortened is True
+        assert label == "Supercalifragilisticexpi - M0042"
+
     def test_measured_in_bytes_so_an_accent_cannot_overflow_the_strip(self) -> None:
         label, shortened = game_label("M0042", "é" * 30, None)
         assert shortened is True

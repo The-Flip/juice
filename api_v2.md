@@ -519,7 +519,7 @@ client sends an outlet and an asset id; juice composes every label:
 - **A game's label** is `<name> - <asset id>`: FlipFix's short name, else its
   name, without a leading "The" or anything in brackets (as the map's tiles
   show it), cut short, never the tag, to the 32 bytes an HS300 outlet keeps
-  (`shortened` says it was). A name with a tag of its own in it is left out.
+  (`shortened` says it was), at the last whole word that fits. A name with a tag of its own in it is left out.
 - **A freed outlet** is labelled `Unused`.
 - **A move clears the old outlet first**, then labels the new one. If the
   second write fails the game is on no outlet, which is honest and fixed by

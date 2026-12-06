@@ -6,15 +6,19 @@ import { requestProblem } from '@/api/client'
 import { useFloorMap } from '@/api/floorMap'
 import { useGames } from '@/api/games'
 import { useSession } from '@/api/me'
+import { useSendChange } from '@/api/relabels'
 import { renameStrip, takeStrip, useStrips } from '@/api/strips'
 import { GameSheetGame } from '@/components/GameSheet'
 import { LoadError } from '@/components/LoadError'
 import { OutletActions } from '@/components/OutletActions'
+import { ChangeSent, ConfirmChange, MoveList, OutletLabel, PutList, RelabelLine, type SheetStep } from '@/components/OutletChanges'
 import { OutletContents, OutletRow, StripsNotShown } from '@/components/StripParts'
 import { StripsMap } from '@/components/StripsMap'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { describeLoadError } from '@/api/client'
 import { gamePath } from '@/domain/games'
+import { nothingMoreToSay, openOutletsByStrip, relabelRefusalText } from '@/domain/relabels'
 import {
   isPlug,
   stripDrawText,
@@ -24,6 +28,7 @@ import {
   whyNotRenamed,
   type Strip as StripData,
 } from '@/domain/strips'
+import { useFloor } from '@/floor/store'
 import { useNow } from '@/lib/useNow'
 
 /**
@@ -95,9 +100,33 @@ function Details({
   const games = useGames()
   const map = useFloorMap()
   const [open, setOpen] = useState<number | null>(null)
+  const [step, setStep] = useState<SheetStep>({ kind: 'outlet' })
   const [renaming, setRenaming] = useState(false)
   const outlet = strip.outlets.find((each) => each.plug_id === open) ?? null
   const plug = isPlug(strip)
+  // Only while the sheet still asks that question: one closed or moved on mid-send stays as it is.
+  const sender = useSendChange((relabel, change) =>
+    setStep((now) => (now.kind === 'confirm' && now.change === change ? { kind: 'sent', relabelId: relabel?.relabel_id ?? null, name: change.name } : now)),
+  )
+  const openOutlets = openOutletsByStrip(strips, map.data?.places ?? []).reduce((sum, each) => sum + each.outlets.length, 0)
+  const toStep = (next: SheetStep) => {
+    sender.reset()
+    setStep(next)
+  }
+  const openSheet = (plugId: number) => {
+    toStep({ kind: 'outlet' })
+    setOpen(plugId)
+  }
+  const closeSheet = () => {
+    // How a change sent from the sheet ended has been seen there: the page
+    // needn't say it again, unless there is still something to say.
+    const { relabel: heard, relabelMap } = useFloor.getState()
+    if (step.kind === 'sent' && heard?.relabel.relabel_id === step.relabelId) {
+      const line = relabelMap?.relabelId === step.relabelId ? relabelMap.line : null
+      if (nothingMoreToSay(heard, line)) useFloor.getState().dismissRelabel()
+    }
+    setOpen(null)
+  }
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -121,10 +150,13 @@ function Details({
         )}
       </dl>
 
-      <ul aria-label="Outlets" className="mt-4 divide-y rounded-md border">
+      <div className="mt-4">
+        <RelabelLine strips={strips} />
+      </div>
+      <ul aria-label="Outlets" className="divide-y rounded-md border">
         {strip.outlets.map((each) => (
           <li key={each.plug_id}>
-            <OutletRow outlet={each} onOpen={() => setOpen(each.plug_id)} />
+            <OutletRow outlet={each} onOpen={() => openSheet(each.plug_id)} />
           </li>
         ))}
       </ul>
@@ -148,23 +180,74 @@ function Details({
         <p className="text-muted-foreground">Loading the floor map…</p>
       )}
 
-      <Sheet open={outlet !== null} onOpenChange={(isOpen) => isOpen || setOpen(null)}>
+      <Sheet open={outlet !== null} onOpenChange={(isOpen) => isOpen || closeSheet()}>
         {outlet && (
-          <SheetContent>
-            {outlet.machine ? (
-              <OutletGame machine={outlet.machine} games={games} />
-            ) : (
-              <>
-                {readError && (
-                  <div>
-                    {readError}
-                    <p className="px-4 pt-2 text-sm">This outlet’s status is as juice last read it, and may be out of date.</p>
-                  </div>
-                )}
-                <OutletContents outlet={outlet} />
-                <OutletActions outlet={outlet} />
-              </>
-            )}
+          <SheetContent className={step.kind === 'outlet' ? undefined : 'max-h-[85svh]'}>
+            {(() => {
+              const back = () => toStep({ kind: 'outlet' })
+              switch (step.kind) {
+                case 'outlet':
+                  return (
+                    <>
+                      {outlet.machine ? (
+                        <OutletGame machine={outlet.machine} games={games} />
+                      ) : (
+                        <>
+                          {readError && (
+                            <div>
+                              {readError}
+                              <p className="px-4 pt-2 text-sm">This outlet’s status is as juice last read it, and may be out of date.</p>
+                            </div>
+                          )}
+                          <OutletContents outlet={outlet} />
+                          <OutletActions outlet={outlet} />
+                        </>
+                      )}
+                      <OutletLabel outlet={outlet} strip={strip} openOutlets={openOutlets} onStep={toStep} />
+                    </>
+                  )
+                case 'move':
+                  return (
+                    <MoveList
+                      step={step}
+                      strips={strips}
+                      map={map.data}
+                      onBack={back}
+                      onChoose={(plugId) => toStep({ kind: 'confirm', change: { kind: 'put', plugId, assetId: step.assetId, name: step.name } })}
+                    />
+                  )
+                case 'put':
+                  return (
+                    <PutList
+                      outlet={outlet}
+                      strips={strips}
+                      map={map.data}
+                      mapError={map.isError ? describeLoadError(map.error) : null}
+                      onBack={back}
+                      onChoose={(game) =>
+                        toStep({ kind: 'confirm', change: { kind: 'put', plugId: outlet.plug_id, assetId: game.asset_id, name: game.name } })
+                      }
+                    />
+                  )
+                case 'confirm':
+                  return (
+                    <ConfirmChange
+                      change={step.change}
+                      strips={strips}
+                      sending={sender.sending}
+                      refusal={sender.error ? relabelRefusalText(sender.error, 'sending', strips) : null}
+                      onBack={back}
+                      onSend={(offMap) => sender.send(step.change, offMap)}
+                    />
+                  )
+                case 'sent':
+                  return <ChangeSent relabelId={step.relabelId} name={step.name} strips={strips} onClose={closeSheet} />
+                default: {
+                  const unknown: never = step
+                  throw new Error(`unknown sheet step: ${JSON.stringify(unknown)}`)
+                }
+              }
+            })()}
           </SheetContent>
         )}
       </Sheet>
