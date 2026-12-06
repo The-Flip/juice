@@ -9,11 +9,11 @@ import { expectNoAxeViolations, navBar, signIn } from './fixtures.ts'
 // Blackout and Cyclone No draw, and Comet Abandoned. Rows 1 to 6 have a name
 // in the Kasa app ("Power Strip_E2E1"…), as tap would report it.
 
-const ROW_1 = `/app/outlets/E2ESTRIP00${'0'.repeat(24)}`
-const ROW_5 = `/app/outlets/E2ESTRIP04${'0'.repeat(24)}`
+const ROW_1 = `/outlets/E2ESTRIP00${'0'.repeat(24)}`
+const ROW_5 = `/outlets/E2ESTRIP04${'0'.repeat(24)}`
 // Nothing else reads Row 8's name: this file renames it, and puts it back.
 const deviceOf = (path: string) => path.split('/').pop()
-const ROW_8 = `/app/outlets/E2ESTRIP07${'0'.repeat(24)}`
+const ROW_8 = `/outlets/E2ESTRIP07${'0'.repeat(24)}`
 
 function strips(page: Page) {
   return page.getByRole('list', { name: 'Strips', exact: true })
@@ -24,16 +24,16 @@ function outlets(page: Page) {
 }
 
 test('a visitor has no Outlets button, and is asked to sign in', async ({ page }) => {
-  await page.goto('/app/')
+  await page.goto('/')
   await expect(navBar(page).getByRole('link', { name: 'Home' })).toBeVisible()
   await expect(navBar(page).getByRole('link', { name: 'Outlets' })).toHaveCount(0)
-  await page.goto('/app/outlets')
+  await page.goto('/outlets')
   await expect(page.getByRole('heading', { level: 1, name: 'Outlets' })).toBeVisible()
   await expect(page.getByText('Sign in to see the outlets.')).toBeVisible()
 })
 
 test('signed in, Outlets lists every strip from the top of the map down', async ({ page }) => {
-  await page.goto('/app/')
+  await page.goto('/')
   await signIn(page)
   await navBar(page).getByRole('link', { name: 'Outlets' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Outlets' })).toBeVisible()
@@ -55,7 +55,7 @@ test('signed in, Outlets lists every strip from the top of the map down', async 
 })
 
 test('tapping a game on the map opens its strip', async ({ page }) => {
-  await page.goto('/app/outlets')
+  await page.goto('/outlets')
   await signIn(page)
   const map = page.getByRole('list', { name: 'Floor map' })
   await map.getByRole('link', { name: /^Comet, / }).click()
@@ -64,7 +64,7 @@ test('tapping a game on the map opens its strip', async ({ page }) => {
 })
 
 test('a strip tapped to, from far down the list, opens at its top, and the bottom bar goes to the top of its page', async ({ page }) => {
-  await page.goto('/app/outlets')
+  await page.goto('/outlets')
   await signIn(page)
   const row5 = strips(page).getByRole('link', { name: /^Row 5/ })
   await row5.scrollIntoViewIfNeeded()
@@ -229,7 +229,7 @@ test('a strip can be renamed, and back', async ({ page }) => {
 })
 
 test('loose ends sum up where the map and the outlets disagree, and open to what fixes each', async ({ page }) => {
-  await page.goto('/app/outlets')
+  await page.goto('/outlets')
   await signIn(page)
   const ends = page.getByRole('region', { name: 'Loose ends' })
   // The fixture's games with no outlet in juice stand on the map.

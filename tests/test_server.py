@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
+from yarl import URL
 
 from juice.floor_state import FloorState, Operation
 from juice.readings import PlugReading
@@ -116,6 +117,8 @@ def _make_request(
     class _Req:
         def __init__(self):
             self._attrs = {"user": user} if user is not None else {}
+
+        path_qs = "/old/"
 
         def get(self, key, default=None):
             return self._attrs.get(key, default)
@@ -4062,7 +4065,7 @@ class TestPageTemplating:
         assert 'body class="public"' in body
         assert "body.public .private-only" in body  # CSS rule present
         # The Events nav link has the private-only marker.
-        assert 'class="private-only" href="/events"' in body
+        assert 'class="private-only" href="/old/events"' in body
 
     def test_dashboard_has_reorder_mode(self) -> None:
         from juice.server import DASHBOARD_HTML
@@ -4097,9 +4100,11 @@ class TestDevAuthShim:
         app = create_app(FloorState(), store, dev_auth=True)  # no OAuth → dev shim
         async with TestClient(TestServer(app)) as client:
             # Logged out: public view with a Login button, no logout link.
-            body = await (await client.get("/")).text()
+            body = await (await client.get("/old/")).text()
             assert 'body class="public"' in body
             assert 'class="auth-corner login-btn"' in body
+            # v1's links bring its user back to v1, not to the app at /.
+            assert 'href="/login?next=%2Fold%2F"' in body
             assert "log out" not in body
 
             # One-click dev login redirects home and sets a session.
@@ -4108,9 +4113,10 @@ class TestDevAuthShim:
             assert resp.headers["Location"] == "/"
 
             # Logged in: operator view with a log-out link, no Login button.
-            body = await (await client.get("/")).text()
+            body = await (await client.get("/old/")).text()
             assert 'body class="authed"' in body
             assert "log out" in body
+            assert 'href="/logout?next=%2Fold%2F"' in body
             assert 'class="auth-corner login-btn"' not in body
 
             # /api/me reflects the dev operator + control_power capability.
@@ -4121,7 +4127,7 @@ class TestDevAuthShim:
             # Logout clears the session and returns to the public view.
             resp = await client.get("/logout", allow_redirects=False)
             assert resp.status == 302
-            body = await (await client.get("/")).text()
+            body = await (await client.get("/old/")).text()
             assert 'body class="public"' in body
 
     @pytest.mark.asyncio
@@ -4191,18 +4197,18 @@ class TestAnonymousAccessGating:
         ("GET", "/api/cost"),
         ("GET", "/api/machines/1/cost"),
         # Private pages:
-        ("GET", "/events"),
-        ("GET", "/strip/abc"),
-        ("GET", "/circuit/1"),
+        ("GET", "/old/events"),
+        ("GET", "/old/strip/abc"),
+        ("GET", "/old/circuit/1"),
     )
 
     # Public-readable counterparts — anon GETs must succeed without auth.
     # (/api/events — the SSE push stream — is public too, but it's a never-ending
     # stream awkward to drive in this generic loop, so it's asserted separately.)
     _PUBLIC_ROUTES = (
-        ("GET", "/"),
-        ("GET", "/machine/1"),
-        ("GET", "/usage"),
+        ("GET", "/old/"),
+        ("GET", "/old/machine/1"),
+        ("GET", "/old/usage"),
         ("GET", "/api/machines"),
         ("GET", "/api/usage"),
         ("GET", "/api/play-hours"),
@@ -4232,7 +4238,8 @@ class TestAnonymousAccessGating:
                     assert resp.status == 302, (
                         f"{method} {path}: expected 302 for anon, got {resp.status}"
                     )
-                    assert resp.headers["Location"] == "/login"
+                    # Back to the page asked for once signed in, not to the app at /.
+                    assert URL(resp.headers["Location"]).query["next"] == path
 
     @pytest.mark.asyncio
     async def test_anonymous_can_read_public_routes(self, store: Store) -> None:
@@ -4882,7 +4889,7 @@ class TestAirPublicReadable:
         def matches(path: str) -> bool:
             return any(p.match(path) for p in PUBLIC_READABLE_PATTERNS)
 
-        assert matches("/air")
+        assert matches("/old/air")
         assert matches("/api/air")
         assert matches("/api/air/582D34AABBCC/history")
 

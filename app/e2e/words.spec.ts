@@ -26,7 +26,7 @@ async function expectNoMachines(page: Page, what: string) {
 }
 
 test('no screen says machine, signed in or not', async ({ page, context }) => {
-  const SCREENS = ['/app/', '/app/?game=M0003', '/app/?game=M0101', '/app/games', '/app/games?q=xyzzy', '/app/m/M0003', '/app/m/M0008', '/app/m/NOPE', '/app/outlets', `/app/outlets/E2ESTRIP00${'0'.repeat(24)}`, '/app/outlets/NOPE', '/app/no-such-screen', '/app/_states']
+  const SCREENS = ['/', '/?game=M0003', '/?game=M0101', '/games', '/games?q=xyzzy', '/m/M0003', '/m/M0008', '/m/NOPE', '/outlets', `/outlets/E2ESTRIP00${'0'.repeat(24)}`, '/outlets/NOPE', '/no-such-screen', '/_states']
   const visit = async (path: string) => {
     await page.goto(path)
     // Settled: the page's own heading is up, and nothing is still loading
@@ -49,7 +49,7 @@ test('no screen says machine, signed in or not', async ({ page, context }) => {
   await expectNoMachines(page, 'the settings menu')
   await page.keyboard.press('Escape')
   // The questions before turning everything on or off.
-  await page.goto('/app/')
+  await page.goto('/')
   for (const button of ['Turn all on', 'Turn all off']) {
     await page.getByRole('button', { name: button }).click()
     const ask = page.getByRole('alertdialog')
@@ -62,18 +62,18 @@ test('no screen says machine, signed in or not', async ({ page, context }) => {
   }
   // A session that ended, with its banner.
   await context.clearCookies()
-  await page.goto('/app/games')
+  await page.goto('/games')
   await page.getByRole('link', { name: 'Sign in again' }).first().waitFor()
   await expectNoMachines(page, 'a session that ended')
 })
 
 test('an old /machines address lands on Games, with its search and sort, and Back gets past it', async ({ page }) => {
-  await page.goto('/app/')
+  await page.goto('/')
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
-  await page.goto('/app/machines?q=mars&sort=year')
-  await expect(page).toHaveURL(/\/app\/games\?q=mars&sort=year$/)
+  await page.goto('/machines?q=mars&sort=year')
+  await expect(page).toHaveURL(/\/games\?q=mars&sort=year$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Games' })).toBeVisible()
   // The old address took no place in history of its own: Back leaves Games.
   await page.goBack()
-  await expect(page).toHaveURL(/\/app\/$/)
+  await expect(page).toHaveURL(/:\d+\/$/)
 })

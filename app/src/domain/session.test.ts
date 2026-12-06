@@ -45,11 +45,11 @@ describe('staysRemembered', () => {
 
 describe('sign-in and sign-out links', () => {
   it('come back to the page they were followed from', () => {
-    expect(signInHref('/app/m/M0021')).toBe('/login?next=%2Fapp%2Fm%2FM0021')
-    expect(signOutHref('/app/')).toBe('/logout?next=%2Fapp%2F')
+    expect(signInHref('/m/M0021')).toBe('/login?next=%2Fm%2FM0021')
+    expect(signOutHref('/')).toBe('/logout?next=%2F')
   })
 
   it('keep the query string', () => {
-    expect(signInHref('/app/games?by=location')).toBe('/login?next=%2Fapp%2Fgames%3Fby%3Dlocation')
+    expect(signInHref('/games?by=location')).toBe('/login?next=%2Fgames%3Fby%3Dlocation')
   })
 })

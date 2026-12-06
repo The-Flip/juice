@@ -180,16 +180,19 @@ It also sets how a change is made (§ "How to make a change" there):
   finishes with uncommitted `app/` changes, the unit tests run, and a failure
   sends it back once. Both do nothing until `app/package.json` exists.
 
-### 3.6 Served by juice, same origin, at `/app/`
+### 3.6 Served by juice, same origin, at `/`
 
 The built app is static files served by aiohttp, on the same origin as the API.
 The session cookie then just works; the prototype's cookie-injecting proxy
 remains a development tool only.
 
-While v1 is still served at `/`, the app is mounted at **`/app/`**, so a
-machine page is `/app/m/M0021`. It moves to `/` when v1 is retired. The IA's
-paths are written without the prefix; the router's base path supplies it, so
-the move is one setting, and old `/app/…` links should redirect.
+The app started at **`/app/`** beside v1 at `/`. It became the default before
+it had every v1 feature: it is now at **`/`** (a machine page is `/m/M0021`),
+v1's pages moved under **`/old/`** until v1 is retired, and the old addresses
+of both redirect (`/app/m/M0021` → `/m/M0021`, `/machine/7` →
+`/old/machine/7`). The IA's paths are written without a prefix and the
+router's base path supplies one, so the app's side of the move was one
+setting.
 
 The code lives in the **`app/`** directory at the repo root.
 
@@ -199,7 +202,7 @@ The code lives in the **`app/`** directory at the repo root.
 
 - **A Node build step in production.** The `Dockerfile` is a two-stage build:
   Node builds `app/dist`, the Python image copies it in, and juice serves it at
-  `/app/` (`juice/app_files.py`). Node stays out of the running image.
+  `/` (`juice/app_files.py`). Node stays out of the running image.
 - **Typed payloads in every handler.** Converting `/api/v2`'s handlers from
   bare dicts is real work, and the first piece of it, before the app needs the
   types. After that, a payload change means regenerating and committing the
@@ -218,7 +221,7 @@ The code lives in the **`app/`** directory at the repo root.
 
 Settled 2026-11-29:
 
-1. **Mount path:** `/app/` during the transition, `/` once v1 is retired (§3.6).
+1. **Mount path:** `/`, with v1 under `/old/` until it is retired (§3.6).
 2. **Schema:** derived from typed Python payloads, with tests that the
    committed schema is current and that responses match it (§3.1).
 3. **Live state:** Zustand (§2).

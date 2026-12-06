@@ -17,7 +17,7 @@ export function buildStripPeaks(strips) {
   const body = shown.map((s) => `
     <tr>
       <td class="peak-name">
-        <a href="/strip/${encodeURIComponent(s.device_id)}">${escapeHtml(s.display_name || s.device_id)}</a>
+        <a href="/old/strip/${encodeURIComponent(s.device_id)}">${escapeHtml(s.display_name || s.device_id)}</a>
       </td>
       <td class="bar-cell">
         <div class="peak-track">
@@ -61,7 +61,7 @@ export function buildCircuitPeaks(circuits) {
     return `
     <tr>
       <td class="peak-name">
-        <a href="/circuit/${c.circuit_id}">${escapeHtml(c.label)}</a>
+        <a href="/old/circuit/${c.circuit_id}">${escapeHtml(c.label)}</a>
       </td>
       <td class="bar-cell">
         <div class="peak-track">

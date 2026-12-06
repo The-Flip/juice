@@ -4,25 +4,25 @@ import { expect, test } from '@playwright/test'
 import { signIn } from './fixtures.ts'
 
 const SCREENS = [
-  { name: 'hub', path: '/app/' },
-  { name: 'hub-game-open', path: '/app/?game=M0003' },
-  { name: 'hub-not-monitored-open', path: '/app/?game=M0101' },
-  { name: 'games', path: '/app/games' },
-  { name: 'games-search', path: '/app/games?q=mars' },
-  { name: 'games-no-match', path: '/app/games?q=xyzzy' },
-  { name: 'game-abandoned', path: '/app/m/M0003' },
-  { name: 'game-unreachable', path: '/app/m/M0008' },
-  { name: 'game-unknown', path: '/app/m/NOPE' },
-  { name: 'floor-map-edit', path: '/app/floor-map/edit' },
-  { name: 'outlets', path: '/app/outlets' },
+  { name: 'hub', path: '/' },
+  { name: 'hub-game-open', path: '/?game=M0003' },
+  { name: 'hub-not-monitored-open', path: '/?game=M0101' },
+  { name: 'games', path: '/games' },
+  { name: 'games-search', path: '/games?q=mars' },
+  { name: 'games-no-match', path: '/games?q=xyzzy' },
+  { name: 'game-abandoned', path: '/m/M0003' },
+  { name: 'game-unreachable', path: '/m/M0008' },
+  { name: 'game-unknown', path: '/m/NOPE' },
+  { name: 'floor-map-edit', path: '/floor-map/edit' },
+  { name: 'outlets', path: '/outlets' },
   // Row 1: Blackout No draw and Comet Abandoned (`--with-problems`).
-  { name: 'strip', path: `/app/outlets/E2ESTRIP00${'0'.repeat(24)}` },
+  { name: 'strip', path: `/outlets/E2ESTRIP00${'0'.repeat(24)}` },
   // Row 2: unreachable (`--with-problems`).
-  { name: 'strip-unreachable', path: `/app/outlets/E2ESTRIP01${'0'.repeat(24)}` },
-  { name: 'strip-unknown', path: '/app/outlets/NOPE' },
-  { name: 'plug-in', path: '/app/outlets/plug-in/M0101' },
-  { name: 'not-found', path: '/app/no-such-screen' },
-  { name: 'states', path: '/app/_states' },
+  { name: 'strip-unreachable', path: `/outlets/E2ESTRIP01${'0'.repeat(24)}` },
+  { name: 'strip-unknown', path: '/outlets/NOPE' },
+  { name: 'plug-in', path: '/outlets/plug-in/M0101' },
+  { name: 'not-found', path: '/no-such-screen' },
+  { name: 'states', path: '/_states' },
 ]
 
 for (const screen of SCREENS) {

@@ -1,4 +1,4 @@
-import { LogIn, LogOut, Map as MapIcon, Settings } from 'lucide-react'
+import { History, LogIn, LogOut, Map as MapIcon, Settings } from 'lucide-react'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import {
@@ -59,6 +59,14 @@ function SignInState({ session, signInHref, signOutHref, onSignOut }: Props & { 
                 <DropdownMenuSeparator />
               </>
             )}
+            {/* v1, at /old/, still has usage, air and the event log: a plain link, since it leaves the app. */}
+            <DropdownMenuItem asChild>
+              <a href="/old/">
+                <History aria-hidden />
+                Old Juice version
+              </a>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             {/* Sign out stays the last item as the menu grows. */}
             <DropdownMenuItem asChild>
               <a href={signOutHref} onClick={onSignOut}>

@@ -58,7 +58,7 @@ export function buildOutletRows(strip, { publicMode = false, pendingPlugs = new 
     const dot = strip.offline ? 'offline' : (o.power_status || (o.is_on ? 'on' : 'off'));
     const watts = o.watts != null ? o.watts.toFixed(1) + ' W' : '—';
     const what = o.machine
-      ? `<a href="/machine/${o.plug_id}">${escapeHtml(o.machine.name)}</a>
+      ? `<a href="/old/machine/${o.plug_id}">${escapeHtml(o.machine.name)}</a>
          <span class="outlet-empty">(${escapeHtml(o.machine.asset_id)})</span>`
       : `<span class="outlet-empty">${escapeHtml(o.alias) || '—'}</span>`;
     return `
@@ -77,7 +77,7 @@ export function buildOutletRows(strip, { publicMode = false, pendingPlugs = new 
 export function buildCircuitLine(allCircuits, deviceId) {
   const mine = allCircuits.find(c => (c.device_ids || []).includes(deviceId));
   const link = mine
-    ? `<a href="/circuit/${mine.circuit_id}">${escapeHtml(circuitLabel(mine))}</a>`
+    ? `<a href="/old/circuit/${mine.circuit_id}">${escapeHtml(circuitLabel(mine))}</a>`
     : '<span>none</span>';
   const opts = ['<option value="">— change circuit —</option>']
     .concat(allCircuits.map(c =>

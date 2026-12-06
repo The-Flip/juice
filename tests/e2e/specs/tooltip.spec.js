@@ -30,9 +30,9 @@ async function expectTooltipOnScreen(page, path, chart, tooltip) {
 // precondition would (correctly) fail there, so it's covered by the unit tests
 // for placeTooltipX (the shared clamp) instead of an e2e that can't trigger it.
 test('strip usage chart: tooltip stays on screen at the right edge', async ({ page }) => {
-  await expectTooltipOnScreen(page, `/strip/${ids.stripId}`, '#usage-chart', '#usage-tooltip');
+  await expectTooltipOnScreen(page, `/old/strip/${ids.stripId}`, '#usage-chart', '#usage-tooltip');
 });
 
 test('machine detail chart: tooltip stays on screen at the right edge', async ({ page }) => {
-  await expectTooltipOnScreen(page, `/machine/${ids.plugId}`, '#chart', '#chart-tooltip');
+  await expectTooltipOnScreen(page, `/old/machine/${ids.plugId}`, '#chart', '#chart-tooltip');
 });

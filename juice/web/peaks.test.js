@@ -15,7 +15,7 @@ test('buildStripPeaks: one row with a strip link, watts, and scaled bars', () =>
   const el = parse(buildStripPeaks([
     { device_id: 'dev1', display_name: 'Strip A', peak_watts_theoretical: 1000, peak_watts_actual: 500, current_watts: 250 },
   ]));
-  assert.ok(el.querySelector('a[href="/strip/dev1"]'));
+  assert.ok(el.querySelector('a[href="/old/strip/dev1"]'));
   assert.match(el.querySelector('.peak-name').textContent, /Strip A/);
   // current 250 of max 1000 → 25% bar
   assert.equal(el.querySelector('.peak-bar-current').style.width, '25%');
@@ -52,6 +52,6 @@ test('buildCircuitPeaks: capacity cell class reflects the threshold', () => {
 
 test('buildCircuitPeaks: links to the circuit and escapes the label', () => {
   const el = parse(buildCircuitPeaks([{ circuit_id: 7, label: '<b>P</b>', current_watts: 1 }]));
-  assert.ok(el.querySelector('a[href="/circuit/7"]'));
+  assert.ok(el.querySelector('a[href="/old/circuit/7"]'));
   assert.equal(el.querySelector('.peak-name b'), null);
 });

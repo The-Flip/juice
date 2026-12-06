@@ -34,9 +34,9 @@ async function expectTheList(page: Page) {
 }
 
 test('a visitor reaches every game, A–Z with its status, from the bar', async ({ page }) => {
-  await page.goto('/app/')
+  await page.goto('/')
   await navBar(page).getByRole('link', { name: 'Games' }).click()
-  await expect(page).toHaveURL(/\/app\/games$/)
+  await expect(page).toHaveURL(/\/games$/)
   await expect(navBar(page).getByRole('link', { name: 'Games' })).toHaveAttribute('aria-current', 'page')
   await expect(navBar(page).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current', 'page')
 
@@ -45,7 +45,7 @@ test('a visitor reaches every game, A–Z with its status, from the bar', async 
 })
 
 test('signed in, the list is the same', async ({ page }) => {
-  await page.goto('/app/games')
+  await page.goto('/games')
   await signIn(page)
   await expectTheList(page)
   await expectNoAxeViolations(page)
@@ -56,7 +56,7 @@ function searchField(page: Page) {
 }
 
 test('search narrows the list by name, and Enter opens the one match', async ({ page }) => {
-  await page.goto('/app/games')
+  await page.goto('/games')
   await expect(gameList(page).getByRole('listitem')).toHaveCount(31)
   // On a phone the field waits for a tap: focused, its keyboard would cover the list.
   await expect(searchField(page)).not.toBeFocused()
@@ -70,7 +70,7 @@ test('search narrows the list by name, and Enter opens the one match', async ({ 
   await searchField(page).fill('fam add')
   await expect(gameList(page).getByRole('listitem')).toHaveCount(1)
   await expect(row(page, 'The Addams Family')).toContainText('Unreachable')
-  await expect(page).toHaveURL(/\/app\/games\?q=fam\+add$/)
+  await expect(page).toHaveURL(/\/games\?q=fam\+add$/)
 
   await searchField(page).press('Enter')
   await expect(page.getByRole('heading', { level: 1, name: 'The Addams Family' })).toBeVisible()
@@ -106,7 +106,7 @@ test('search narrows the list by name, and Enter opens the one match', async ({ 
 })
 
 test('a search with no match says so, and clears', async ({ page }) => {
-  await page.goto('/app/games?q=xyzzy')
+  await page.goto('/games?q=xyzzy')
   await expect(searchField(page)).toHaveValue('xyzzy')
   await expect(page.getByText('No game matches “xyzzy”.')).toBeVisible()
   await expect(gameList(page)).toHaveCount(0)
@@ -116,14 +116,14 @@ test('a search with no match says so, and clears', async ({ page }) => {
   await expect(searchField(page)).toHaveValue('')
   await expect(searchField(page)).toBeFocused()
   await expect(gameList(page).getByRole('listitem')).toHaveCount(31)
-  await expect(page).toHaveURL(/\/app\/games$/)
+  await expect(page).toHaveURL(/\/games$/)
 })
 
 test.describe('on a tablet', () => {
   test.use({ viewport: { width: 1024, height: 768 } })
 
   test('the search field is ready to type into', async ({ page }) => {
-    await page.goto('/app/games')
+    await page.goto('/games')
     await expect(searchField(page)).toBeFocused()
     await page.keyboard.type('godz')
     await expect(gameList(page).getByRole('listitem')).toHaveCount(1)
@@ -140,12 +140,12 @@ async function chooseSort(page: Page, sort: string) {
 }
 
 test('sorts by status or by year, and keeps the sort through a game and back', async ({ page }) => {
-  await page.goto('/app/games')
+  await page.goto('/games')
   await expect(page.getByRole('button', { name: 'Sort: A–Z' })).toBeVisible()
   await expectNoAxeViolations(page)
 
   await chooseSort(page, 'Status')
-  await expect(page).toHaveURL(/\/app\/games\?sort=status$/)
+  await expect(page).toHaveURL(/\/games\?sort=status$/)
   const rows = gameList(page).getByRole('listitem')
   await expect(rows.nth(0)).toContainText('Unreachable')
   const chips = await rows.evaluateAll((items) => items.map((item) => item.textContent ?? ''))
@@ -155,7 +155,7 @@ test('sorts by status or by year, and keeps the sort through a game and back', a
 
   // Oldest first; a game with no year last.
   await chooseSort(page, 'Year')
-  await expect(page).toHaveURL(/\/app\/games\?sort=year$/)
+  await expect(page).toHaveURL(/\/games\?sort=year$/)
   await expect(rows.nth(0)).toContainText('Asteroids (Arcade)')
   await expect(rows.nth(1)).toHaveText(/^Black Knight/)
   await expect(rows.nth(2)).toHaveText(/^Blackout/)
@@ -188,6 +188,6 @@ test('sorts by status or by year, and keeps the sort through a game and back', a
   // A–Z leaves the address as it was.
   await page.getByRole('searchbox', { name: 'Search games' }).fill('')
   await chooseSort(page, 'A–Z')
-  await expect(page).toHaveURL(/\/app\/games$/)
+  await expect(page).toHaveURL(/\/games$/)
   await expect(rows.nth(0)).toContainText('The Addams Family')
 })

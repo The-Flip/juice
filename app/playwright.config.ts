@@ -44,7 +44,7 @@ export default defineConfig({
       // --bypass-lock: Vite 8 otherwise refuses to start beside your own `npm run dev`.
       command: `npx vite --port ${APP_PORT} --strictPort --host 127.0.0.1 --bypass-lock`,
       env: { JUICE_TARGET: `http://127.0.0.1:${JUICE_PORT}` },
-      url: `http://127.0.0.1:${APP_PORT}/app/`,
+      url: `http://127.0.0.1:${APP_PORT}/`,
       reuseExistingServer: false,
     },
   ],

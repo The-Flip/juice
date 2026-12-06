@@ -19,6 +19,8 @@ describe('the shell', () => {
     expect(await screen.findByRole('link', { name: 'Sign in' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Settings/ })).not.toBeInTheDocument()
     expect(screen.queryByText(/session ended/i)).not.toBeInTheDocument()
+    // The old version is for those signed in.
+    expect(screen.queryByRole('link', { name: 'Old Juice version' })).not.toBeInTheDocument()
   })
 
   it('puts who is signed in and Sign out, last, in the gear menu', async () => {
@@ -36,6 +38,9 @@ describe('the shell', () => {
     const items = within(menu).getAllByRole('menuitem')
     expect(items.at(-1)).toHaveTextContent('Sign out')
     expect(items.at(-1)).toHaveAttribute('href', '/logout?next=%2Fsomewhere%2Fdeep')
+    // v1, which still has usage, air and the event log; in the menu only, not the header.
+    expect(within(menu).getByRole('menuitem', { name: 'Old Juice version' })).toHaveAttribute('href', '/old/')
+    expect(within(screen.getByRole('banner')).queryByRole('link', { name: 'Old Juice version' })).not.toBeInTheDocument()
   })
 
   it('offers Edit floor map in the gear menu to someone who can control power, and to no one else', async () => {

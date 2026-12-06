@@ -29,6 +29,7 @@ import os
 from collections import deque
 from datetime import datetime
 from typing import TYPE_CHECKING
+from urllib.parse import quote
 
 from juice.control import call_with_retry
 from juice.flipfix import add_log_entry, report_unplayable
@@ -476,7 +477,8 @@ async def _report_overload_to_flipfix(
     fire is always worth noting". Best-effort; the result is written to the power
     audit log (visible on the dashboard) so a skip/failure isn't invisible.
     """
-    link = f" {state.public_url}/machine/{plug_id}" if state.public_url else ""
+    # The game's page in the v2 app (juice serves it at its root).
+    link = f" {state.public_url}/m/{quote(asset_id, safe='')}" if state.public_url else ""
     text = (
         f"Juice auto-shut-down {name} after a sustained power overload — "
         f"~{mean_w:.0f}W (peak {peak_w:.0f}W) for {_format_duration(duration_s)}, "

@@ -49,7 +49,7 @@ test('buildOutletRows: machine row links to the plug page with asset id', () => 
   }));
   const row = el.querySelector('.outlet-row');
   assert.equal(row.querySelector('.outlet-num').textContent, '1');
-  assert.ok(row.querySelector('a[href="/machine/9"]'));
+  assert.ok(row.querySelector('a[href="/old/machine/9"]'));
   assert.match(row.querySelector('.outlet-machine').textContent, /Star Trip/);
   assert.match(row.querySelector('.outlet-machine').textContent, /M0009/);
   assert.match(row.querySelector('.outlet-watts').textContent, /42\.5 W/);
@@ -159,7 +159,7 @@ test('buildOutletRows: single-arg call is safe and renders no button without a p
 
 test('buildCircuitLine: unassigned strip shows "none" and the option list', () => {
   const el = parse(buildCircuitLine([{ circuit_id: 1, panel: 'P1', breaker: 'B1', device_ids: ['other'] }], 'me'));
-  assert.equal(el.querySelector('a[href^="/circuit/"]'), null);  // not linked when unassigned
+  assert.equal(el.querySelector('a[href^="/old/circuit/"]'), null);  // not linked when unassigned
   assert.match(el.textContent, /none/);
   const vals = [...el.querySelectorAll('option')].map((o) => o.value);
   assert.ok(vals.includes('none'));
@@ -171,8 +171,8 @@ test('buildCircuitLine: assigned strip links its circuit and pre-selects it', ()
   const el = parse(buildCircuitLine([
     { circuit_id: 7, panel: 'P1', breaker: 'B20', description: 'Backline', device_ids: ['me'] },
   ], 'me'));
-  assert.ok(el.querySelector('a[href="/circuit/7"]'));
-  assert.match(el.querySelector('a[href="/circuit/7"]').textContent, /P1 B20 — Backline/);
+  assert.ok(el.querySelector('a[href="/old/circuit/7"]'));
+  assert.match(el.querySelector('a[href="/old/circuit/7"]').textContent, /P1 B20 — Backline/);
   const selected = el.querySelector('option[value="7"]');
   assert.ok(selected.selected);
 });
@@ -181,5 +181,5 @@ test('buildCircuitLine: escapes the circuit label', () => {
   const el = parse(buildCircuitLine([
     { circuit_id: 1, panel: 'P1', breaker: 'B1', description: '<b>x</b>', device_ids: ['me'] },
   ], 'me'));
-  assert.equal(el.querySelector('a[href="/circuit/1"] b'), null);
+  assert.equal(el.querySelector('a[href="/old/circuit/1"] b'), null);
 });

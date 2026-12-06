@@ -26,7 +26,7 @@ test('buildMemberRows: empty → no-data placeholder', () => {
 test('buildMemberRows: one row links the strip page and has a Remove button', () => {
   const el = parse(buildMemberRows([{ device_id: 'dev 1', display_name: 'Backline' }]));
   const row = el.querySelector('.member-row');
-  assert.equal(row.querySelector('a').getAttribute('href'), '/strip/dev%201');  // encoded
+  assert.equal(row.querySelector('a').getAttribute('href'), '/old/strip/dev%201');  // encoded
   assert.match(row.querySelector('a').textContent, /Backline/);
   const btn = row.querySelector('button.btn-cancel.private-only');
   assert.match(btn.textContent, /Remove/);

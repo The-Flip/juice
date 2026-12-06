@@ -1,9 +1,9 @@
 # CLAUDE.md — the v2 web app
 
 The new juice web app: a mobile-first client for `/api/v2`, replacing the v1
-pages in `juice/server.py` and `juice/web/`. juice serves its build at
-`/app/` (`juice/app_files.py`): `npm run build` locally, or the Docker image's
-Node stage in production.
+pages in `juice/server.py` and `juice/web/`. juice serves its build at its
+root, with v1 under `/old/` (`juice/app_files.py`): `npm run build` locally,
+or the Docker image's Node stage in production.
 
 Read before building a screen:
 
@@ -205,9 +205,10 @@ state on a live server.
 
 ### Navigation and identity
 
-- The app is served at `/app/` while v1 holds `/`. Write routes without the
-  prefix (`/m/:asset_id`); the router's base path adds it. Never hard-code
-  `/app/` in a link.
+- The app is served at `/`, and v1 at `/old/` until it is retired; the
+  settings menu's "Old Juice version" (signed in only) is the way there. Write routes as they are
+  (`/m/:asset_id`) and leave the router's base path to add any prefix.
+  Old `/app/…` addresses redirect to the root.
 - Games are addressed by `asset_id` (`/m/M0021`), never `plug_id`.
 - A game's name, wherever it appears, links to its page.
 - Every screen has a URL, the bottom navigation bar with Home in it, and search.

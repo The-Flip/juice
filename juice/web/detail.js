@@ -96,7 +96,7 @@ export function buildDetailStats(m, { publicMode, peakWatts, avgDailyCost }) {
       ? (plugNum != null ? `#${plugNum} — ${escapeHtml(m.plug.alias)}` : escapeHtml(m.plug.alias))
       : '—';
     const stripLabel = m.plug && m.plug.device_id
-      ? `<a href="/strip/${encodeURIComponent(m.plug.device_id)}">${escapeHtml(m.strip_alias || '—')}</a>`
+      ? `<a href="/old/strip/${encodeURIComponent(m.plug.device_id)}">${escapeHtml(m.strip_alias || '—')}</a>`
       : escapeHtml(m.strip_alias || '—');
     // m.calibration is {idle_max_rsd, play_min_rsd} or null (uncalibrated). Show
     // the play threshold and, when set, the idle one; else say "uncalibrated".
@@ -129,7 +129,7 @@ export function buildOutletMapHeader(strip, plugId) {
   const mine = strip.outlets.find(o => o.plug_id === plugId);
   const n = mine && mine.outlet_number != null ? mine.outlet_number : '?';
   return `Plug ${n} of ${strip.outlets.length} on ` +
-    `<a href="/strip/${encodeURIComponent(strip.device_id)}">${escapeHtml(strip.display_name || strip.device_id)}</a>`;
+    `<a href="/old/strip/${encodeURIComponent(strip.device_id)}">${escapeHtml(strip.display_name || strip.device_id)}</a>`;
 }
 
 export function buildDetailOutletRows(strip, plugId) {
@@ -139,7 +139,7 @@ export function buildDetailOutletRows(strip, plugId) {
     const what = o.machine
       ? (o.plug_id === plugId
           ? `<span>${escapeHtml(o.machine.name)}</span>`
-          : `<a href="/machine/${o.plug_id}">${escapeHtml(o.machine.name)}</a>`)
+          : `<a href="/old/machine/${o.plug_id}">${escapeHtml(o.machine.name)}</a>`)
       : `<span class="outlet-empty">${escapeHtml(o.alias) || '—'}</span>`;
     const current = o.plug_id === plugId;
     return `

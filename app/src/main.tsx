@@ -14,7 +14,7 @@ const queryClient = new QueryClient({
     queries: { retry: (failures, error) => failures < 1 && !isJuiceAnswer(error) },
   },
 })
-// Routes are written without /app/; the base path adds it (app/CLAUDE.md).
+// Routes are written without the base path; the router adds it (app/CLAUDE.md).
 const router = createBrowserRouter(routes, { basename: import.meta.env.BASE_URL })
 
 const root = document.getElementById('root')

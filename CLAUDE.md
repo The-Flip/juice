@@ -37,11 +37,16 @@ frozen but still serving the old UI; do not build new features on it.
 ### The v2 web app
 
 The new web UI lives in `app/`, and juice serves its build (`app/dist`) at
-`/app/` beside v1 (`juice/app_files.py`; every address there that isn't a
-built file answers with `index.html`, since the app routes itself, and /app/
-is public because the data behind it comes from `/api/v2`). The `Dockerfile`
-builds it in a Node stage that stays out of the running image; unbuilt, /app/
-isn't there. CI checks it in the `app` job, and runs its e2e in the advisory
+the **root**, with v1's pages moved under **`/old/`** (`juice/app_files.py`).
+Every address no other route claims and that isn't a built file answers with
+`index.html`, since the app routes itself, except under `api/` and `old/`,
+which the catch-all never matches; it is registered last in `create_app` and
+is public (`Access.ANON_READ`) because the data behind it comes from
+`/api/v2`. The app's old `/app/…` addresses and v1's old page addresses
+(`/machine/7`, `/usage`, … — FlipFix overload reports link there) redirect,
+with a 302 for now so a rollback isn't defeated by cached 301s. v1's JSON
+API stays at `/api/*`. The `Dockerfile` builds the app in a Node stage that
+stays out of the running image; unbuilt, `/` redirects to `/old/`. CI checks it in the `app` job, and runs its e2e in the advisory
 `app-e2e` job. Its design documents
 are in `docs/app-v2/` — roles and tasks (`README.md`), screens and navigation
 (`information_architecture.md`), stack and setup (`technology.md`) — and

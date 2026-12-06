@@ -825,7 +825,7 @@ losing one silently downgraded the page to read-only, so buttons appeared to do
 nothing.
 
 `/login` and `/logout` take an optional `next`, a path on this origin to return
-to afterwards (`/login?next=/app/m/M0021`). Anything that is not a plain
+to afterwards (`/login?next=/m/M0021`). Anything that is not a plain
 absolute path (`//host`, a scheme, a backslash, a control character) is ignored
 and the redirect goes to `/`.
 

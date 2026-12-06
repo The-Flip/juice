@@ -773,7 +773,8 @@ class TestCheckOverload:
         desc = reports[0]["description"]
         assert "peak 175W" in desc
         assert "for " in desc and "m " in desc  # a formatted duration like "2m 00s"
-        assert f"https://juice.example.com/machine/{plug_id}" in desc
+        # The game's page in the app, which juice serves at its root.
+        assert "https://juice.example.com/m/M0003" in desc
 
     @pytest.mark.asyncio
     async def test_no_flipfix_report_when_unconfigured(self, store: Store, monkeypatch) -> None:

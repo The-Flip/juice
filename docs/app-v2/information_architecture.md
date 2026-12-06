@@ -95,8 +95,9 @@ and the screen the public lands on. Top to bottom, on a phone:
 1. **Header.** "juice", a search field, and the sign-in state: **Sign in** for
    a visitor; once signed in, a gear button opening a menu with the person's
    name at the top, **Edit floor map** for someone who can control power,
-   and **Sign out** as its last item. A session that
-   has *ended* (as opposed to a visitor who never signed in) gets a banner
+   **Old Juice version** (a plain link to v1 at `/old/`, which still has usage, air
+   and the event log until the app does), and **Sign out** as its last item.
+   A session that has *ended* (as opposed to a visitor who never signed in) gets a banner
    with a one-tap "Sign in again", because a silently expired session looks
    like broken buttons (`user_needs.md` §4.7).
 
