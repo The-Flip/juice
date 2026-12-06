@@ -247,14 +247,21 @@ def live_rows_of(frame: dict) -> list[list]:
     return [r for r in value if isinstance(r, list) and len(r) == len(ROW_FIELDS)]
 
 
-COMMAND_KINDS = ("turn_on", "turn_off")
+COMMAND_KINDS = ("turn_on", "turn_off", "set_alias")
 RESULT_STATUSES = ("ok", "error")
 
 
 def command(
-    command_id: str, kind: str, device_id: str, child_id: str, expires_at: datetime
+    command_id: str,
+    kind: str,
+    device_id: str,
+    child_id: str,
+    expires_at: datetime,
+    *,
+    alias: str | None = None,
 ) -> dict:
-    """A relay actuation for tap to carry out.
+    """A relay actuation, or an outlet's new label (`set_alias`, with `alias`),
+    for tap to carry out.
 
     `expires_at` is what stops a message that sat in a dead socket from
     powering a machine on two minutes later: tap refuses a command it receives
@@ -265,7 +272,9 @@ def command(
         raise ValueError(f"unknown command kind {kind!r}")
     if expires_at.tzinfo is None:
         raise ValueError("expires_at must be timezone-aware")
-    return {
+    if (kind == "set_alias") != (alias is not None):
+        raise ValueError("a label is sent with set_alias, and only with it")
+    frame = {
         "type": COMMAND,
         "command_id": command_id,
         "kind": kind,
@@ -273,6 +282,9 @@ def command(
         "child_id": child_id,
         "expires_at": expires_at.isoformat(timespec="seconds"),
     }
+    if alias is not None:
+        frame["alias"] = alias
+    return frame
 
 
 def command_result_of(frame: dict) -> tuple[str, str, str | None]:

@@ -2,7 +2,7 @@
 // the real page: the audit log read, and read again when a command ends.
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { CommandEvent, Me, PowerEvent, PowerEventList } from '@/api/schema'
+import type { CommandEvent, Me, PowerEvent, PowerEventList, Relabel, RelabelFrame } from '@/api/schema'
 import type { Game } from '@/domain/games'
 import { controlledStream, json, renderAt } from '@/test-render'
 
@@ -91,6 +91,36 @@ function serve({ me = operator, events = [async () => json(page([event({})]))] }
   return { stream, reads }
 }
 
+function relabel({ seq, state }: { seq: number; state: Relabel['state'] }): RelabelFrame {
+  return {
+    type: 'relabel',
+    seq,
+    relabel: {
+      relabel_id: 'r1',
+      kind: 'free',
+      state,
+      asset_id: 'M0021',
+      name: 'Whirlwind',
+      plug_id: 21,
+      shortened: false,
+      started_at: '2026-11-30T20:30:00+00:00',
+      started_by: 'dana@example.org',
+      writes: [
+        {
+          plug_id: 21,
+          device_id: 'D1',
+          outlet: 3,
+          before: 'Whirlwind - M0021',
+          after: 'Unused',
+          action: 'unassign',
+          phase: state === 'failed' ? 'failed' : 'pending',
+          error: state === 'failed' ? 'the strip did not answer' : null,
+        },
+      ],
+    },
+  }
+}
+
 function page(events: PowerEvent[]): PowerEventList {
   return { events, next_before: null }
 }
@@ -98,7 +128,7 @@ function page(events: PowerEvent[]): PowerEventList {
 async function openPage(stream: ReturnType<typeof controlledStream>) {
   renderAt('/m/M0021')
   await screen.findByRole('heading', { level: 1, name: 'Whirlwind' })
-  act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null, infrastructure: [] }))
+  act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null, current_relabel: null, infrastructure: [] }))
 }
 
 function recently() {
@@ -191,6 +221,28 @@ describe('Who did what recently', () => {
 
     act(() => stream.send(ended({ seq: 4 })))
     await waitFor(() => expect(within(recently()).getAllByRole('listitem')[0]).toHaveTextContent('You turned this on'))
+    expect(reads).toHaveLength(before + 1)
+  })
+  it('reads the audit log again when a label change on this game ends, failed or not', async () => {
+    const failed = event({ event_id: 2, action: 'unassign', result: 'error', actor: 'dana@example.org', error: 'the strip did not answer', message: 'Unused' })
+    const { stream, reads } = serve({
+      events: [async () => json(page([event({})])), async () => json(page([failed, event({})]))],
+    })
+    await openPage(stream)
+    await entries()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    const before = reads.length
+
+    // Still running: nothing written yet that a re-read would find.
+    act(() => stream.send(relabel({ seq: 2, state: 'running' })))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(reads).toHaveLength(before)
+
+    // Failed: no `assignments` follows a write that failed, so this is the only word of it.
+    act(() => stream.send(relabel({ seq: 3, state: 'failed' })))
+    await waitFor(() =>
+      expect(within(recently()).getAllByRole('listitem')[0]).toHaveTextContent('You couldn’t take this off its outlet: the strip did not answer'),
+    )
     expect(reads).toHaveLength(before + 1)
   })
 })

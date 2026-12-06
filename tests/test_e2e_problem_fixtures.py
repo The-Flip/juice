@@ -154,3 +154,23 @@ def test_switching_a_fake_plug_stamps_its_new_status():
     status, since_on = state.status_since[1]
     assert status == "powered"
     assert since_on >= since
+
+
+def test_a_fake_plug_takes_a_label_as_a_strip_does():
+    """The fixture's outlets take labels, so a relabel runs against it end to
+    end; one longer than an HS300 keeps is refused as tap reports it."""
+    import asyncio
+
+    import pytest
+
+    from juice.collector_tap import TapCommandFailedError
+    from tests.e2e.serve import _FakePlug
+
+    state = _state_with_plugs()
+    plug = _FakePlug(state, 1, "DEV_0_01", "Machine 1", has_emeter=True, on_watts=120.0)
+
+    asyncio.run(plug.set_alias("Comet - M0003"))
+    assert plug.alias == "Comet - M0003"
+    with pytest.raises(TapCommandFailedError, match="too long"):
+        asyncio.run(plug.set_alias("x" * 33))
+    assert plug.alias == "Comet - M0003"

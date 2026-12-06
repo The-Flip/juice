@@ -1,0 +1,230 @@
+"""Putting a game on an outlet, and taking one off: /api/v2/outlets/{plug_id}/game.
+
+The Kasa label is what assigns a game (`collector_tap.apply_devices`), so
+these routes write labels through tap rather than keep an assignment of their
+own (docs/app-v2/outlet_assignment.md). The app sends an outlet and an asset
+id, never text: juice composes every label (`juice.outlet_labels`).
+
+As with a power command, everything refusable without the network is refused
+here, synchronously; only the writes are asynchronous (`juice.relabel`), and a
+202 means they have started. A preview answers with the writes a change would
+make, by the same rules, so the app can show them before anything is sent.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+from aiohttp import web
+
+from juice.api.access import Access, access
+from juice.api.v2 import errors
+from juice.api.v2.collector import COLLECTOR_OFFLINE, collector_offline
+from juice.api.v2.writes import body_of, command_in_flight
+from juice.floor_state import LabelStep, Relabel, publish
+from juice.identity import extract_asset_tag
+from juice.outlet_labels import LabelWrite, game_label, writes_to_free, writes_to_put
+from juice.relabel import relabel_view, run_relabel, where
+
+if TYPE_CHECKING:
+    from juice.floor_state import FloorState
+
+
+class _Plan:
+    """What a change would write, or nothing to do (`writes` empty)."""
+
+    def __init__(
+        self, kind: str, asset_id: str, name: str, writes: list[LabelWrite], shortened: bool
+    ) -> None:
+        self.kind = kind
+        self.asset_id = asset_id
+        self.name = name
+        self.writes = writes
+        self.shortened = shortened
+
+
+def _plug_id(request: web.Request) -> tuple[int | None, web.Response | None]:
+    state = request.app["floor_state"]
+    try:
+        plug_id = int(request.match_info["plug_id"])
+    except ValueError:
+        return None, errors.error(400, errors.BAD_REQUEST, "plug_id must be an integer")
+    if plug_id not in state.plugs:
+        return None, errors.error(404, errors.UNKNOWN_OUTLET, f"no outlet with id {plug_id}")
+    return plug_id, None
+
+
+def _plan_put(
+    state: FloorState, plug_id: int, asset_id: Any
+) -> tuple[_Plan | None, web.Response | None]:
+    if not isinstance(asset_id, str) or not asset_id:
+        return None, errors.error(400, errors.BAD_REQUEST, "'asset_id' must be a game's asset id")
+    info = state.flipfix_machines.get(asset_id)
+    if info is None:
+        return None, errors.error(
+            400, errors.UNKNOWN_MACHINE, f"FlipFix has no game with asset id {asset_id}"
+        )
+    there = state.assignments.get(plug_id)
+    if there is not None and there[1] == asset_id:
+        return _Plan("put", asset_id, info["name"], [], False), None
+    if there is not None:
+        return None, errors.error(
+            409,
+            errors.OUTLET_TAKEN,
+            f"{there[0]} is on this outlet — take it off first",
+            machine={"asset_id": there[1], "name": there[0]},
+        )
+    label, shortened = game_label(asset_id, info["name"], info.get("short_name"))
+    if extract_asset_tag(label) != asset_id:
+        # Only an `M` tag assigns (`identity.ASSET_TAG_RE`): the strip would
+        # take this label and juice would put the game on no outlet.
+        return None, errors.error(
+            400,
+            errors.BAD_REQUEST,
+            f"{asset_id} can't be put on an outlet: only an asset id like M0003 assigns a game",
+        )
+    writes = writes_to_put(state.plugs, state.assignments, plug_id, asset_id, label)
+    return _Plan("put", asset_id, info["name"], writes, shortened), None
+
+
+def _plan_free(state: FloorState, plug_id: int) -> _Plan | None:
+    there = state.assignments.get(plug_id)
+    if there is None:
+        return None
+    name, asset_id, _year = there
+    return _Plan("free", asset_id, name, writes_to_free(state.plugs, plug_id), False)
+
+
+def _refusal(request: web.Request, plan: _Plan) -> web.Response | None:
+    """What stops the writes, found without the network: no tap, a change
+    already running, an outlet that cannot be written now, or one a power
+    command holds."""
+    state = request.app["floor_state"]
+    if collector_offline(request.app):
+        return errors.error(409, errors.NOT_CONTROLLABLE, COLLECTOR_OFFLINE)
+    running = state.current_relabel
+    if running is not None and running.running:
+        return errors.error(
+            409,
+            errors.RELABEL_IN_FLIGHT,
+            f"{running.started_by} is changing {running.name}'s outlet",
+            relabel=relabel_view(state, running),
+        )
+    for write in plan.writes:
+        device_id = state.plugs[write.plug_id][0]
+        plug = state.plug_objects.get(write.plug_id)
+        if plug is None or not hasattr(plug, "set_alias") or device_id in state.offline_since:
+            return errors.error(
+                409,
+                errors.NOT_CONTROLLABLE,
+                "an outlet this change writes cannot be reached right now",
+                plug_id=write.plug_id,
+            )
+        holder = state.commands.in_flight_for_plug(write.plug_id)
+        if holder is not None:
+            return command_in_flight(holder, "outlet")
+    return None
+
+
+def _start(request: web.Request, plug_id: int, plan: _Plan) -> web.Response:
+    from juice.server import _actor
+
+    state = request.app["floor_state"]
+    relabel = Relabel(
+        id=uuid.uuid4().hex,
+        kind=plan.kind,
+        asset_id=plan.asset_id,
+        name=plan.name,
+        plug_id=plug_id,
+        started_at=datetime.now(UTC),
+        started_by=_actor(request),
+        steps=[LabelStep(w.plug_id, w.before, w.after, w.action) for w in plan.writes],
+        shortened=plan.shortened,
+    )
+    state.current_relabel = relabel
+    view = relabel_view(state, relabel)
+    publish(state, {"type": "relabel", "relabel": view})
+    relabel.task = asyncio.create_task(run_relabel(state, request.app["store"], relabel))
+    return web.json_response({"relabel": view}, status=202)
+
+
+_ALREADY = {"ok": True, "already": True}
+
+
+@access(Access.CONTROL)
+async def handle_put_game(request: web.Request) -> web.Response:
+    """PUT /api/v2/outlets/{plug_id}/game — {"asset_id": "M0003"}: put the game
+    on this outlet, moving it from wherever it is."""
+    plug_id, bad = _plug_id(request)
+    if bad is not None:
+        return bad
+    assert plug_id is not None
+    body = await body_of(request)
+    plan, bad = _plan_put(request.app["floor_state"], plug_id, body.get("asset_id"))
+    if bad is not None:
+        return bad
+    assert plan is not None
+    if not plan.writes:
+        return web.json_response(_ALREADY)
+    refusal = _refusal(request, plan)
+    if refusal is not None:
+        return refusal
+    return _start(request, plug_id, plan)
+
+
+@access(Access.CONTROL)
+async def handle_free_outlet(request: web.Request) -> web.Response:
+    """DELETE /api/v2/outlets/{plug_id}/game: take the game off the floor,
+    labelling its outlet `Unused`."""
+    plug_id, bad = _plug_id(request)
+    if bad is not None:
+        return bad
+    assert plug_id is not None
+    plan = _plan_free(request.app["floor_state"], plug_id)
+    if plan is None:
+        return web.json_response(_ALREADY)
+    refusal = _refusal(request, plan)
+    if refusal is not None:
+        return refusal
+    return _start(request, plug_id, plan)
+
+
+@access(Access.CONTROL)
+async def handle_preview(request: web.Request) -> web.Response:
+    """GET /api/v2/outlets/{plug_id}/game/preview[?asset_id=M0003]: the writes
+    putting that game here would make, or with no asset id, taking this
+    outlet's game off. Refused as the change itself would be; nothing to do
+    is no writes."""
+    plug_id, bad = _plug_id(request)
+    if bad is not None:
+        return bad
+    assert plug_id is not None
+    state = request.app["floor_state"]
+    if "asset_id" in request.query:
+        plan, bad = _plan_put(state, plug_id, request.query["asset_id"])
+        if bad is not None:
+            return bad
+    else:
+        plan = _plan_free(state, plug_id)
+    if plan is None or not plan.writes:
+        return web.json_response({"writes": [], "shortened": False})
+    refusal = _refusal(request, plan)
+    if refusal is not None:
+        return refusal
+    return web.json_response(
+        {
+            "writes": [
+                {
+                    **where(state, w.plug_id),
+                    "before": w.before,
+                    "after": w.after,
+                    "action": w.action,
+                }
+                for w in plan.writes
+            ],
+            "shortened": plan.shortened,
+        }
+    )

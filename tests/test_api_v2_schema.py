@@ -446,3 +446,86 @@ async def test_an_operation_on_the_stream_matches_its_wire_type(store: Store) ->
         publish(state, {"type": "resync_required"})
         await frame()
         resp.close()
+
+
+# --- Putting a game on an outlet, and taking one off ------------------------------
+
+
+@pytest.mark.asyncio
+async def test_relabels_answer_with_their_wire_types(store: Store) -> None:
+    """A preview, a start, the hello and frames while it runs, the refusals
+    that carry detail, and the audit rows it leaves."""
+    from juice.api.v2.wire import ErrorBody
+    from tests.test_api_v2_relabel import _floor, _plug
+
+    state = _floor(store)
+    old, new, neon = (
+        _plug(state, "Comet - M0003"),
+        _plug(state, "Unused"),
+        _plug(state, "West Neon"),
+    )
+    gate = asyncio.Event()
+    state.plug_objects[new].gate = gate
+    async with TestClient(TestServer(_app(state, store))) as client:
+        await client.get("/login")
+        plan = _decode(
+            await _get(client, f"/api/v2/outlets/{new}/game/preview?asset_id=M0003"),
+            "GET /api/v2/outlets/{plug_id}/game/preview",
+        )
+        assert [w.action for w in plan.writes] == ["unassign", "assign"]
+        _decode(
+            await _get(client, f"/api/v2/outlets/{neon}/game/preview"),
+            "GET /api/v2/outlets/{plug_id}/game/preview",
+        )
+
+        taken = await client.put(f"/api/v2/outlets/{old}/game", json={"asset_id": "M0009"})
+        assert taken.status == 409
+        body = msgspec.json.decode(await taken.read(), type=ErrorBody, strict=True)
+        assert body.error.detail.machine.asset_id == "M0003"
+
+        stream = await client.get("/api/v2/stream")
+
+        async def frame():
+            raw = await asyncio.wait_for(stream.content.readuntil(b"\n\n"), timeout=5)
+            body = raw.decode().removeprefix("data: ").strip().encode()
+            return msgspec.json.decode(body, type=StreamFrame, strict=True)
+
+        assert (await frame()).current_relabel is None
+        resp = await client.put(f"/api/v2/outlets/{new}/game", json={"asset_id": "M0003"})
+        assert resp.status == 202, await resp.text()
+        started = _decode(await resp.read(), "PUT /api/v2/outlets/{plug_id}/game")
+        seen = [await frame() for _ in range(3)]
+        assert [type(f).__name__ for f in seen] == [
+            "RelabelFrame",
+            "RelabelFrame",
+            "AssignmentsFrame",
+        ]
+
+        busy = await client.delete(f"/api/v2/outlets/{neon}/game")
+        assert busy.status == 200, "no game on it: nothing to refuse"
+        busy = await client.put(f"/api/v2/outlets/{neon}/game", json={"asset_id": "M0009"})
+        assert busy.status == 409
+        body = msgspec.json.decode(await busy.read(), type=ErrorBody, strict=True)
+        assert body.error.detail.relabel.relabel_id == started.relabel.relabel_id
+
+        late = await client.get("/api/v2/stream")
+        raw = await asyncio.wait_for(late.content.readuntil(b"\n\n"), timeout=5)
+        hello = msgspec.json.decode(
+            raw.decode().removeprefix("data: ").strip().encode(), type=StreamFrame, strict=True
+        )
+        assert hello.current_relabel.relabel_id == started.relabel.relabel_id
+        late.close()
+
+        gate.set()
+        await state.current_relabel.task
+        stream.close()
+
+        del state.plug_objects[neon]
+        unwritable = await client.put(f"/api/v2/outlets/{neon}/game", json={"asset_id": "M0009"})
+        body = msgspec.json.decode(await unwritable.read(), type=ErrorBody, strict=True)
+        assert body.error.detail.plug_id == neon
+
+        events = _decode(
+            await _get(client, "/api/v2/power-events?asset_id=M0003"), "GET /api/v2/power-events"
+        )
+        assert [e.action for e in events.events] == ["assign", "unassign"]

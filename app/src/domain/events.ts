@@ -20,7 +20,7 @@ export interface RecentEntry {
 /**
  * The newest entries, from events newest first, for the person whose actor
  * is `me`. A reboot's off and on halves become one entry, and so do an
- * overload shutdown and the lock juice set after it.
+ * overload shutdown and the lock juice set after it, and a move's two outlets.
  */
 export function recentEntries(events: readonly PowerEvent[], me: string | null): RecentEntry[] {
   const entries: RecentEntry[] = []
@@ -39,6 +39,11 @@ export function recentEntries(events: readonly PowerEvent[], me: string | null):
         tone: 'done',
         at: Date.parse(event.ts),
       })
+      continue
+    }
+    if (before && isOneMove(event, before)) {
+      paired = before
+      entries.push({ key: String(event.event_id), text: `${actorName(event, me)} moved this to another outlet`, tone: 'done', at: Date.parse(event.ts) })
       continue
     }
     if (before && areOneReboot(event, before)) paired = before
@@ -63,6 +68,33 @@ function areOneReboot(on: PowerEvent, off: PowerEvent): boolean {
   )
 }
 
+/**
+ * Whether `onto` and `off` are one move, given they are next to each other:
+ * the game's new outlet labelled, after its old one was cleared, in one change
+ * (the relabel's id is both rows' `operation_id`). Only a move that worked is
+ * one entry; a failed half says itself.
+ */
+function isOneMove(onto: PowerEvent, off: PowerEvent): boolean {
+  return (
+    onto.action === 'assign' &&
+    off.action === 'unassign' &&
+    onto.result === 'ok' &&
+    off.result === 'ok' &&
+    onto.operation_id !== null &&
+    onto.operation_id === off.operation_id
+  )
+}
+
+function isMine(event: PowerEvent, me: string | null): boolean {
+  return me !== null && event.actor === me
+}
+
+/** Who did it: you, juice, or the person by name. */
+function actorName(event: PowerEvent, me: string | null): string {
+  if (isMine(event, me)) return 'You'
+  return event.actor === 'system' ? 'juice' : who(event.actor)
+}
+
 /** Whether `lock` is the lock an overload shutdown set after `off`, given they are next to each other. */
 function isOverloadsLock(lock: PowerEvent, off: PowerEvent): boolean {
   return (
@@ -78,9 +110,8 @@ function describe(event: PowerEvent, me: string | null): { text: string; tone: R
   const ok = event.result === 'ok' || event.result === 'shadow'
   const tone = ok ? 'done' : 'problem'
   const reason = event.error ? `: ${event.error}` : ''
-  const mine = me !== null && event.actor === me
-  const name = mine ? 'You' : event.actor === 'system' ? 'juice' : who(event.actor)
-  const whose = mine ? 'Your' : `${name}’s`
+  const name = actorName(event, me)
+  const whose = isMine(event, me) ? 'Your' : `${name}’s`
   switch (event.action) {
     case 'lock': {
       // A lock moves no relay, so it says the same whatever its source: which way, and why.
@@ -89,6 +120,10 @@ function describe(event: PowerEvent, me: string | null): { text: string; tone: R
     }
     case 'unlock':
       return { tone, text: `${name} unlocked this` }
+    case 'assign':
+      return { tone, text: ok ? `${name} put this on an outlet` : `${name} couldn’t put this on an outlet${reason}` }
+    case 'unassign':
+      return { tone, text: ok ? `${name} took this off its outlet` : `${name} couldn’t take this off its outlet${reason}` }
     case 'turn_on':
     case 'turn_off':
     case 'reboot':

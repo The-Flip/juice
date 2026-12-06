@@ -23,6 +23,7 @@ from juice.api.v2 import (
     me,
     metrics,
     operations,
+    relabel,
     stream,
     writes,
 )
@@ -57,6 +58,9 @@ ROUTES: tuple[Route, ...] = (
     Route("GET", "/api/v2/outlets", collections.handle_outlets),
     Route("GET", "/api/v2/outlets/{plug_id}", collections.handle_outlet),
     Route("POST", "/api/v2/outlets/{plug_id}/power", writes.handle_outlet_power),
+    Route("PUT", "/api/v2/outlets/{plug_id}/game", relabel.handle_put_game),
+    Route("DELETE", "/api/v2/outlets/{plug_id}/game", relabel.handle_free_outlet),
+    Route("GET", "/api/v2/outlets/{plug_id}/game/preview", relabel.handle_preview),
     Route("GET", "/api/v2/strips", collections.handle_strips),
     Route("GET", "/api/v2/strips/{device_id}", collections.handle_strip),
     Route("PUT", "/api/v2/strips/{device_id}/name", collections.handle_rename_strip),

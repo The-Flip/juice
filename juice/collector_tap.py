@@ -339,6 +339,37 @@ def apply_devices(
         publish(state, {"type": "assignments"})
 
 
+def apply_label(state: FloorState, store: Store, plug_id: int, alias: str, ts: datetime) -> None:
+    """An outlet's label as juice just wrote it, applied at once: the change
+    shows on tap's ok rather than on the roster that follows, and that roster
+    then agrees. Its metering is what tap last said.
+
+    Not `apply_devices`, whose rules are for a roster juice did not ask for:
+    it logs and skips an entry that fails, where a write that cannot be
+    recorded must fail the relabel; and it assigns nothing while FlipFix has
+    not answered, where a label naming no game (`Unused`) takes the game off
+    whatever the roster. A label naming a game FlipFix doesn't know raises:
+    the routes refuse it before it is written.
+    """
+    device_id, child_id, _old = state.plugs[plug_id]
+    has_emeter = state.plug_has_emeter.get(plug_id, True)
+    before = dict(state.assignments)
+    store.ensure_plug(device_id, child_id, alias, has_emeter=has_emeter)
+    state.plugs[plug_id] = (device_id, child_id, alias)
+    plug = state.plug_objects.get(plug_id)
+    if plug is not None:
+        plug.alias = alias
+    tag = extract_asset_tag(alias)
+    if tag is None:
+        _unassign(state, store, plug_id, ts)
+    elif tag in state.flipfix_machines:
+        _assign(state, store, plug_id, tag, state.flipfix_machines[tag], ts)
+    else:
+        raise ValueError(f"{tag} is not a game FlipFix knows")
+    if state.assignments != before:
+        publish(state, {"type": "assignments"})
+
+
 def _apply_entry(
     state: FloorState | None,
     store: Store,
@@ -1087,8 +1118,10 @@ class TapControl:
         *,
         command_id: str | None = None,
         expires_at: datetime | None = None,
+        alias: str | None = None,
     ) -> str:
         """Send one command and wait for its result. Returns the command id.
+        `alias` is the label a `set_alias` writes.
 
         Raises `TapUnavailableError` (no tap to send to; refuse),
         `TapCommandFailedError` (tap said an error another try cannot fix;
@@ -1110,7 +1143,7 @@ class TapControl:
         session = self._sessions[owner]
         command_id = command_id or uuid.uuid4().hex
         expires_at = expires_at or self._now() + timedelta(seconds=COMMAND_EXPIRES_S)
-        frame = wire.command(command_id, kind, device_id, child_id, expires_at)
+        frame = wire.command(command_id, kind, device_id, child_id, expires_at, alias=alias)
         # The wire id is not the registry's command id (`TapPlug` cannot see
         # that one), so name both halves here or the two logs cannot be joined.
         log.info(
@@ -1194,6 +1227,8 @@ class TapPlug:
         self.alias = alias
         # kind -> (command_id, expires_at) for a command sent but unanswered.
         self._open: dict[str, tuple[str, datetime]] = {}
+        # (alias, command_id, expires_at) for a label sent but unanswered.
+        self._open_label: tuple[str, str, datetime] | None = None
 
     def same_outlet(self, device_id: str, child_id: str) -> bool:
         return self.device_id == device_id and self.child_id == child_id
@@ -1230,6 +1265,34 @@ class TapPlug:
             raise
         else:
             self._open.pop(kind, None)
+
+    async def set_alias(self, alias: str) -> None:
+        """Write the outlet's label. A retry after silence re-sends the same id
+        for the same label, as `_command` does for a relay; another label is
+        another command. Juice applies the label itself on tap's ok
+        (`apply_label`), not here: this only moves it."""
+        now = self._control._now()
+        reuse = self._open_label
+        if reuse is None or reuse[0] != alias or reuse[2] <= now:
+            reuse = (alias, uuid.uuid4().hex, now + timedelta(seconds=COMMAND_EXPIRES_S))
+        _alias, command_id, expires_at = reuse
+        try:
+            await self._control.command(
+                "set_alias",
+                self.device_id,
+                self.child_id,
+                command_id=command_id,
+                expires_at=expires_at,
+                alias=alias,
+            )
+        except TimeoutError:
+            self._open_label = reuse
+            raise
+        except Exception:
+            self._open_label = None
+            raise
+        else:
+            self._open_label = None
 
     def __repr__(self) -> str:
         return f"TapPlug({self.device_id}/{self.child_id} {self.alias!r})"

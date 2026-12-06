@@ -114,8 +114,9 @@ From the prototype:
 - **The label is `<short name> - <asset id>`**, the convention every
   assigned outlet already follows, with the name cut short, never the tag,
   when it is too long. The longest label today is 27 characters
-  (`The Incredible Hulk - M0011`); the HS300's limit is believed to be 31 and
-  must be measured on a spare outlet before building.
+  (`The Incredible Hulk - M0011`); the HS300 keeps 32 (measured on a spare
+  outlet in December 2026: 33 is refused with err_code -41, "string is too
+  long").
 - **A freed outlet is labelled `Unused`**, the word most spare outlets already
   carry.
 - Juice composes every label; the app sends an asset id and an outlet, never
@@ -394,6 +395,29 @@ route.
   sweeps don't put the recorded label back.
 - `api_v2.md` §6 gains "Outlets"; `domain_model.md` §2 "Assignment" loses
   "no manual assignment UI, by design" and says what replaced it.
+- **Built (December 2026), with what changed on the way:**
+  - **An outlet with another game on it is refused** (409 `outlet_taken`,
+    naming the game): putting a game there would silently take the other off
+    the floor. Free it first.
+  - **A preview route**, `GET /api/v2/outlets/{plug_id}/game/preview`, so
+    step 7 can show the labels before anything is sent, refused as the change
+    would be.
+  - **`LABEL_MAX` is 32, counted in UTF-8 bytes**, since only plain letters
+    were measured. A name with a tag of its own in it ("M1 Abrams") is left
+    out of the label, which would otherwise assign the wrong game.
+  - **Juice confirms a write from tap's ok and applies the label itself**
+    (`collector_tap.apply_label`), so it never waits on tap's roster. That
+    also covers an outlet tap's buffer has no row for yet, whose label
+    reaches the roster only on its 60 s check.
+  - **A move's two audit rows share the relabel's id** as `operation_id`,
+    and the game's Recent shows them as one entry, "moved this to another
+    outlet". The old pages' audit list leaves `assign` and `unassign` out.
+  - **A label row names its game** (`power_events.asset_id`), not the
+    outlet's game at the time, so an `assign` that failed, which leaves the
+    game on no outlet, still shows on its page; `power-events?asset_id=`
+    answers for a game on no outlet. The app re-reads a game's Recent when a
+    `relabel` frame ends, since a failed write sends no `assignments`.
+  - `tap alias` says a refused label in one line, not a traceback.
 
 ### 7. App: moving, freeing and filling, on a strip's page
 

@@ -8,8 +8,8 @@ const EVENTS_READ = 10
 
 /**
  * The game's latest power events, newest first. Read again by the stream
- * when a command on the game ends, and on reconnecting
- * (src/floor/useFloorStream.ts).
+ * when a command or a label change on the game ends, when it is locked or
+ * unlocked, and on reconnecting (src/floor/connection.ts).
  */
 export function useGameEvents(assetId: string, enabled: boolean) {
   return useQuery({

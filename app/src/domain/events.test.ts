@@ -155,6 +155,59 @@ describe('recentEntries', () => {
     expect(texts([lock])).toEqual(['juice locked this off: “Drew too much power: 812 W sustained against a 140 W baseline”'])
   })
 
+  it('says who put the game on an outlet, or took it off one', () => {
+    expect(
+      texts([
+        event({ action: 'assign', operation_id: 'r2', message: 'Whirlwind - M0021' }),
+        event({ action: 'unassign', operation_id: 'r1', actor: 'dana@example.org', message: 'Unused' }),
+      ]),
+    ).toEqual(['Sam put this on an outlet', 'You took this off its outlet'])
+  })
+
+  it('makes one entry of a move’s two outlets', () => {
+    // Newest first: the new outlet's label, then the old one cleared, one change.
+    const onto = event({ action: 'assign', operation_id: 'r1', plug_id: 22, message: 'Whirlwind - M0021' })
+    const off = event({ action: 'unassign', operation_id: 'r1', plug_id: 21, message: 'Unused' })
+    expect(texts([onto, off, event({ action: 'turn_on' })])).toEqual(['Sam moved this to another outlet', 'Sam turned this on'])
+  })
+
+  it('says a move that failed on the new outlet as its two halves', () => {
+    // The game is now on no outlet: "moved" in the done tone would hide that.
+    const onto = event({ action: 'assign', operation_id: 'r1', plug_id: 22, result: 'error', error: 'label refused' })
+    const off = event({ action: 'unassign', operation_id: 'r1', plug_id: 21, message: 'Unused' })
+    const entries = recentEntries([onto, off], null)
+    expect(entries.map((e) => e.text)).toEqual(['Sam couldn’t put this on an outlet: label refused', 'Sam took this off its outlet'])
+    expect(entries.map((e) => e.tone)).toEqual(['problem', 'done'])
+  })
+
+  it('says “Your” only of your own reboot, whatever someone else is called', () => {
+    // `who` makes "You" of an actor you@…: their reboot is still theirs.
+    const on = event({ source: 'reboot', action: 'turn_on', result: 'error', actor: 'you@example.org', error: 'strip did not answer' })
+    const off = event({ source: 'reboot', action: 'turn_off', actor: 'you@example.org' })
+    expect(texts([on, off])).not.toContain('Your reboot left this off: strip did not answer')
+  })
+
+  it('doesn’t pair two changes', () => {
+    const onto = event({ action: 'assign', operation_id: 'r2' })
+    const off = event({ action: 'unassign', operation_id: 'r1' })
+    expect(texts([onto, off])).toEqual(['Sam put this on an outlet', 'Sam took this off its outlet'])
+  })
+
+  it('says why a label couldn’t be written', () => {
+    const entries = recentEntries(
+      [
+        event({ action: 'unassign', result: 'error', error: 'the strip did not answer' }),
+        event({ action: 'assign', result: 'error', error: 'label refused' }),
+      ],
+      null,
+    )
+    expect(entries.map((e) => e.text)).toEqual([
+      'Sam couldn’t take this off its outlet: the strip did not answer',
+      'Sam couldn’t put this on an outlet: label refused',
+    ])
+    expect(entries.map((e) => e.tone)).toEqual(['problem', 'problem'])
+  })
+
   it('says why a FlipFix report failed', () => {
     expect(
       texts([event({ action: 'report', source: 'flipfix', actor: 'system', result: 'error', error: 'FlipFix report failed (status 500)' })]),

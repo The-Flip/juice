@@ -23,8 +23,9 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from juice.collector_tap import hydrate_assignments, update_buffer
+from juice.collector_tap import TapCommandFailedError, hydrate_assignments, update_buffer
 from juice.floor_state import FloorState
+from juice.outlet_labels import LABEL_MAX
 from juice.readings import PlugReading
 from juice.server import BUFFER_SIZE, seed_buffers, start_server, track_status
 from juice.state import OFF_WATTS, Calibration
@@ -206,6 +207,15 @@ class _FakePlug:
 
     async def turn_off(self) -> None:
         self._set(on=False)
+
+    async def set_alias(self, alias: str) -> None:
+        """Take a label as tap's strip would; juice applies it on the ok
+        (`collector_tap.apply_label`), as it does a real tap's."""
+        if len(alias.encode()) > LABEL_MAX:
+            raise TapCommandFailedError(
+                "TapError: label refused: err_code -41 (string is too long)"
+            )
+        self.alias = alias
 
     def _set(self, *, on: bool) -> None:
         watts = (self._on_watts if on else 0.0) if self._has_emeter else None

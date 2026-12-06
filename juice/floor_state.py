@@ -54,6 +54,44 @@ class Operation:
 
 
 @dataclass
+class LabelStep:
+    """One label write of a relabel, and how it went: `waiting` to be sent,
+    `pending` with tap, `done` (tap took it, and juice applied it), `failed`,
+    or `not_sent` because a write before it failed."""
+
+    plug_id: int
+    before: str
+    after: str
+    action: str  # 'assign' | 'unassign'
+    phase: str = "waiting"
+    error: str | None = None
+
+
+@dataclass
+class Relabel:
+    """A game put on an outlet or taken off one, by writing Kasa labels
+    (`juice.relabel`). One runs at a time for the whole floor."""
+
+    id: str
+    kind: str  # 'put' | 'free'
+    asset_id: str
+    name: str
+    # The outlet asked about: the one the game goes on, or comes off.
+    plug_id: int
+    started_at: datetime
+    started_by: str
+    steps: list[LabelStep]
+    # The game's name was cut to fit the label.
+    shortened: bool = False
+    state: str = "running"  # 'running' | 'done' | 'failed'
+    task: asyncio.Task | None = None
+
+    @property
+    def running(self) -> bool:
+        return self.state == "running"
+
+
+@dataclass
 class FloorState:
     """The floor as the collector last saw it, shared with the HTTP API."""
 
@@ -139,6 +177,8 @@ class FloorState:
     # link from a FlipFix report back to the machine page. None -> link omitted.
     public_url: str | None = None
     current_operation: Operation | None = None
+    # The last relabel, running or finished; a new one may start once it is not running.
+    current_relabel: Relabel | None = None
     event_subscribers: set[asyncio.Queue] = field(default_factory=set)
     # Device health: a device is "offline" once it has been absent from tap's
     # live frames for `collector_tap.LIVE_STALE_S`. Its machines render as

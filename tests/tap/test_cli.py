@@ -55,6 +55,18 @@ class TestAlias:
         assert result.exit_code == 0, result.output
         assert "reads back 'Blackout -' (10 characters), not what was written" in result.output
 
+    def test_a_label_the_strip_refuses_is_one_line_not_a_traceback(self, device, monkeypatch):
+        from tap.errors import TapError
+
+        async def refuse(child_id, alias):
+            raise TapError("10.0.0.9: label refused: err_code -41 (string is too long)")
+
+        monkeypatch.setattr(device, "set_alias", refuse)
+        result = CliRunner().invoke(cli, ["alias", "10.0.0.9:STRIP01", "x" * 40, "--family", "iot"])
+        assert result.exit_code == 1
+        assert "Error: 10.0.0.9: label refused: err_code -41 (string is too long)" in result.output
+        assert not isinstance(result.exception, TapError), "click handled it"
+
     def test_an_outlet_the_strip_does_not_have_is_an_error(self, device):
         result = CliRunner().invoke(cli, ["alias", "10.0.0.9:NOPE", "Unused", "--family", "iot"])
         assert result.exit_code != 0

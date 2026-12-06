@@ -112,7 +112,7 @@ function serve({
 async function openPage(stream: ReturnType<typeof controlledStream>) {
   renderAt('/m/M0021')
   await screen.findByRole('heading', { level: 1, name: 'Whirlwind' })
-  act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null, infrastructure: [] }))
+  act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null, current_relabel: null, infrastructure: [] }))
 }
 
 function actions() {
@@ -247,7 +247,7 @@ describe('Game actions', () => {
     // The confirmed frame is lost with the connection; the re-read finds nothing in flight.
     act(() => stream.cut())
     await act(() => vi.advanceTimersByTimeAsync(1_000))
-    act(() => second.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null, infrastructure: [] }))
+    act(() => second.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null, current_relabel: null, infrastructure: [] }))
     // Re-reads are at least 5 s apart, and the page re-read when it first connected.
     await act(() => vi.advanceTimersByTimeAsync(5_000))
     await vi.waitFor(() => expect(line()).toBeEmptyDOMElement())
@@ -287,7 +287,7 @@ describe('Game actions', () => {
     })
     renderAt('/m/M0021')
     expect(await screen.findByText('Sam is turning this on… waiting for the outlet to confirm')).toBeInTheDocument()
-    act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null, infrastructure: [] }))
+    act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null, current_relabel: null, infrastructure: [] }))
     await vi.waitFor(() => expect(line()).toBeEmptyDOMElement())
     expect(button('Off')).toBeEnabled()
   })

@@ -205,6 +205,68 @@ class OperationPlan(Wire):
     skipped: list[OperationSkip]
 
 
+# --- Putting a game on an outlet, or taking one off (§6, "Outlets") ----------
+
+
+class LabelWritePlan(Wire):
+    """One outlet's Kasa label, before and after: `assign` puts a game on it,
+    `unassign` takes one off (labelling it `Unused`)."""
+
+    plug_id: int
+    device_id: str
+    # Its place on the strip, 1 to 6; null on a plug with one outlet.
+    outlet: int | None
+    before: str
+    after: str
+    action: Literal["assign", "unassign"]
+
+
+class LabelWrite(LabelWritePlan):
+    """A write of a running or finished relabel, and how it went: `waiting`
+    to be sent, `pending` with tap, `done`, `failed` (with `error`), or
+    `not_sent` because one before it failed."""
+
+    phase: Literal["waiting", "pending", "done", "failed", "not_sent"]
+    error: str | None
+
+
+class Relabel(Wire):
+    """A game put on an outlet (`put`), or taken off one (`free`), by writing
+    labels in order, the game's old outlet cleared first."""
+
+    relabel_id: str
+    kind: Literal["put", "free"]
+    state: Literal["running", "done", "failed"]
+    # The game, and the outlet asked about: the one it goes on, or comes off.
+    asset_id: str
+    name: str
+    plug_id: int
+    # The game's name was cut to fit the outlet's label.
+    shortened: bool
+    started_at: str
+    started_by: str
+    writes: list[LabelWrite]
+
+
+class RelabelStarted(Wire):
+    """202: the writes have started. Follow `relabel_id` on the stream."""
+
+    relabel: Relabel
+
+
+class RelabelPlan(Wire):
+    """What a change would write if sent now; no writes is nothing to do."""
+
+    writes: list[LabelWritePlan]
+    shortened: bool
+
+
+class OutletGameEdit(Wire):
+    """`PUT /api/v2/outlets/{plug_id}/game`'s body."""
+
+    asset_id: str
+
+
 # --- GET /api/v2/stream: one frame per SSE event (§5) -------------------------
 #
 # Each frame names its kind in `type` and carries the connection's dense `seq`.
@@ -241,6 +303,9 @@ class StreamHello(Wire, tag_field="type", tag="hello"):
     # The bulk operation running when the subscriber joined; always null for
     # anonymous subscribers.
     current_operation: BulkOperation | None
+    # The relabel running when the subscriber joined; always null for
+    # anonymous subscribers.
+    current_relabel: Relabel | None
     # What juice can't reach as the subscriber joined; always empty for
     # anonymous subscribers. An `infrastructure` frame follows each change.
     infrastructure: list[Unreachable]
@@ -352,6 +417,14 @@ class StripFrame(Wire, tag_field="type", tag="strip"):
     device_id: str
 
 
+class RelabelFrame(Wire, tag_field="type", tag="relabel"):
+    """A relabel, whole: as it starts, as each write is sent, and as it ends.
+    Signed in only, since it names who started it."""
+
+    seq: int
+    relabel: Relabel
+
+
 class AssignmentsFrame(Wire, tag_field="type", tag="assignments"):
     """A game was put on an outlet or taken off one: read the strips and the
     games again. Signed in only, since it is about wiring."""
@@ -370,6 +443,7 @@ StreamFrame = (
     | FloorMapFrame
     | StripFrame
     | AssignmentsFrame
+    | RelabelFrame
 )
 
 
@@ -430,6 +504,12 @@ class ErrorContext(Wire):
     version: str | UnsetType = UNSET
     # unknown_machine on a floor-map save: the asset ids FlipFix doesn't know.
     asset_ids: list[str] | UnsetType = UNSET
+    # outlet_taken: the game on the outlet.
+    machine: EventMachine | UnsetType = UNSET
+    # relabel_in_flight: the relabel running.
+    relabel: Relabel | UnsetType = UNSET
+    # not_controllable on a relabel: the outlet that cannot be written.
+    plug_id: int | UnsetType = UNSET
 
 
 class ErrorDetail(Wire):
@@ -529,7 +609,12 @@ class PowerEvent(Wire):
     # `reboot`, the old pages refusing a reboot of a locked machine (one row,
     # where a reboot that ran is two: its `turn_off` and `turn_on` halves);
     # `lock` and `unlock`, a lock set or cleared (by a person, or `overload`).
-    action: Literal["turn_on", "turn_off", "report", "reboot", "lock", "unlock"]
+    # `assign` and `unassign`, a game put on the outlet or taken off it by
+    # writing its label, with the label written as `message`; a move is an
+    # `unassign` and an `assign` with one `operation_id`.
+    action: Literal[
+        "turn_on", "turn_off", "report", "reboot", "lock", "unlock", "assign", "unassign"
+    ]
     # Who started it: one person (`individual`, or a `reboot`'s two legs), a
     # bulk run (`all_on`, `all_off`), or juice itself (`overload`, `flipfix`).
     source: Literal["individual", "reboot", "all_on", "all_off", "overload", "flipfix"]
@@ -541,8 +626,10 @@ class PowerEvent(Wire):
     # Null when no machine was on the outlet.
     machine: EventMachine | None
     plug_id: int
-    # A `lock` row: which way, and its message if it had one. Null on every other row.
+    # A `lock` row: which way. Null on every other row.
     lock_mode: LockMode | None
+    # A `lock` row's message, if it had one; an `assign` or `unassign` row's
+    # label written. Null on every other row.
     message: str | None
 
 
@@ -566,6 +653,10 @@ RESPONSES: dict[str, Any] = {
     "POST /api/v2/machines/{asset_id}/power": CommandAccepted,
     "POST /api/v2/machines/{asset_id}/reboot": CommandAccepted,
     "POST /api/v2/outlets/{plug_id}/power": CommandAccepted,
+    # 202; a 200 is `AlreadyThere`.
+    "PUT /api/v2/outlets/{plug_id}/game": RelabelStarted,
+    "DELETE /api/v2/outlets/{plug_id}/game": RelabelStarted,
+    "GET /api/v2/outlets/{plug_id}/game/preview": RelabelPlan,
     # 200, the machine as it now stands.
     "PUT /api/v2/machines/{asset_id}/lock": Machine,
     "DELETE /api/v2/machines/{asset_id}/lock": Machine,
@@ -589,4 +680,4 @@ UNION_NAMES: dict[str, str] = {"GET /api/v2/stream": "StreamFrame"}
 # Shapes no single route owns, which the schema carries all the same: the 200
 # of a write that had nothing to do, the error body every route can send, and
 # the request bodies the app builds.
-SHARED: list[Any] = [AlreadyThere, ErrorBody, FloorMapEdit, StripNameEdit]
+SHARED: list[Any] = [AlreadyThere, ErrorBody, FloorMapEdit, StripNameEdit, OutletGameEdit]

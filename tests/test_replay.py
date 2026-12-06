@@ -327,3 +327,39 @@ class TestReplayRelays:
         relays = ReplayRelays(health)
         assert relays.find("B") is None, "as a real tap answers: unknown device"
         assert relays.find("A") is not None
+
+    async def test_a_written_label_survives_the_recording(self) -> None:
+        """`set_alias`: the label goes in the roster at once, as the real
+        poller puts it in the buffer, and the replayed sweeps stop carrying
+        the recorded one, or the next roster would put it back."""
+        from tap.health import Health
+        from tests.e2e.replay import ReplayRelays, note_health
+
+        class _Buffer:
+            def __init__(self) -> None:
+                self.labels: list[tuple[str, str, str]] = []
+
+            async def set_alias(self, device_id, child_id, alias, at) -> None:
+                self.labels.append((device_id, child_id, alias))
+
+        health = Health()
+        note_health(health, to_sweeps(1788000000, [sample(0, alias="Comet - M0003")]))
+        buffer = _Buffer()
+        relays = ReplayRelays(health, buffer)
+        await relays.find("A").set_alias("A00", "Unused")
+
+        assert buffer.labels == [("A", "A00", "Unused")]
+        assert health.devices["A"].outlets["A00"].alias == "Unused"
+        (sweep,) = relays.relabelled(to_sweeps(1788000001, [sample(1, alias="Comet - M0003")]))
+        assert sweep.outlets[0].alias == "Unused", "the recording lost"
+
+    async def test_a_label_for_no_such_outlet_is_refused(self) -> None:
+        import pytest
+
+        from tap.health import Health
+        from tests.e2e.replay import ReplayRelays, note_health
+
+        health = Health()
+        note_health(health, to_sweeps(1788000000, [sample(0)]))
+        with pytest.raises(KeyError):
+            await ReplayRelays(health).find("A").set_alias("A05", "Unused")

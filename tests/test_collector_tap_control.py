@@ -522,6 +522,78 @@ class TestTapPlug:
         assert ids[2] != ids[0], "the turn_off in between made X stale"
 
 
+class TestLabels:
+    """`set_alias`: the label written through the same round trip as a relay.
+    A retry re-sends the same id for the same label, as a power command does;
+    writing a label twice would be harmless, but the id keeps tap's log honest."""
+
+    def test_a_label_frame_carries_the_label(self) -> None:
+        frame = wire.command("c1", "set_alias", DEV, f"{DEV}03", NOW, alias="Comet - M0003")
+        assert frame["kind"] == "set_alias"
+        assert frame["alias"] == "Comet - M0003"
+
+    def test_a_label_frame_needs_a_label(self) -> None:
+        with pytest.raises(ValueError):
+            wire.command("c1", "set_alias", DEV, f"{DEV}03", NOW)
+
+    def test_a_relay_frame_carries_none(self) -> None:
+        assert "alias" not in wire.command("c1", "turn_on", DEV, f"{DEV}03", NOW)
+
+    async def test_set_alias_sends_the_label(self) -> None:
+        control = TapControl(now=lambda: NOW)
+        tap = Sender()
+        control.connect("tap-a", tap)
+        plug = TapPlug(control, DEV, f"{DEV}00", "Unused")
+
+        task = asyncio.create_task(plug.set_alias("Comet - M0003"))
+        await answer(control, tap)
+        await task
+
+        assert tap.sent[0]["kind"] == "set_alias"
+        assert tap.sent[0]["alias"] == "Comet - M0003"
+        assert tap.sent[0]["child_id"] == f"{DEV}00"
+
+    async def test_a_retry_after_silence_reuses_the_id(self) -> None:
+        control = TapControl(now=lambda: NOW, result_timeout=0.5)
+        tap = Sender()
+        control.connect("tap-a", tap)
+        plug = TapPlug(control, DEV, f"{DEV}00", "Unused")
+
+        with pytest.raises(TimeoutError):
+            await plug.set_alias("Comet - M0003")
+        task = asyncio.create_task(plug.set_alias("Comet - M0003"))
+        await answer(control, tap)
+        await task
+
+        assert tap.sent[0]["command_id"] == tap.sent[1]["command_id"]
+
+    async def test_another_label_is_another_command(self) -> None:
+        control = TapControl(now=lambda: NOW, result_timeout=0.5)
+        tap = Sender()
+        control.connect("tap-a", tap)
+        plug = TapPlug(control, DEV, f"{DEV}00", "Unused")
+
+        with pytest.raises(TimeoutError):
+            await plug.set_alias("Comet - M0003")
+        task = asyncio.create_task(plug.set_alias("Unused"))
+        await answer(control, tap)
+        await task
+
+        assert tap.sent[0]["command_id"] != tap.sent[1]["command_id"]
+
+    async def test_a_refused_label_is_not_retryable(self) -> None:
+        control = TapControl(now=lambda: NOW)
+        tap = Sender()
+        control.connect("tap-a", tap)
+        plug = TapPlug(control, DEV, f"{DEV}00", "Unused")
+
+        task = asyncio.create_task(plug.set_alias("x" * 40))
+        await answer(control, tap, "error", "TapError: label refused: err_code -41")
+        with pytest.raises(TapCommandFailedError) as raised:
+            await task
+        assert not is_retryable(raised.value)
+
+
 class TestTheRosterInstallsThePlugs:
     def _machines(self) -> dict:
         return {"M0013": {"name": "Blackout", "year": 1980}}

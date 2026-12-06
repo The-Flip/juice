@@ -18,7 +18,7 @@ import sys
 import click
 
 from tap import __version__
-from tap.errors import EXIT_CONFIG, FatalError
+from tap.errors import EXIT_CONFIG, FatalError, TapError
 from tap.logmod import setup_logging
 
 _KASA_HINT = (
@@ -404,7 +404,9 @@ def _dispatch(coro) -> None:
         if e.name != "kasa":
             raise
         raise click.ClickException(_KASA_HINT) from None
-    except FatalError as e:
+    except TapError as e:
+        # A device's refusal ("label refused: ... too long") is the answer
+        # to a one-shot command, not a crash: one line, not a traceback.
         raise click.ClickException(str(e)) from None
     except KeyboardInterrupt:  # pragma: no cover - interactive only
         sys.exit(EXIT_CONFIG)
