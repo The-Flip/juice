@@ -10,7 +10,7 @@ import { gamesNeedingAttention } from '@/domain/attention'
 import { commandKey, hasEnded, type Heard, type TrackedCommand } from '@/domain/commands'
 import { floorCounts, type FloorCounts } from '@/domain/counts'
 import { hearMine, keptOperation, laterWord, type HeardOperation } from '@/domain/operations'
-import { laterRelabel, type HeardRelabel, type MapLine } from '@/domain/relabels'
+import { isOlder, laterRelabel, type HeardRelabel, type MapLine } from '@/domain/relabels'
 import { applyTick, withLive, type LiveGames } from '@/domain/stream'
 
 // How long "Turned off" stays: the status says it from then on.
@@ -84,8 +84,8 @@ interface FloorStore {
   noRelabelRunning: () => void
   /** Puts away how a change ended, and how its floor map step went. */
   dismissRelabel: () => void
-  /** How taking a change's game off the floor map as well went, for the change it followed. */
-  relabelMap: { relabelId: string; line: MapLine } | null
+  /** How taking a change's game off the floor map as well went, by the change it followed. */
+  relabelMaps: Readonly<Record<string, MapLine>>
   setRelabelMap: (relabelId: string, line: MapLine) => void
   /**
    * What juice can't reach (strips, or the collector), as the stream last
@@ -188,13 +188,13 @@ export const useFloor = create<FloorStore>()((set, get) => {
       const held = get().relabel
       if (held?.heard === 'live' && held.relabel.state === 'running') set({ relabel: { heard: 'lost', relabel: held.relabel } })
     },
-    dismissRelabel: () => set({ relabel: null, relabelMap: null }),
-    relabelMap: null,
-    setRelabelMap: (relabelId, line) => set({ relabelMap: { relabelId, line } }),
+    dismissRelabel: () => set({ relabel: null, relabelMaps: {} }),
+    relabelMaps: {},
+    setRelabelMap: (relabelId, line) => set((state) => ({ relabelMaps: { ...state.relabelMaps, [relabelId]: line } })),
     // As a fresh page would start: what this device started is still its own.
     reset: () => {
       clearTimers()
-      set({ connection: 'connecting', live: {}, lastTickAt: null, commands: {}, operation: null, mine: loadMine(), relabel: null, relabelMap: null, unreachable: [], unreachableHeard: 0 })
+      set({ connection: 'connecting', live: {}, lastTickAt: null, commands: {}, operation: null, mine: loadMine(), relabel: null, relabelMaps: {}, unreachable: [], unreachableHeard: 0 })
     },
   }
 })
@@ -306,24 +306,26 @@ export function useHeardRelabel(): HeardRelabel | null {
 
 /** How the floor map step after the change `relabelId` went, if it has one. */
 export function useRelabelMapLine(relabelId: string | null): MapLine | null {
-  return useFloor((state) => (relabelId !== null && state.relabelMap?.relabelId === relabelId ? state.relabelMap.line : null))
+  return useFloor((state) => (relabelId === null ? null : (state.relabelMaps[relabelId] ?? null)))
 }
 
 /**
- * The change `relabelId` once it has ended, or once track of it is lost: the
- * stream found none running, or told of another before it told how this one
- * ended. For what follows a change (taking the game off the floor map), from
- * the press that sent it rather than from an effect on live state.
+ * The change `started` once it has ended, or once track of it is lost: the
+ * stream found none running, or told of a change since (one runs at a time,
+ * so this one ended unheard). For what follows a change (taking the game off
+ * the floor map), from the press that sent it rather than from an effect on
+ * live state.
  */
-export function untilRelabelEnds(relabelId: string): Promise<HeardRelabel> {
+export function untilRelabelEnds(started: Relabel): Promise<HeardRelabel> {
   return new Promise((resolve) => {
-    let last: Relabel | null = null
+    let last = started
     const settled = (held: HeardRelabel | null): HeardRelabel | null => {
-      if (held?.relabel.relabel_id === relabelId) {
+      if (held?.relabel.relabel_id === started.relabel_id) {
         last = held.relabel
         return held.heard === 'lost' || held.relabel.state !== 'running' ? held : null
       }
-      return last ? { heard: 'lost', relabel: last } : null
+      if (held && !isOlder(held.relabel, started)) return { heard: 'lost', relabel: last }
+      return null
     }
     const now = settled(useFloor.getState().relabel)
     if (now) return resolve(now)

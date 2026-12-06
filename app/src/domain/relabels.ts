@@ -133,11 +133,19 @@ function progress(relabel: Relabel): number {
  * the same change never undoes newer.
  */
 export function laterRelabel(held: HeardRelabel | null, word: Relabel): Relabel | null {
-  if (!held || held.relabel.relabel_id !== word.relabel_id) return word
+  if (!held) return word
+  // One change runs at a time, so word of one older than the change held is
+  // a late answer: that one ended unheard.
+  if (held.relabel.relabel_id !== word.relabel_id) return isOlder(word, held.relabel) ? null : word
   const heldEnded = held.heard === 'live' && held.relabel.state !== 'running'
   if (word.state !== 'running') return heldEnded ? null : word
   if (heldEnded) return null
   return held.heard === 'lost' || progress(word) > progress(held.relabel) ? word : null
+}
+
+/** Whether `a` started before `b`. */
+export function isOlder(a: Relabel, b: Relabel): boolean {
+  return Date.parse(a.started_at) < Date.parse(b.started_at)
 }
 
 type Doing = 'move' | 'put' | 'free'
@@ -192,7 +200,8 @@ export function relabelHeadline(heard: HeardRelabel, me: string | null, strips: 
       const tried = { move: `move ${relabel.name}`, put: `put ${relabel.name} on ${where}`, free: `take ${relabel.name} off the floor` }[what]
       // The old outlet cleared, and the new one not labelled: the game is on no outlet.
       const halfway = what === 'move' && relabel.writes.some((write) => write.action === 'unassign' && write.phase === 'done')
-      const left = halfway ? 'It is on no outlet now: put it on one from an open outlet.' : 'Nothing changed.'
+      // Otherwise the strip may have taken a label juice couldn't record: the write says which.
+      const left = halfway ? 'It is on no outlet now: put it on one from an open outlet.' : 'Look at the outlet to see where it stands.'
       return { text: `Couldn’t ${tried}. ${left}`, tone: 'problem' }
     }
     default: {
@@ -238,6 +247,9 @@ export function relabelRefusalText(error: unknown, when: 'checking' | 'sending',
       const { code, detail, message } = problem.error
       if (code === 'relabel_in_flight' && detail?.relabel) {
         return `${who(detail.relabel.started_by)} is already ${doingText(detail.relabel, strips)}. Try again when that’s done.`
+      }
+      if (code === 'outlet_changed') {
+        return `The outlet changed while you were looking: ${detail?.machine ? `${detail.machine.name} is on it now` : 'it has no game now'}.`
       }
       if (code === 'outlet_taken' && detail?.machine) return `${detail.machine.name} is on this outlet now. Take it off first.`
       return `juice refused: ${message}`

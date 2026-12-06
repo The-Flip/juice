@@ -226,6 +226,11 @@ describe('laterRelabel', () => {
     expect(laterRelabel({ heard: 'live', relabel: ended }, relabel())).toBeNull()
     expect(laterRelabel({ heard: 'live', relabel: relabel() }, ended)).toBe(ended)
   })
+  it('never takes late word of a change older than the one held', () => {
+    // A 202 for r1 that arrives after r2 has started: r1 has ended unheard.
+    const newer = relabel({ relabel_id: 'r2', started_at: '2026-12-06T10:05:00Z' })
+    expect(laterRelabel({ heard: 'live', relabel: newer }, relabel())).toBeNull()
+  })
   it('takes how it ended over having lost track of it', () => {
     const ended = relabel({ state: 'done' })
     expect(laterRelabel({ heard: 'lost', relabel: relabel() }, ended)).toBe(ended)
@@ -258,12 +263,13 @@ describe('relabelHeadline', () => {
       tone: 'problem',
     })
   })
-  it('says nothing changed when the first write failed', () => {
+  it('asks to look at the outlet when the first write failed', () => {
     const none = moved({
       state: 'failed',
       writes: [write(1, 'Comet - M0001', 'Unused', 'unassign', 'failed', 'no'), write(5, 'Unused', 'Comet - M0001', 'assign', 'not_sent')],
     })
-    expect(relabelHeadline(none, me, STRIPS).text).toBe('Couldn’t move Comet. Nothing changed.')
+    // The strip may have taken the label even so (juice couldn't record it): the write says which.
+    expect(relabelHeadline(none, me, STRIPS).text).toBe('Couldn’t move Comet. Look at the outlet to see where it stands.')
   })
   it('says it lost track, and where to look', () => {
     expect(relabelHeadline({ heard: 'lost', relabel: relabel() }, me, STRIPS)).toEqual({
@@ -292,6 +298,13 @@ describe('relabelRefusalText', () => {
     const put = relabel({ writes: [write(5, 'Unused', 'Comet - M0001', 'assign', 'pending')] })
     const error = new ApiError(409, 'relabel_in_flight', 'another change is running', { relabel: put })
     expect(relabelRefusalText(error, 'sending', STRIPS)).toBe('Dana is already putting Comet on Row 2, outlet 2. Try again when that’s done.')
+  })
+  it('says the outlet changed while someone was looking', () => {
+    const other = new ApiError(409, 'outlet_changed', 'changed', { machine: { asset_id: 'M0002', name: 'Cyclone' } })
+    expect(relabelRefusalText(other, 'sending', STRIPS)).toBe('The outlet changed while you were looking: Cyclone is on it now.')
+    expect(relabelRefusalText(new ApiError(409, 'outlet_changed', 'changed'), 'sending', STRIPS)).toBe(
+      'The outlet changed while you were looking: it has no game now.',
+    )
   })
   it('says which game is on the outlet now', () => {
     const error = new ApiError(409, 'outlet_taken', 'taken', { machine: { asset_id: 'M0002', name: 'Cyclone' } })

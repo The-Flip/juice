@@ -238,7 +238,7 @@ describe('an outlet’s label on a strip’s page', () => {
     let reads = 0
     const { stream } = serve(operator, (url, init) => {
       if (url === '/api/v2/outlets/1/game/preview') return Promise.resolve(json(FREE_PLAN))
-      if (url === '/api/v2/outlets/1/game' && init?.method === 'DELETE') {
+      if (url === '/api/v2/outlets/1/game?asset_id=M0013' && init?.method === 'DELETE') {
         return Promise.resolve(json({ relabel: { ...move('running', [write(1, 'Blackout - M0013', 'Unused', 'unassign', 'pending')]), kind: 'free', plug_id: 1 } }, 202))
       }
       if (url === '/api/v2/floor-map' && !init?.method) {
@@ -281,7 +281,7 @@ describe('an outlet’s label on a strip’s page', () => {
   it('says it lost track of a change the stream never ended, and that the game may still be on the floor map', async () => {
     const { stream } = serve(operator, (url, init) => {
       if (url === '/api/v2/outlets/1/game/preview') return Promise.resolve(json(FREE_PLAN))
-      if (url === '/api/v2/outlets/1/game' && init?.method === 'DELETE') {
+      if (url === '/api/v2/outlets/1/game?asset_id=M0013' && init?.method === 'DELETE') {
         return Promise.resolve(json({ relabel: { ...move('running', [write(1, 'Blackout - M0013', 'Unused', 'unassign', 'pending')]), kind: 'free', plug_id: 1 } }, 202))
       }
       if (url === '/api/v2/floor-map' && init?.method === 'PUT') throw new Error('the map should not be saved')
@@ -306,7 +306,7 @@ describe('an outlet’s label on a strip’s page', () => {
   it('leaves the game on the floor map when its outlet wasn’t freed, and says so on the strip’s page once the sheet is closed', async () => {
     const { stream } = serve(operator, (url, init) => {
       if (url === '/api/v2/outlets/1/game/preview') return Promise.resolve(json(FREE_PLAN))
-      if (url === '/api/v2/outlets/1/game' && init?.method === 'DELETE') {
+      if (url === '/api/v2/outlets/1/game?asset_id=M0013' && init?.method === 'DELETE') {
         return Promise.resolve(json({ relabel: { ...move('running', [write(1, 'Blackout - M0013', 'Unused', 'unassign', 'pending')]), kind: 'free', plug_id: 1 } }, 202))
       }
       if (url === '/api/v2/floor-map' && init?.method === 'PUT') throw new Error('the map should not be saved')
@@ -328,7 +328,7 @@ describe('an outlet’s label on a strip’s page', () => {
       }),
     )
     const line = within(await screen.findByRole('region', { name: 'Outlet change' }))
-    await vi.waitFor(() => expect(line.getByRole('status')).toHaveTextContent('Couldn’t take Blackout off the floor. Nothing changed.'))
+    await vi.waitFor(() => expect(line.getByRole('status')).toHaveTextContent('Couldn’t take Blackout off the floor. Look at the outlet to see where it stands.'))
     expect(await line.findByText('Left on the floor map, since its outlet wasn’t freed.')).toBeInTheDocument()
   })
 
@@ -336,7 +336,7 @@ describe('an outlet’s label on a strip’s page', () => {
     let save!: (answer: Response) => void
     const { stream } = serve(operator, (url, init) => {
       if (url === '/api/v2/outlets/1/game/preview') return Promise.resolve(json(FREE_PLAN))
-      if (url === '/api/v2/outlets/1/game' && init?.method === 'DELETE') {
+      if (url === '/api/v2/outlets/1/game?asset_id=M0013' && init?.method === 'DELETE') {
         return Promise.resolve(json({ relabel: { ...move('running', [write(1, 'Blackout - M0013', 'Unused', 'unassign', 'pending')]), kind: 'free', plug_id: 1 } }, 202))
       }
       if (url === '/api/v2/floor-map' && init?.method === 'PUT') return new Promise<Response>((resolve) => (save = resolve))
@@ -369,7 +369,7 @@ describe('an outlet’s label on a strip’s page', () => {
   it('can’t be cancelled while it is being sent', async () => {
     serve(operator, (url, init) => {
       if (url === '/api/v2/outlets/1/game/preview') return Promise.resolve(json(FREE_PLAN))
-      if (url === '/api/v2/outlets/1/game' && init?.method === 'DELETE') return new Promise<Response>(() => {})
+      if (url === '/api/v2/outlets/1/game?asset_id=M0013' && init?.method === 'DELETE') return new Promise<Response>(() => {})
       return null
     })
     renderAt('/outlets/D1')
@@ -395,6 +395,51 @@ describe('an outlet’s label on a strip’s page', () => {
     const sheet = await openOutlet(/^Outlet 1: Blackout/)
     await userEvent.click(sheet.getByRole('button', { name: /^Take off the floor/ }))
     expect(await screen.findByText('Your session ended. Sign in again to control games.', {}, { timeout: 3000 })).toBeInTheDocument()
+  })
+
+  it('says it lost track of a change when the stream dropped frames, until word of it comes again', async () => {
+    const { stream } = serve(operator)
+    renderAt('/outlets/D1')
+    await screen.findByRole('heading', { level: 1, name: 'Art row' })
+    const running = move('running', [write(1, 'Blackout - M0013', 'Unused', 'unassign', 'pending'), write(7, 'Unused', 'Blackout - M0013', 'assign', 'waiting')])
+    act(() => stream.send(hello(running)))
+    const line = within(await screen.findByRole('region', { name: 'Outlet change' }))
+    act(() => stream.send({ type: 'resync_required', seq: 2 }))
+    await vi.waitFor(() => expect(line.getByRole('status')).toHaveTextContent('Lost track of moving Blackout.'))
+    act(() => stream.send({ type: 'relabel', seq: 3, relabel: { ...running, state: 'done' } }))
+    await vi.waitFor(() => expect(line.getByRole('status')).toHaveTextContent('Moved Blackout to Coin-op, outlet 1.'))
+  })
+
+  it('stops offering to send when the question is asked again and refused', async () => {
+    let refuse = false
+    serve(operator, (url) => {
+      if (url !== '/api/v2/outlets/1/game/preview') return null
+      return Promise.resolve(refuse ? json({ error: { code: 'not_controllable', message: 'Art row can’t be reached' } }, 409) : json(FREE_PLAN))
+    })
+    const { client } = renderAt('/outlets/D1')
+    const sheet = await openOutlet(/^Outlet 1: Blackout/)
+    await userEvent.click(sheet.getByRole('button', { name: /^Take off the floor/ }))
+    await sheet.findByRole('button', { name: 'Take off the floor' })
+    refuse = true
+    await act(() => client.refetchQueries({ queryKey: ['relabel-preview'] }))
+    expect(await sheet.findByText('juice refused: Art row can’t be reached')).toBeInTheDocument()
+    expect(sheet.queryByRole('button', { name: 'Take off the floor' })).toBeNull()
+    expect(sheet.queryByRole('list', { name: 'Kasa labels' })).toBeNull()
+  })
+
+  it('names the game it sent a change for, leading to its page', async () => {
+    serve(operator, (url, init) => {
+      if (url === '/api/v2/outlets/1/game/preview') return Promise.resolve(json(FREE_PLAN))
+      if (url === '/api/v2/outlets/1/game?asset_id=M0013' && init?.method === 'DELETE') {
+        return Promise.resolve(json({ relabel: { ...move('running', [write(1, 'Blackout - M0013', 'Unused', 'unassign', 'pending')]), kind: 'free', plug_id: 1 } }, 202))
+      }
+      return null
+    })
+    renderAt('/outlets/D1')
+    const sheet = await openOutlet(/^Outlet 1: Blackout/)
+    await userEvent.click(sheet.getByRole('button', { name: /^Take off the floor/ }))
+    await userEvent.click(await sheet.findByRole('button', { name: 'Take off the floor' }))
+    expect(await sheet.findByRole('link', { name: 'Blackout' })).toHaveAttribute('href', '/m/M0013')
   })
 
   it('shows on the strip’s page a change someone else is making, and how it ended until dismissed', async () => {

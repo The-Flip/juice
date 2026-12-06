@@ -448,6 +448,9 @@ the name had to be shortened, the strip can't be reached (buttons disabled).
     no punctuation left hanging: the fixture's "Tales of the Arabian Nights"
     had become "Tales of the Arabian Nig". One word too long for the label
     is still cut inside it.
+  - **A free names the game confirmed** (`DELETE …/game?asset_id=`), and
+    juice refuses it (409 `outlet_changed`) if another game was put there,
+    or none is there, since the question was asked.
   - Its end-to-end tests (`app/e2e/relabel.spec.ts`) rewrite the labels every
     other test reads, so they run as a project of their own after the rest,
     one at a time, and put back what they change.

@@ -64,6 +64,11 @@ class TestGameLabel:
             True,
         )
 
+    def test_a_cut_just_after_a_space_keeps_the_word_before_it(self) -> None:
+        # The 24 bytes of name end in the space after "Deltas".
+        label, _ = game_label("M0042", "Alpha Beta Gamma Deltas Next", None)
+        assert label == "Alpha Beta Gamma Deltas - M0042"
+
     def test_a_cut_leaves_no_dangling_punctuation(self) -> None:
         # 24 bytes of name end inside "Speedway"; the last whole word ends in a colon.
         label, _ = game_label("M0042", "Getaway Getaway: Speedway Two", None)

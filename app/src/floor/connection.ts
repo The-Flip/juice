@@ -122,6 +122,9 @@ export function startFloorStream(
     }
     if (frame.type === 'floor_map') floorMapMayHaveChanged(frame.version)
     else if (step.resync || frame.type === 'hello') floorMapMayHaveChanged(null)
+    // Frames were missed, among them perhaps how a change ended: until word
+    // of it comes again, say so rather than show it running for good.
+    if (step.resync && frame.type !== 'hello') floor.noRelabelRunning()
     // Every hello re-reads, the first one too: what the screen read before
     // this connection was subscribed may have changed in between, and a
     // command that ended then would never be heard of.

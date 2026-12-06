@@ -106,7 +106,7 @@ function Details({
   const plug = isPlug(strip)
   // Only while the sheet still asks that question: one closed or moved on mid-send stays as it is.
   const sender = useSendChange((relabel, change) =>
-    setStep((now) => (now.kind === 'confirm' && now.change === change ? { kind: 'sent', relabelId: relabel?.relabel_id ?? null, name: change.name } : now)),
+    setStep((now) => (now.kind === 'confirm' && now.change === change ? { kind: 'sent', relabelId: relabel?.relabel_id ?? null, assetId: change.assetId, name: change.name } : now)),
   )
   const openOutlets = openOutletsByStrip(strips, map.data?.places ?? []).reduce((sum, each) => sum + each.outlets.length, 0)
   const toStep = (next: SheetStep) => {
@@ -120,10 +120,9 @@ function Details({
   const closeSheet = () => {
     // How a change sent from the sheet ended has been seen there: the page
     // needn't say it again, unless there is still something to say.
-    const { relabel: heard, relabelMap } = useFloor.getState()
+    const { relabel: heard, relabelMaps } = useFloor.getState()
     if (step.kind === 'sent' && heard?.relabel.relabel_id === step.relabelId) {
-      const line = relabelMap?.relabelId === step.relabelId ? relabelMap.line : null
-      if (nothingMoreToSay(heard, line)) useFloor.getState().dismissRelabel()
+      if (nothingMoreToSay(heard, relabelMaps[heard.relabel.relabel_id] ?? null)) useFloor.getState().dismissRelabel()
     }
     setOpen(null)
   }
@@ -241,7 +240,7 @@ function Details({
                     />
                   )
                 case 'sent':
-                  return <ChangeSent relabelId={step.relabelId} name={step.name} strips={strips} onClose={closeSheet} />
+                  return <ChangeSent relabelId={step.relabelId} assetId={step.assetId} name={step.name} strips={strips} onClose={closeSheet} />
                 default: {
                   const unknown: never = step
                   throw new Error(`unknown sheet step: ${JSON.stringify(unknown)}`)

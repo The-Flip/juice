@@ -33,7 +33,8 @@ export async function sendChange(change: Change): Promise<Relabel | null> {
   const response =
     change.kind === 'put'
       ? await sendJson('PUT', gamePath(change.plugId), { asset_id: change.assetId })
-      : await sendJson('DELETE', gamePath(change.plugId))
+      : // The game confirmed, not one put there since: juice refuses if it has changed.
+        await sendJson('DELETE', `${gamePath(change.plugId)}?asset_id=${encodeURIComponent(change.assetId)}`)
   if (response.status !== 202) return null
   return ((await response.json()) as RelabelStarted).relabel
 }
@@ -77,7 +78,7 @@ export function useSendChange(onSent: (relabel: Relabel | null, change: Change) 
     onSuccess: (relabel, { change, offMap }) => {
       if (relabel) useFloor.getState().takeRelabel(relabel)
       onSent(relabel, change)
-      if (relabel && offMap) void offTheMap(relabel.relabel_id, change.assetId)
+      if (relabel && offMap) void offTheMap(relabel, change.assetId)
     },
     onError: (error: unknown) => {
       // The refusal names the change already going: show that one too.
@@ -86,9 +87,9 @@ export function useSendChange(onSent: (relabel: Relabel | null, change: Change) 
     },
   })
 
-  async function offTheMap(relabelId: string, assetId: string) {
-    const say = (line: MapLine) => useFloor.getState().setRelabelMap(relabelId, line)
-    const ended = await untilRelabelEnds(relabelId)
+  async function offTheMap(started: Relabel, assetId: string) {
+    const say = (line: MapLine) => useFloor.getState().setRelabelMap(started.relabel_id, line)
+    const ended = await untilRelabelEnds(started)
     // Lost track: it may have ended while this client wasn't listening.
     if (ended.heard === 'lost') return say({ kind: 'lost' })
     if (ended.relabel.state !== 'done') return say({ kind: 'not_tried' })

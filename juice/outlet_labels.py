@@ -82,7 +82,7 @@ def _cut(text: str, room: int) -> str:
     if len(encoded) <= room:
         return text
     cut = encoded[: max(room, 0)].decode(errors="ignore")
-    mid_word = not text[len(cut)].isspace()
+    mid_word = not text[len(cut)].isspace() and not cut[-1:].isspace()
     if mid_word and " " in cut.strip():
         cut = cut[: cut.rstrip().rfind(" ")]
     return cut.rstrip(_DANGLING)

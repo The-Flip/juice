@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft } from 'lucide-react'
+import { Link } from 'react-router'
 import type { FloorMap, LabelWrite, LabelWritePlan, RelabelPlan } from '@/api/schema'
 import { requestProblem } from '@/api/client'
 import { useSession } from '@/api/me'
@@ -26,6 +27,7 @@ import {
   type MapLine,
 } from '@/domain/relabels'
 import { openOutletText, outletTitle, type Outlet, type Strip } from '@/domain/strips'
+import { gamePath } from '@/domain/games'
 import { useFloor, useHeardRelabel, useRelabelMapLine } from '@/floor/store'
 import { cn } from '@/lib/utils'
 
@@ -39,7 +41,7 @@ export type SheetStep =
   | { kind: 'move'; assetId: string; name: string }
   | { kind: 'put' }
   | { kind: 'confirm'; change: Change }
-  | { kind: 'sent'; relabelId: string | null; name: string }
+  | { kind: 'sent'; relabelId: string | null; assetId: string; name: string }
 
 /**
  * "This outlet", in its sheet: its Kasa label, and what can be done with it.
@@ -311,10 +313,11 @@ export function ConfirmChange({
   // The game's relay now, for the warning to turn it off: live, else as the strips were read.
   const live = useFloor((state) => state.live[change.assetId]?.relay)
   const read = strips.flatMap((strip) => strip.outlets).find((outlet) => outlet.machine?.asset_id === change.assetId)?.relay
-  const asked: Asked = preview.data
-    ? { kind: 'plan', plan: preview.data }
-    : preview.isError
-      ? { kind: 'refused', text: relabelRefusalText(preview.error, 'checking', strips), retrying: preview.isFetching }
+  // A refusal wins over an earlier plan: nothing is sent on a plan the latest question didn't get.
+  const asked: Asked = preview.isError
+    ? { kind: 'refused', text: relabelRefusalText(preview.error, 'checking', strips), retrying: preview.isFetching }
+    : preview.data
+      ? { kind: 'plan', plan: preview.data }
       : { kind: 'checking' }
   return (
     <ConfirmChangeView
@@ -442,11 +445,13 @@ function Writes({ writes, strips }: { writes: readonly (LabelWritePlan | LabelWr
 /** A change sent from this sheet: its writes as they go, how it ended, and the floor map after it. */
 export function ChangeSent({
   relabelId,
+  assetId,
   name,
   strips,
   onClose,
 }: {
   relabelId: string | null
+  assetId: string
   name: string
   strips: readonly Strip[]
   onClose: () => void
@@ -458,7 +463,11 @@ export function ChangeSent({
   const mine = heard && heard.relabel.relabel_id === relabelId ? heard : null
   return (
     <>
-      <SheetTitle>{name}</SheetTitle>
+      <SheetTitle>
+        <Link to={gamePath(assetId)} className="underline underline-offset-4">
+          {name}
+        </Link>
+      </SheetTitle>
       <SheetDescription asChild>
         <div className="space-y-3">
           {relabelId === null ? (

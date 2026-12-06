@@ -47,29 +47,50 @@ describe('the floor’s one change of outlets', () => {
   })
 })
 
+describe('how a floor map step went', () => {
+  it('is kept for each change, so a late one can’t overwrite a newer one’s', () => {
+    const floor = useFloor.getState()
+    floor.setRelabelMap('r2', { kind: 'failed', why: 'x' })
+    floor.setRelabelMap('r1', { kind: 'saved' })
+    expect(useFloor.getState().relabelMaps['r2']).toEqual({ kind: 'failed', why: 'x' })
+  })
+
+  it('goes with its change when that is dismissed', () => {
+    useFloor.getState().takeRelabel(relabel({ state: 'done' }))
+    useFloor.getState().setRelabelMap('r1', { kind: 'saved' })
+    useFloor.getState().dismissRelabel()
+    expect(useFloor.getState().relabelMaps).toEqual({})
+  })
+})
+
 describe('untilRelabelEnds', () => {
+  it('resolves as lost when a newer change is already held: this one ended unheard', async () => {
+    useFloor.getState().takeRelabel(relabel({ relabel_id: 'r2', started_at: '2026-12-06T10:05:00Z', state: 'done' }))
+    await expect(untilRelabelEnds(relabel())).resolves.toEqual({ heard: 'lost', relabel: relabel() })
+  })
+
   it('resolves with the change once the stream says it ended', async () => {
     useFloor.getState().takeRelabel(relabel())
-    const ended = untilRelabelEnds('r1')
+    const ended = untilRelabelEnds(relabel())
     useFloor.getState().takeRelabel(relabel({ state: 'done' }))
     await expect(ended).resolves.toEqual({ heard: 'live', relabel: relabel({ state: 'done' }) })
   })
 
   it('resolves at once with a change already heard to end', async () => {
     useFloor.getState().takeRelabel(relabel({ state: 'failed' }))
-    await expect(untilRelabelEnds('r1')).resolves.toMatchObject({ relabel: { state: 'failed' } })
+    await expect(untilRelabelEnds(relabel())).resolves.toMatchObject({ relabel: { state: 'failed' } })
   })
 
   it('resolves as lost when track of it is lost', async () => {
     useFloor.getState().takeRelabel(relabel())
-    const ended = untilRelabelEnds('r1')
+    const ended = untilRelabelEnds(relabel())
     useFloor.getState().noRelabelRunning()
     await expect(ended).resolves.toMatchObject({ heard: 'lost' })
   })
 
   it('resolves as lost when another change takes its place unheard', async () => {
     useFloor.getState().takeRelabel(relabel())
-    const ended = untilRelabelEnds('r1')
+    const ended = untilRelabelEnds(relabel())
     useFloor.getState().takeRelabel(relabel({ relabel_id: 'r2' }))
     await expect(ended).resolves.toEqual({ heard: 'lost', relabel: relabel() })
   })
