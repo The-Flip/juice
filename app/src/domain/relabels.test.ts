@@ -403,6 +403,9 @@ describe('naming an outlet with no game', () => {
     expect(changeWarnings(naming, { writes: [named('Unused bench light')], shortened: false }, STRIPS, null)).toEqual([
       '“Unused bench light” reads as a spare outlet’s label, so the outlet will show no name. Leave “unused” out to show it.',
     ])
+    expect(changeWarnings(naming, { writes: [named('Outlet 3')], shortened: false }, STRIPS, null)).toEqual([
+      '“Outlet 3” reads as a spare outlet’s label, so the outlet will show no name. Say what is plugged in, such as “Outlet 3 sign”.',
+    ])
   })
 
   it('says how it is going, and how it ended', () => {

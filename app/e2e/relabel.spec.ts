@@ -46,30 +46,62 @@ async function putBack(page: Page, row: number, outlet: number, assetId: string)
     .toBe(assetId)
 }
 
+type Answer = Awaited<ReturnType<APIRequestContext['get']>>
+type StripOutlet = StripList['strips'][number]['outlets'][number]
+
+/** An answer's error code, or null when it went through; never throws, for the cleanups. */
+async function errorCode(answer: Answer): Promise<string | null> {
+  if (answer.ok()) return null
+  const body = (await answer.json().catch(() => null)) as { error?: { code?: string } } | null
+  return body?.error?.code ?? `HTTP ${answer.status()}`
+}
+
 /**
- * Takes a game off an outlet through the API if it is there, once no change
- * is running (one that is may yet put it there), and waits for the outlet to
- * be free of it. Warns rather than throws: it is a cleanup.
+ * A cleanup's loop: once no change is running (`probe` is refused while any
+ * is, and only asks), reads the outlet and, until it is `settled`, writes
+ * again. Warns rather than throws, so a test's own failure is the one shown.
  */
-async function takeOff(request: APIRequestContext, row: number, outlet: number, assetId: string) {
-  const plug = await plugOf(request, row, outlet)
-  const code = async (answer: Awaited<ReturnType<APIRequestContext['get']>>) =>
-    answer.ok() ? null : (((await answer.json()) as { error?: { code?: string } }).error?.code ?? `HTTP ${answer.status()}`)
+async function settleOutlet(
+  request: APIRequestContext,
+  row: number,
+  outlet: number,
+  what: string,
+  steps: { probe: (plug: number) => Promise<Answer>; settled: (outlet: StripOutlet | undefined) => boolean; write: (plug: number) => Promise<Answer> },
+) {
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 500))
   const until = Date.now() + 30_000
-  while (Date.now() < until) {
-    // A put of it here is refused while any change runs, and otherwise writes nothing harmful: it is only asked.
-    if ((await code(await request.get(`/api/v2/outlets/${plug}/game/preview?asset_id=${assetId}`))) === 'relabel_in_flight') {
-      await new Promise((resolve) => setTimeout(resolve, 500))
-      continue
+  try {
+    const plug = await plugOf(request, row, outlet)
+    while (Date.now() < until) {
+      if ((await errorCode(await steps.probe(plug))) === 'relabel_in_flight') {
+        await wait()
+        continue
+      }
+      const read = await request.get('/api/v2/strips')
+      const strips = read.ok() ? ((await read.json()) as StripList).strips : null
+      if (strips === null) {
+        await wait()
+        continue
+      }
+      if (steps.settled(strips.find((each) => each.device_id === strip(row))?.outlets.find((each) => each.outlet === outlet))) return
+      const refused = await errorCode(await steps.write(plug))
+      if (refused !== null && refused !== 'relabel_in_flight' && refused !== 'command_in_flight') return console.warn(`could not ${what}: ${refused}`)
+      await wait()
     }
-    const { strips } = (await (await request.get('/api/v2/strips')).json()) as StripList
-    const there = strips.find((each) => each.device_id === strip(row))?.outlets.find((each) => each.outlet === outlet)?.machine
-    if (there?.asset_id !== assetId) return
-    const refused = await code(await request.delete(`/api/v2/outlets/${plug}/game?asset_id=${assetId}`))
-    if (refused !== null && refused !== 'relabel_in_flight' && refused !== 'command_in_flight') return console.warn(`could not take ${assetId} off: ${refused}`)
-    await new Promise((resolve) => setTimeout(resolve, 500))
+    console.warn(`could not ${what} in 30 s`)
+  } catch (error) {
+    console.warn(`could not ${what}: ${String(error)}`)
   }
-  console.warn(`${assetId} still on Row ${row}, outlet ${outlet} after 30 s`)
+}
+
+/** Takes a game off an outlet through the API if it is there, and waits for the outlet to be free of it. */
+async function takeOff(request: APIRequestContext, row: number, outlet: number, assetId: string) {
+  await settleOutlet(request, row, outlet, `take ${assetId} off Row ${row}, outlet ${outlet}`, {
+    // A put of it here is refused while any change runs, and otherwise writes nothing harmful: it is only asked.
+    probe: (plug) => request.get(`/api/v2/outlets/${plug}/game/preview?asset_id=${assetId}`),
+    settled: (there) => there?.machine?.asset_id !== assetId,
+    write: (plug) => request.delete(`/api/v2/outlets/${plug}/game?asset_id=${assetId}`),
+  })
 }
 
 test('an operator moves a game to an open outlet, and puts it back from there', async ({ page }) => {
@@ -233,8 +265,9 @@ test('an operator names an outlet with no game, marks it unused, and a name with
     // Back to the field, as typed, to fix it.
     await sheet.getByRole('button', { name: 'Cancel' }).click()
     await expect(sheet.getByRole('textbox', { name: 'Name' })).toHaveValue('M0042 sign')
+    // Enter goes on, as Next does: not Back, the button before it.
     await sheet.getByRole('textbox', { name: 'Name' }).fill('East Neon')
-    await sheet.getByRole('button', { name: 'Next' }).click()
+    await sheet.getByRole('textbox', { name: 'Name' }).press('Enter')
     await expect(sheet.getByRole('heading', { name: 'Name Row 6, outlet 3 “East Neon”?' })).toBeVisible()
     await expect(sheet.getByRole('list', { name: 'Kasa labels' })).toContainText('East Neon')
     await expectNoAxeViolations(page)
@@ -257,16 +290,12 @@ test('an operator names an outlet with no game, marks it unused, and a name with
   }
 })
 
-/** Names an outlet back through the API, once no change is running. Warns rather than throws: it is a cleanup. */
+/** Names an outlet back through the API, and waits for its label to read so. */
 async function nameBack(request: APIRequestContext, row: number, outlet: number, label: string) {
-  const plug = await plugOf(request, row, outlet)
-  const until = Date.now() + 30_000
-  while (Date.now() < until) {
-    const answer = await request.put(`/api/v2/outlets/${plug}/label`, { data: { label } })
-    if (answer.ok()) return
-    const code = ((await answer.json()) as { error?: { code?: string } }).error?.code
-    if (code !== 'relabel_in_flight') return console.warn(`could not name Row ${row}, outlet ${outlet} back: ${code ?? answer.status()}`)
-    await new Promise((resolve) => setTimeout(resolve, 500))
-  }
-  console.warn(`Row ${row}, outlet ${outlet} not named back after 30 s`)
+  await settleOutlet(request, row, outlet, `name Row ${row}, outlet ${outlet} back`, {
+    // Another name here is refused while any change runs, and is only asked.
+    probe: (plug) => request.get(`/api/v2/outlets/${plug}/label/preview?label=${encodeURIComponent(`${label} probe`)}`),
+    settled: (there) => there?.alias === label,
+    write: (plug) => request.put(`/api/v2/outlets/${plug}/label`, { data: { label } }),
+  })
 }

@@ -128,6 +128,18 @@ def _plan_name(
             f"{there[0]} is on this outlet — its label is the game's",
             machine={"asset_id": there[1], "name": there[0]},
         )
+    # A label naming a game is the game's even when juice holds no
+    # assignment for it: none is made before FlipFix answers, nor for a game
+    # FlipFix adds, until housekeeping's next pass. No `machine`: none is on it yet.
+    tag = extract_asset_tag(state.plugs[plug_id][2])
+    if tag is not None and (not state.flipfix_machines or tag in state.flipfix_machines):
+        known = state.flipfix_machines.get(tag)
+        return None, errors.error(
+            409,
+            errors.OUTLET_TAKEN,
+            f"this outlet's label names {known['name'] if known else tag}, and juice hasn't "
+            "put that game on it yet. Try again in a minute",
+        )
     if state.plugs[plug_id][2] == label:
         return _Plan("label", None, None, [], False), None
     return _Plan("label", None, None, writes_to_name(state.plugs, plug_id, label), False), None

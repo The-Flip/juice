@@ -461,8 +461,8 @@ describe('an outlet’s label on a strip’s page', () => {
     const field = sheet.getByRole('textbox', { name: 'Name' })
     expect(field).toHaveValue('West Neon')
     await userEvent.clear(field)
-    await userEvent.type(field, 'East Neon')
-    await userEvent.click(sheet.getByRole('button', { name: 'Next' }))
+    // Enter goes on, as Next does: not Back, the button before it.
+    await userEvent.type(field, 'East Neon{Enter}')
     expect(await sheet.findByRole('heading', { name: 'Name Art row, outlet 2 “East Neon”?' })).toBeInTheDocument()
     await userEvent.click(sheet.getByRole('button', { name: 'Name it' }))
     expect(await sheet.findByRole('status')).toHaveTextContent('Naming Art row, outlet 2…')

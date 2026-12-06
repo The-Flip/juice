@@ -566,7 +566,10 @@ trimmed; empty writes `Unused`. It is refused, not cut, when it is longer
 than the 32 bytes an HS300 outlet keeps, and refused when it has an asset id
 in it, which would put a game on the outlet (400 `bad_request` for both, the
 message saying which). An outlet with a game is refused (409 `outlet_taken`,
-`detail.machine`): its label is the game's. It runs as the changes above do
+`detail.machine`): its label is the game's. So is one whose label names a
+game juice hasn't put on it yet, one FlipFix knows or, before FlipFix has
+answered, any asset id: `outlet_taken` with no `detail.machine`, the message
+saying to try again in a minute. It runs as the changes above do
 and answers the same way: **202** `{"relabel": …}` with `kind` `label`, one
 write with `action` `label`, and `asset_id` and `name` null; **200**
 `{"ok": true, "already": true}` when the outlet is named so already. The

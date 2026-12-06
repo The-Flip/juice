@@ -631,6 +631,54 @@ class TestName:
         assert body["error"]["code"] == "outlet_taken"
         assert body["error"]["detail"]["machine"] == {"asset_id": "M0003", "name": "Comet"}
 
+    async def test_a_label_naming_a_game_waits_for_flipfix(self, store: Store) -> None:
+        """Before FlipFix answers, juice assigns no game, so it can't tell
+        whether the asset tag in a label puts one on the outlet: the label stays."""
+        state = _floor(store)
+        comet = _plug(state, "Comet - M0003")
+        state.flipfix_machines = {}
+        del state.assignments[comet]
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.put(f"/api/v2/outlets/{comet}/label", json={"label": "East Neon"})
+            assert resp.status == 409
+            body = await resp.json()
+            preview = await client.get(f"/api/v2/outlets/{comet}/label/preview?label=East%20Neon")
+            assert preview.status == 409
+            assert (await preview.json())["error"]["code"] == "outlet_taken"
+        assert body["error"]["code"] == "outlet_taken"
+        assert "M0003" in body["error"]["message"]
+        assert "machine" not in body["error"].get("detail", {}), "no game is on it yet"
+        assert state.plug_objects[comet].labels == []
+
+    async def test_a_label_naming_a_game_flipfix_knows_is_refused(self, store: Store) -> None:
+        """Even with no assignment juice holds (FlipFix added the game since
+        the roster frame): the label is the game's, and it soon will be on it."""
+        state = _floor(store)
+        comet = _plug(state, "Comet - M0003")
+        del state.assignments[comet]
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.put(f"/api/v2/outlets/{comet}/label", json={"label": "East Neon"})
+            assert resp.status == 409
+            body = await resp.json()
+        assert body["error"]["code"] == "outlet_taken"
+        assert "Comet" in body["error"]["message"]
+        assert "machine" not in body["error"].get("detail", {}), "no game is on it yet"
+        assert state.plug_objects[comet].labels == []
+
+    async def test_a_label_naming_no_game_flipfix_knows_can_be_renamed(self, store: Store) -> None:
+        state = _floor(store)
+        spare = _plug(state, "Unused")
+        device_id, child_id, _alias = state.plugs[spare]
+        state.plugs[spare] = (device_id, child_id, "Gone - M0999")
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.put(f"/api/v2/outlets/{spare}/label", json={"label": "East Neon"})
+            assert resp.status == 202
+            await _finished(state)
+        assert state.plug_objects[spare].labels == ["East Neon"]
+
     async def test_refused_while_another_change_runs(self, store: Store) -> None:
         state = _floor(store)
         comet, spare = _plug(state, "Comet - M0003"), _plug(state, "Unused")

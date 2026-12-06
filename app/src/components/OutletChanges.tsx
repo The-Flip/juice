@@ -146,7 +146,7 @@ export function OutletLabelPanel({
 
 function Back({ onBack }: { onBack: () => void }) {
   return (
-    <Button variant="ghost" className="-ml-2 min-h-11 self-start px-2" onClick={onBack}>
+    <Button type="button" variant="ghost" className="-ml-2 min-h-11 self-start px-2" onClick={onBack}>
       <ChevronLeft aria-hidden className="size-5" />
       Back
     </Button>

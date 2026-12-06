@@ -136,7 +136,8 @@ export function changeWarnings(change: Change, plan: RelabelPlan, strips: readon
   }
   const named = change.kind === 'label' ? plan.writes[0]?.after : undefined
   if (named !== undefined && named !== UNUSED && isSpareLabel(named)) {
-    warnings.push(`“${named}” reads as a spare outlet’s label, so the outlet will show no name. Leave “unused” out to show it.`)
+    const fix = /unused/i.test(named) ? 'Leave “unused” out to show it.' : `Say what is plugged in, such as “${named.trim()} sign”.`
+    warnings.push(`“${named}” reads as a spare outlet’s label, so the outlet will show no name. ${fix}`)
   }
   if (plan.shortened) warnings.push('The name is shortened to fit the Kasa label. The asset tag in it is what counts.')
   return warnings
