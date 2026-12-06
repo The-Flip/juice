@@ -340,22 +340,34 @@ def apply_devices(
 
 
 def apply_label(state: FloorState, store: Store, plug_id: int, alias: str, ts: datetime) -> None:
-    """An outlet's label as juice just wrote it, applied as if tap's roster had
-    carried it: the change shows on tap's ok rather than on the roster that
-    follows, and that roster then agrees. Its metering is what tap last said.
-    The plug object is renamed in place, since `apply_devices` does that only
-    when it is given the control."""
+    """An outlet's label as juice just wrote it, applied at once: the change
+    shows on tap's ok rather than on the roster that follows, and that roster
+    then agrees. Its metering is what tap last said.
+
+    Not `apply_devices`, whose rules are for a roster juice did not ask for:
+    it logs and skips an entry that fails, where a write that cannot be
+    recorded must fail the relabel; and it assigns nothing while FlipFix has
+    not answered, where a label naming no game (`Unused`) takes the game off
+    whatever the roster. A label naming a game FlipFix doesn't know raises:
+    the routes refuse it before it is written.
+    """
     device_id, child_id, _old = state.plugs[plug_id]
-    entry = {
-        "device_id": device_id,
-        "child_id": child_id,
-        "alias": alias,
-        "has_emeter": state.plug_has_emeter.get(plug_id, True),
-    }
-    apply_devices(state, store, [entry], state.flipfix_machines, ts)
+    has_emeter = state.plug_has_emeter.get(plug_id, True)
+    before = dict(state.assignments)
+    store.ensure_plug(device_id, child_id, alias, has_emeter=has_emeter)
+    state.plugs[plug_id] = (device_id, child_id, alias)
     plug = state.plug_objects.get(plug_id)
     if plug is not None:
         plug.alias = alias
+    tag = extract_asset_tag(alias)
+    if tag is None:
+        _unassign(state, store, plug_id, ts)
+    elif tag in state.flipfix_machines:
+        _assign(state, store, plug_id, tag, state.flipfix_machines[tag], ts)
+    else:
+        raise ValueError(f"{tag} is not a game FlipFix knows")
+    if state.assignments != before:
+        publish(state, {"type": "assignments"})
 
 
 def _apply_entry(

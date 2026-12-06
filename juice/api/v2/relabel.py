@@ -25,6 +25,7 @@ from juice.api.v2 import errors
 from juice.api.v2.collector import COLLECTOR_OFFLINE, collector_offline
 from juice.api.v2.writes import body_of, command_in_flight
 from juice.floor_state import LabelStep, Relabel, publish
+from juice.identity import extract_asset_tag
 from juice.outlet_labels import LabelWrite, game_label, writes_to_free, writes_to_put
 from juice.relabel import relabel_view, run_relabel, where
 
@@ -77,6 +78,14 @@ def _plan_put(
             machine={"asset_id": there[1], "name": there[0]},
         )
     label, shortened = game_label(asset_id, info["name"], info.get("short_name"))
+    if extract_asset_tag(label) != asset_id:
+        # Only an `M` tag assigns (`identity.ASSET_TAG_RE`): the strip would
+        # take this label and juice would put the game on no outlet.
+        return None, errors.error(
+            400,
+            errors.BAD_REQUEST,
+            f"{asset_id} can't be put on an outlet: only an asset id like M0003 assigns a game",
+        )
     writes = writes_to_put(state.plugs, state.assignments, plug_id, asset_id, label)
     return _Plan("put", asset_id, info["name"], writes, shortened), None
 

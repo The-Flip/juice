@@ -116,7 +116,18 @@ async def _run(state: FloorState, store: Store, relabel: Relabel, now) -> None:
             _audit(store, relabel, step, now(), "error")
             return
         applied_at = now()
-        apply_label(state, store, step.plug_id, step.after, applied_at)
+        try:
+            apply_label(state, store, step.plug_id, step.after, applied_at)
+        except Exception as exc:
+            # The strip has the label; juice could not record what it means.
+            # Say so, and send nothing more: a move would otherwise go on to
+            # label a second outlet with a game juice still has on the first.
+            log.exception(
+                "relabel %s: outlet %d labelled but not recorded", relabel.id[:8], step.plug_id
+            )
+            _end(relabel, f"the strip took the label, but juice couldn't record it: {exc}")
+            _audit(store, relabel, step, now(), "error")
+            return
         step.phase = "done"
         _audit(store, relabel, step, applied_at, "ok")
         log.info(

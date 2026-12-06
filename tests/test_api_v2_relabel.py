@@ -23,6 +23,8 @@ OTHER = "STRIP_B"
 MACHINES = {
     "M0003": {"name": "Comet", "year": 1985, "short_name": None},
     "M0009": {"name": "Star Trip", "year": 1979, "short_name": None},
+    # The e2e fixture's id for a game with no meter: no label assigns it.
+    "S0001": {"name": "Duck Locker", "year": None, "short_name": None},
     "M0042": {
         "name": "Star Wars Episode I: The Phantom Menace Pinball",
         "year": 1999,
@@ -250,6 +252,18 @@ class TestRefusals:
         assert status == 400
         assert body["error"]["code"] == "unknown_machine"
 
+    async def test_a_game_no_label_can_assign_is_refused_before_anything_is_sent(
+        self, store: Store
+    ) -> None:
+        """Only `M\\d+` assigns: a label for S0001 would be taken by the strip
+        and assign nothing."""
+        state = _floor(store)
+        status, body = await self._put(state, store, _plug(state, "Unused"), {"asset_id": "S0001"})
+        assert status == 400
+        assert body["error"]["code"] == "bad_request"
+        assert "S0001" in body["error"]["message"]
+        assert state.current_relabel is None
+
     async def test_an_outlet_with_another_game_is_taken(self, store: Store) -> None:
         state = _floor(store)
         status, body = await self._put(state, store, _plug(state, "Comet - M0003"))
@@ -349,6 +363,49 @@ class TestFailures:
 
         assert [s.phase for s in state.current_relabel.steps] == ["done", "failed"]
         assert old not in state.assignments and new not in state.assignments
+
+    async def test_a_label_juice_cannot_record_fails_the_step(
+        self, store: Store, monkeypatch
+    ) -> None:
+        """The strip took it, but the store refused the assignment: not `done`,
+        and nothing after it is sent."""
+        state = _floor(store)
+        old, new = _plug(state, "Comet - M0003"), _plug(state, "Unused")
+
+        def refuse(*_args, **_kwargs):
+            raise RuntimeError("the store is read-only")
+
+        monkeypatch.setattr(store, "update_assignment", refuse)
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            await client.put(f"/api/v2/outlets/{new}/game", json={"asset_id": "M0003"})
+            await _finished(state)
+
+        relabel = state.current_relabel
+        assert relabel.state == "failed"
+        assert [s.phase for s in relabel.steps] == ["failed", "not_sent"]
+        assert "read-only" in relabel.steps[0].error
+        assert state.plug_objects[old].labels == ["Unused"], "the strip has it; juice says so"
+        assert state.plug_objects[new].labels == []
+
+    async def test_freeing_works_before_flipfix_has_answered(self, store: Store) -> None:
+        """`Unused` names no game, so it needs no roster to take one off."""
+        state = _floor(store)
+        state.flipfix_machines = {}
+        comet = _plug(state, "Comet - M0003")
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.delete(f"/api/v2/outlets/{comet}/game")
+            assert resp.status == 202
+            await _finished(state)
+
+        assert state.current_relabel.state == "done"
+        assert comet not in state.assignments
+        still = store._conn.execute(
+            "SELECT count(*) FROM assignments WHERE plug_id = ? AND assigned_until IS NULL",
+            [comet],
+        ).fetchone()[0]
+        assert still == 0
 
     async def test_silence_is_retried(self, store: Store) -> None:
         state = _floor(store)
