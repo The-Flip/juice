@@ -159,7 +159,7 @@ test('buildOutletRows: single-arg call is safe and renders no button without a p
 
 test('buildCircuitLine: unassigned strip shows "none" and the option list', () => {
   const el = parse(buildCircuitLine([{ circuit_id: 1, panel: 'P1', breaker: 'B1', device_ids: ['other'] }], 'me'));
-  assert.equal(el.querySelector('a[href^="/old/circuit/"]'), null);  // not linked when unassigned
+  assert.equal(el.querySelector('a'), null);  // not linked when unassigned, to any address
   assert.match(el.textContent, /none/);
   const vals = [...el.querySelectorAll('option')].map((o) => o.value);
   assert.ok(vals.includes('none'));
