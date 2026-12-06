@@ -58,7 +58,7 @@ async function errorCode(answer: Answer): Promise<string | null> {
 
 /**
  * A cleanup's loop: once no change is running (`probe` is refused while any
- * is, and only asks), reads the outlet and, until it is `settled`, writes
+ * is, goes through when none is, and only asks), reads the outlet and, until it is `settled`, writes
  * again. Warns rather than throws, so a test's own failure is the one shown.
  */
 async function settleOutlet(
@@ -73,10 +73,13 @@ async function settleOutlet(
   try {
     const plug = await plugOf(request, row, outlet)
     while (Date.now() < until) {
-      if ((await errorCode(await steps.probe(plug))) === 'relabel_in_flight') {
+      // Only a probe that went through shows no change is running: any other refusal proves nothing.
+      const probed = await errorCode(await steps.probe(plug))
+      if (probed === 'relabel_in_flight') {
         await wait()
         continue
       }
+      if (probed !== null) return console.warn(`could not ${what}: can't tell whether a change is running (${probed})`)
       const read = await request.get('/api/v2/strips')
       const strips = read.ok() ? ((await read.json()) as StripList).strips : null
       if (strips === null) {
