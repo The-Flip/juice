@@ -181,6 +181,43 @@ class TestFree:
             assert resp.status == 200
         assert state.plug_objects[neon].labels == []
 
+    async def test_a_free_for_a_game_no_longer_there_is_refused(self, store: Store) -> None:
+        """The game confirmed is the one freed: someone may have put another
+        on the outlet while the question was open."""
+        state = _floor(store)
+        comet = _plug(state, "Comet - M0003")
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.delete(f"/api/v2/outlets/{comet}/game?asset_id=M0009")
+            assert resp.status == 409
+            body = await resp.json()
+
+        assert body["error"]["code"] == "outlet_changed"
+        assert body["error"]["detail"]["machine"] == {"asset_id": "M0003", "name": "Comet"}
+        assert state.plug_objects[comet].labels == []
+
+    async def test_a_free_for_a_game_on_an_outlet_now_free_is_refused(self, store: Store) -> None:
+        state = _floor(store)
+        neon = _plug(state, "West Neon")
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.delete(f"/api/v2/outlets/{neon}/game?asset_id=M0003")
+            assert resp.status == 409
+            body = await resp.json()
+
+        assert body["error"]["code"] == "outlet_changed"
+        assert "machine" not in body["error"].get("detail", {})
+
+    async def test_a_free_naming_the_game_there_goes_ahead(self, store: Store) -> None:
+        state = _floor(store)
+        comet = _plug(state, "Comet - M0003")
+        async with await _client(state, store) as client:
+            await client.get("/login")
+            resp = await client.delete(f"/api/v2/outlets/{comet}/game?asset_id=M0003")
+            assert resp.status == 202
+            await _finished(state)
+        assert state.plug_objects[comet].labels == ["Unused"]
+
 
 class TestPreview:
     async def test_what_a_put_would_write(self, store: Store) -> None:

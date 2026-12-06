@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { ApiError } from '@/api/client'
-import type { BulkOperation, FloorMap as Layout, OperationPlan, Outlet, PowerEvent, Strip } from '@/api/schema'
+import type { BulkOperation, FloorMap as Layout, LabelWrite, OperationPlan, Outlet, PowerEvent, Relabel, Strip } from '@/api/schema'
 import type { Game } from '@/domain/games'
 import { FloorMap } from '@/components/FloorMap'
 import { GameSheetBody } from '@/components/GameSheet'
@@ -9,6 +9,7 @@ import { Header } from '@/components/Header'
 import { LoadError } from '@/components/LoadError'
 import { ActionsPanel } from '@/components/GameActions'
 import { OutletPanel } from '@/components/OutletActions'
+import { ChangeStatus, ConfirmChangeView, MoveList, OutletLabelPanel, PutList, RelabelLineView, type Asked } from '@/components/OutletChanges'
 import { GameRow } from '@/components/GameRow'
 import { SearchField, SearchResults, SortMenu } from '@/components/GameSearch'
 import { GameStatus } from '@/components/GameStatus'
@@ -22,6 +23,7 @@ import { SessionEndedBanner } from '@/components/SessionEndedBanner'
 import { recentEntries, recentLoadProblem } from '@/domain/events'
 import { planText, startRefusalText, type HeardOperation, type OpenAndClose, type StopButton } from '@/domain/operations'
 import { lockRefusalText } from '@/domain/locks'
+import type { Change, HeardRelabel, LabelActions, MapLine } from '@/domain/relabels'
 import { commandLine, hasEnded, refusalText, type Kind, type Line, type OutletActions, type Phase, type TrackedCommand } from '@/domain/commands'
 import { STATUSES, statusLabel, type Status } from '@/domain/status'
 import { floorTiles, type Tile } from '@/domain/floorMap'
@@ -148,6 +150,65 @@ export function States() {
                 <OutletContents outlet={OUTLET_EXAMPLES[OUTLET_EXAMPLES.length - 3]!} />
                 <OutletPanel actions={actions} line={line} sending={false} onPress={ignore} />
               </Sheet>
+            </div>
+          </Example>
+        ))}
+      </Section>
+      <Section title="Outlet changes">
+        {LABEL_PANEL_EXAMPLES.map(([label, outlet, actions]) => (
+          <Example key={label} label={`this outlet, in its sheet: ${label}`}>
+            <div className="p-4 pt-0">
+              <OutletLabelPanel outlet={outlet} actions={actions} openOutlets={4} onStep={ignore} />
+            </div>
+          </Example>
+        ))}
+        <Example label="move to: the open outlets juice can reach, by strip">
+          <SheetBox>
+            <MoveList step={{ assetId: 'M0028', name: 'Indiana Jones: The Pinball Adventure' }} strips={CHANGE_STRIPS} map={CHANGE_MAP} onBack={ignore} onChoose={ignore} />
+          </SheetBox>
+        </Example>
+        <Example label="put a game on an open outlet: on no outlet, then on one">
+          <SheetBox>
+            <PutList outlet={CHANGE_STRIPS[0]!.outlets[1]!} strips={CHANGE_STRIPS} map={CHANGE_MAP} mapError={null} onBack={ignore} onChoose={ignore} />
+          </SheetBox>
+        </Example>
+        {CONFIRM_EXAMPLES.map(([label, change, asked, refusal]) => (
+          <Example key={label} label={`the question: ${label}`}>
+            <SheetBox>
+              <ConfirmChangeView
+                change={change}
+                strips={CHANGE_STRIPS}
+                relay="on"
+                asked={asked}
+                sending={false}
+                refusal={refusal}
+                onBack={ignore}
+                onRetry={ignore}
+                onSend={ignore}
+              />
+            </SheetBox>
+          </Example>
+        ))}
+        {sentExamples().map(([label, heard]) => (
+          <Example key={label} label={`sent: ${label}`}>
+            <SheetBox>
+              <ChangeStatus heard={heard} me="dana@example.org" strips={CHANGE_STRIPS} />
+            </SheetBox>
+          </Example>
+        ))}
+        {sentExamples()
+          .slice(0, 3)
+          .map(([label, heard]) => (
+            <Example key={label} label={`on a strip’s page: ${label}`}>
+              <div className="p-3 pb-0">
+                <RelabelLineView heard={heard} mapLine={null} me="sam@example.org" strips={CHANGE_STRIPS} onDismiss={ignore} />
+              </div>
+            </Example>
+          ))}
+        {MAP_LINE_EXAMPLES.map(([label, line]) => (
+          <Example key={label} label={`on a strip’s page, taken off the floor map too: ${label}`}>
+            <div className="p-3 pb-0">
+              <RelabelLineView heard={sentExamples()[1]![1]} mapLine={line} me="dana@example.org" strips={CHANGE_STRIPS} onDismiss={ignore} />
             </div>
           </Example>
         ))}
@@ -520,6 +581,95 @@ const STRIP_EXAMPLES: Strip[] = [
   stripExample('DB', 'Row 2', [onStrip(1, 'S4'), outletExample(2, {}), onStrip(3, 'S5'), onStrip(4, 'M0028'), outletExample(5, { alias: 'West Neon' }), outletExample(6, {})]),
   stripExample('DP', 'Plug', [outletExample(9, { outlet: null, alias: 'S6', machine: { asset_id: 'S6', name: 'Abandoned' } })]),
 ]
+
+const CHANGE_STRIPS: Strip[] = [
+  stripExample('DC', 'Art row', [
+    outletExample(31, { alias: 'Indiana Jones - M0028', machine: { asset_id: 'M0028', name: 'Indiana Jones: The Pinball Adventure' }, status: 'attract', relay: 'on', draw_watts: 140, outlet: 1 }),
+    outletExample(32, { outlet: 2, alias: 'Unused 9b - 2' }),
+    outletExample(33, { outlet: 3, alias: 'West Neon', status: 'powered', relay: 'on', draw_watts: 38 }),
+  ]),
+  stripExample('DD', 'Tile wall row', [outletExample(41, { outlet: 1 }), outletExample(42, { outlet: 2 })]),
+]
+
+const CHANGE_MAP: Layout = {
+  columns: 2,
+  rows: 2,
+  places: [{ asset_id: 'M0028', column: 1, row: 1, name: 'Indiana Jones: The Pinball Adventure', short_name: 'Indiana Jones' }],
+  version: 'v1',
+  unplaced: [
+    { asset_id: 'M0101', name: 'The Sports Zone', short_name: null },
+    { asset_id: 'M0102', name: 'Fireball (EM)', short_name: 'Fireball' },
+  ],
+}
+
+const LABEL_PANEL_EXAMPLES: [string, Outlet, LabelActions][] = [
+  ['a game’s', CHANGE_STRIPS[0]!.outlets[0]!, { kind: 'buttons', blocked: null }],
+  ['an open outlet’s', CHANGE_STRIPS[0]!.outlets[1]!, { kind: 'buttons', blocked: null }],
+  ['a strip juice can’t reach', CHANGE_STRIPS[0]!.outlets[0]!, { kind: 'buttons', blocked: 'juice can’t reach this strip, so its labels can’t be changed now.' }],
+  ['an account that can’t switch power', CHANGE_STRIPS[0]!.outlets[0]!, { kind: 'not_allowed' }],
+]
+
+const INDY = { assetId: 'M0028', name: 'Indiana Jones: The Pinball Adventure' }
+const MOVE_INDY: Change = { kind: 'put', plugId: 41, ...INDY }
+const UNASSIGN_INDY = { plug_id: 31, device_id: 'DC', outlet: 1, before: 'Indiana Jones - M0028', after: 'Unused', action: 'unassign' } as const
+const ASSIGN_INDY = { plug_id: 41, device_id: 'DD', outlet: 1, before: 'Unused', after: 'Indiana Jones: The - M0028', action: 'assign' } as const
+
+const CONFIRM_EXAMPLES: [string, Change, Asked, string | null][] = [
+  ['checking', MOVE_INDY, { kind: 'checking' }, null],
+  ['a move: the game is on, its name shortened', MOVE_INDY, { kind: 'plan', plan: { writes: [UNASSIGN_INDY, ASSIGN_INDY], shortened: true } }, null],
+  [
+    'a put over a label that means something',
+    { kind: 'put', plugId: 33, assetId: 'M0101', name: 'The Sports Zone' },
+    { kind: 'plan', plan: { writes: [{ plug_id: 33, device_id: 'DC', outlet: 3, before: 'West Neon', after: 'Sports Zone - M0101', action: 'assign' }], shortened: false } },
+    null,
+  ],
+  ['taking it off the floor, and the map too', { kind: 'free', plugId: 31, ...INDY }, { kind: 'plan', plan: { writes: [UNASSIGN_INDY], shortened: false } }, null],
+  ['refused before asking', MOVE_INDY, { kind: 'refused', text: 'Sam is already moving Comet. Try again when that’s done.', retrying: false }, null],
+  ['refused when sent', MOVE_INDY, { kind: 'plan', plan: { writes: [UNASSIGN_INDY, ASSIGN_INDY], shortened: true } }, 'Cyclone is on this outlet now. Take it off first.'],
+  ['nothing to do', MOVE_INDY, { kind: 'plan', plan: { writes: [], shortened: false } }, null],
+]
+
+const MAP_LINE_EXAMPLES: [string, MapLine][] = [
+  ['saving', { kind: 'saving' }],
+  ['saved', { kind: 'saved' }],
+  ['the save failed', { kind: 'failed', why: 'Can’t reach juice. Check the connection, then try again.' }],
+  ['track of the change lost', { kind: 'lost' }],
+]
+
+function sentExamples(): [string, HeardRelabel][] {
+  const label = (write: typeof UNASSIGN_INDY | typeof ASSIGN_INDY, phase: LabelWrite['phase'], error: string | null = null): LabelWrite => ({ ...write, phase, error })
+  const relabel = (state: Relabel['state'], writes: LabelWrite[]): Relabel => ({
+    relabel_id: 'r1',
+    kind: 'put',
+    state,
+    asset_id: 'M0028',
+    name: INDY.name,
+    plug_id: 41,
+    shortened: true,
+    started_at: '2026-12-06T10:00:00Z',
+    started_by: 'dana@example.org',
+    writes,
+  })
+  return [
+    ['running', { heard: 'live', relabel: relabel('running', [label(UNASSIGN_INDY, 'done'), label(ASSIGN_INDY, 'pending')]) }],
+    ['done', { heard: 'live', relabel: relabel('done', [label(UNASSIGN_INDY, 'done'), label(ASSIGN_INDY, 'done')]) }],
+    [
+      'failed halfway: the old outlet cleared',
+      { heard: 'live', relabel: relabel('failed', [label(UNASSIGN_INDY, 'done'), label(ASSIGN_INDY, 'failed', 'Tile wall row didn’t answer')]) },
+    ],
+    ['failed first: nothing changed', { heard: 'live', relabel: relabel('failed', [label(UNASSIGN_INDY, 'failed', 'refused'), label(ASSIGN_INDY, 'not_sent')]) }],
+    ['track of it lost', { heard: 'lost', relabel: relabel('running', [label(UNASSIGN_INDY, 'pending'), label(ASSIGN_INDY, 'waiting')]) }],
+  ]
+}
+
+/** A sheet's body in place, with the dialog its title belongs to. */
+function SheetBox({ children }: { children: ReactNode }) {
+  return (
+    <div className="relative flex max-w-md flex-col gap-3 rounded-t-lg border border-b-0 p-4">
+      <Sheet open>{children}</Sheet>
+    </div>
+  )
+}
 
 const MAP_PLACE = { asset_id: 'M0018', column: 1, row: 1, name: 'Godzilla (Premium)', short_name: 'Godzilla' }
 

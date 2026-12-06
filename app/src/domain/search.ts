@@ -13,14 +13,17 @@ function plain(text: string): string {
     .toLowerCase()
 }
 
+/** A game as a search sees it: a name and a tag. */
+type Findable = Pick<Game, 'name' | 'asset_id'>
+
 /** Whether `word` is in the game's name or tag, or is its tag without the zeros ("m21" for M0021, and only M0021). */
-function findsIt(game: Game, word: string): boolean {
+function findsIt(game: Findable, word: string): boolean {
   const tag = game.asset_id.toLowerCase()
   return plain(game.name).includes(word) || tag.includes(word) || tag.replace(/^([a-z]+)0+(?=\d)/, '$1') === word
 }
 
 /** The games with every word of `query` somewhere in their name or tag, in the order given. */
-export function gamesMatching(games: readonly Game[], query: string): readonly Game[] {
+export function gamesMatching<G extends Findable>(games: readonly G[], query: string): readonly G[] {
   const words = plain(query).split(/\s+/).filter(Boolean)
   if (words.length === 0) return games
   return games.filter((game) => words.every((word) => findsIt(game, word)))

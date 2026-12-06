@@ -177,13 +177,28 @@ async def handle_put_game(request: web.Request) -> web.Response:
 
 @access(Access.CONTROL)
 async def handle_free_outlet(request: web.Request) -> web.Response:
-    """DELETE /api/v2/outlets/{plug_id}/game: take the game off the floor,
-    labelling its outlet `Unused`."""
+    """DELETE /api/v2/outlets/{plug_id}/game[?asset_id=M0003]: take the game
+    off the floor, labelling its outlet `Unused`. With an asset id, only that
+    game: the one the person confirmed, not one put there since."""
     plug_id, bad = _plug_id(request)
     if bad is not None:
         return bad
     assert plug_id is not None
     plan = _plan_free(request.app["floor_state"], plug_id)
+    expected = request.query.get("asset_id")
+    if expected is not None and (plan is None or plan.asset_id != expected):
+        if plan is None:
+            return errors.error(
+                409,
+                errors.OUTLET_CHANGED,
+                f"{expected} is no longer on this outlet: it has no game now",
+            )
+        return errors.error(
+            409,
+            errors.OUTLET_CHANGED,
+            f"{plan.name} is on this outlet now, not {expected}",
+            machine={"asset_id": plan.asset_id, "name": plan.name},
+        )
     if plan is None:
         return web.json_response(_ALREADY)
     refusal = _refusal(request, plan)

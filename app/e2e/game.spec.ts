@@ -46,7 +46,12 @@ test('where a game is plugged in is for signed-in people only', async ({ page })
   await expect(page.getByText(/outlet \d/)).toHaveCount(0)
 
   await signIn(page)
-  await expect(page.getByText(/^Strip .+ · outlet \d+$/)).toBeVisible()
+  const wiring = page.getByRole('link', { name: /^Strip .+ · outlet \d+$/ })
+  await expect(wiring).toBeVisible()
+  // To the strip it is on, under Outlets.
+  await wiring.click()
+  await expect(page).toHaveURL(/\/app\/outlets\/E2ESTRIP/)
+  await expect(page.getByRole('list', { name: 'Outlets' })).toBeVisible()
   await expectNoAxeViolations(page)
 })
 

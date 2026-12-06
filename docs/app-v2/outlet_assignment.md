@@ -427,6 +427,33 @@ on this outlet (every FlipFix game, those on an outlet saying where). Every chan
 write, before → after, then pending → done or failed from the `relabel`
 frames. The warnings: the game is on, the outlet's label means something,
 the name had to be shortened, the strip can't be reached (buttons disabled).
+- **Built (December 2026), with what it decided on the way:**
+  - The sheet steps through the outlet, a list (open outlets juice can reach,
+    by strip in floor order; or every FlipFix game, from the floor map's
+    `places` and `unplaced`, which together are all of them), the question
+    from the preview route, and the change as its `relabel` frames tell it.
+    Back from the question goes to the outlet.
+  - **The floor's one change is in the floor store** (`relabel`, from the
+    hello and the frames, `lost` when a new connection finds none running),
+    and a strip's page shows it on a line of its own, whoever started it,
+    until dismissed; closing the sheet on a change that ended dismisses it.
+  - **Off the floor map** runs after the labels, from the press that sent
+    them (`untilRelabelEnds`), and only when every write was done: a failed
+    or lost change leaves the game on the map and says so. A save someone
+    made in between (409 `layout_changed`) is read again and tried once more.
+  - "The game is on" is from its relay, live; a game on a strip juice can't
+    reach has Move and Take off the floor disabled, saying why, and the Move
+    list leaves unreachable strips out.
+  - **A cut name now ends at a whole word** (`juice/outlet_labels.py`), with
+    no punctuation left hanging: the fixture's "Tales of the Arabian Nights"
+    had become "Tales of the Arabian Nig". One word too long for the label
+    is still cut inside it.
+  - **A free names the game confirmed** (`DELETE …/game?asset_id=`), and
+    juice refuses it (409 `outlet_changed`) if another game was put there,
+    or none is there, since the question was asked.
+  - Its end-to-end tests (`app/e2e/relabel.spec.ts`) rewrite the labels every
+    other test reads, so they run as a project of their own after the rest,
+    one at a time, and put back what they change.
 
 ### Not in this plan
 

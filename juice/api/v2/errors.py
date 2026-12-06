@@ -28,6 +28,7 @@ UNKNOWN_OUTLET = "unknown_outlet"
 UNKNOWN_STRIP = "unknown_strip"
 RELAY_MISMATCH = "relay_mismatch"
 LAYOUT_CHANGED = "layout_changed"
+OUTLET_CHANGED = "outlet_changed"
 OUTLET_TAKEN = "outlet_taken"
 RELABEL_IN_FLIGHT = "relabel_in_flight"
 

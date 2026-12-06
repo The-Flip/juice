@@ -87,6 +87,9 @@ export function startFloorStream(
       floor.setConnection('live')
       if (frame.current_operation) floor.takeOperation(frame.current_operation)
       else floor.noOperationRunning()
+      // Signed in only: a visitor's hello has none, and is never told of a change.
+      if (frame.current_relabel) floor.takeRelabel(frame.current_relabel)
+      else floor.noRelabelRunning()
       floor.takeUnreachable(frame.infrastructure)
     }
     if (frame.type === 'infrastructure') floor.takeUnreachable(frame.infrastructure)
@@ -107,7 +110,10 @@ export function startFloorStream(
     }
     // A label change on the game, once it ends, adds to what was done to it,
     // failed or not; a failed write sends no `assignments` to say so.
-    if (frame.type === 'relabel' && frame.relabel.state !== 'running') commandEnded(frame.relabel.asset_id)
+    if (frame.type === 'relabel') {
+      floor.takeRelabel(frame.relabel)
+      if (frame.relabel.state !== 'running') commandEnded(frame.relabel.asset_id)
+    }
     // Either changes what a game says of its outlet (its strip's name, or
     // which strip it is on): read the games again too.
     if (frame.type === 'strip' || frame.type === 'assignments') {
@@ -116,6 +122,9 @@ export function startFloorStream(
     }
     if (frame.type === 'floor_map') floorMapMayHaveChanged(frame.version)
     else if (step.resync || frame.type === 'hello') floorMapMayHaveChanged(null)
+    // Frames were missed, among them perhaps how a change ended: until word
+    // of it comes again, say so rather than show it running for good.
+    if (step.resync && frame.type !== 'hello') floor.noRelabelRunning()
     // Every hello re-reads, the first one too: what the screen read before
     // this connection was subscribed may have changed in between, and a
     // command that ended then would never be heard of.

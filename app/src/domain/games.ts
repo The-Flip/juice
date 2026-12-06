@@ -4,6 +4,7 @@ import { ApiError } from '@/api/client'
 import type { Machine } from '@/api/schema'
 import { durationText } from '@/domain/duration'
 import { byTrouble, type Status } from '@/domain/status'
+import { stripPath } from '@/domain/strips'
 import { count } from '@/domain/words'
 
 /**
@@ -171,10 +172,11 @@ export function identityText(game: Game): string {
   return game.year === null ? game.asset_id : `${game.asset_id} · ${game.year}`
 }
 
-/** Where it is plugged in. Only signed-in people are sent this; null for a visitor. */
-export function wiringText(game: Game): string | null {
-  if (game.strip === undefined) return null
-  return game.outlet == null ? `Strip ${game.strip}` : `Strip ${game.strip} · outlet ${game.outlet}`
+/** Where it is plugged in, and its strip's page. Only signed-in people are sent this; null for a visitor. */
+export function whereItIsPluggedIn(game: Game): { text: string; path: string } | null {
+  if (game.strip === undefined || game.device_id === undefined) return null
+  const text = game.outlet == null ? `Strip ${game.strip}` : `Strip ${game.strip} · outlet ${game.outlet}`
+  return { text, path: stripPath(game.device_id) }
 }
 
 /**

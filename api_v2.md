@@ -507,7 +507,7 @@ command's `plug_id` is this outlet.
   or an outlet tap does not report), `machine_locked`, `command_in_flight`.
 
 ### `PUT /api/v2/outlets/{plug_id}/game` — body `{"asset_id": "M0003"}`
-### `DELETE /api/v2/outlets/{plug_id}/game`
+### `DELETE /api/v2/outlets/{plug_id}/game[?asset_id=M0003]`
 ### `GET /api/v2/outlets/{plug_id}/game/preview[?asset_id=M0003]`
 
 Putting a game on an outlet, moving it there from wherever it is, and taking
@@ -519,14 +519,17 @@ client sends an outlet and an asset id; juice composes every label:
 - **A game's label** is `<name> - <asset id>`: FlipFix's short name, else its
   name, without a leading "The" or anything in brackets (as the map's tiles
   show it), cut short, never the tag, to the 32 bytes an HS300 outlet keeps
-  (`shortened` says it was). A name with a tag of its own in it is left out.
+  (`shortened` says it was), at the last whole word that fits. A name with a tag of its own in it is left out.
 - **A freed outlet** is labelled `Unused`.
 - **A move clears the old outlet first**, then labels the new one. If the
   second write fails the game is on no outlet, which is honest and fixed by
   trying again.
 
 `PUT` puts the game on an outlet with no game; `DELETE` takes this outlet's
-game off. Either answers **202** with `{"relabel": …}`, the `Relabel` the
+game off. Send `DELETE` the `asset_id` of the game you mean to free: if
+another game has been put there since you looked, or none is there now, it
+is refused (409 `outlet_changed`, with `detail.machine` naming the game there
+now, if any) rather than freeing a game nobody confirmed. Either answers **202** with `{"relabel": …}`, the `Relabel` the
 `relabel` frame carries (§5): its `writes` in order, each `waiting`, then
 `pending` with tap, then `done`, `failed` with an `error`, or `not_sent`
 because one before it failed. The relabel's `state` is `running`, then `done`

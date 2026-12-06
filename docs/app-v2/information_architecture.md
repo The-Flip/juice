@@ -123,7 +123,8 @@ and the screen the public lands on. Top to bottom, on a phone:
    coloured by status, including the FlipFix games juice doesn't control (in a
    neutral colour). Tapping a tile opens a half-screen sheet with the game's
    status, strip and outlet, and its On, Off and Reboot; the name in the sheet
-   leads to the game's page. Headline counts (on, playing, problems) and a
+   leads to the game's page, and the strip and outlet (signed in) to the
+   strip's page, as they do on the game's page. Headline counts (on, playing, problems) and a
    colour key sit below the map. On the tablet this is the bulk of the screen
    and must be readable from three feet away. The decisions behind it, and the
    room's layout, are in `floor_map.md`.
@@ -187,7 +188,8 @@ here, and the front desk can reboot from it.
 
 1. **Status** in large type, with how long it has been that way, and the
    reason when juice cannot say more ("uncalibrated — play time not
-   measurable").
+   measurable"). For someone signed in, where it is plugged in ("Strip Row 1
+   · outlet 3"), leading to the strip's page.
 2. **Actions:** On, Off, Reboot, and **Lock**. A command in progress shows
    *pending → confirmed / failed*, with the retry count, and disables the
    buttons; a reboot while the game is in play asks first. Lock pins the
@@ -253,8 +255,8 @@ For administrators.
 ### Outlets (`/outlets`) — the wiring, signed in only
 
 For maintainers and administrators: where each strip is, what is on each of
-its outlets, and (later) putting games on outlets and switching outlets that
-have no game. A button in the bottom bar for anyone signed in; a visitor never
+its outlets, switching outlets that have no game, and moving games between
+outlets. A button in the bottom bar for anyone signed in; a visitor never
 sees it, since strips are wiring. The design is in `outlet_assignment.md`
 ("Strips").
 
@@ -264,7 +266,12 @@ sees it, since strips are wiring. The design is in `outlet_assignment.md`
 - **Strip** (`/outlets/:device_id`): whether juice can reach it, what the Kasa
   app calls it, its outlets in order, and where it is on the map. An outlet
   opens a sheet: the game on it with the game's own buttons, or what the
-  outlet is when it has none. Rename, for anyone who can control power.
+  outlet is when it has none, with On and Off. Under either, **This outlet**:
+  its Kasa label, and for anyone who can control power, Move to another
+  outlet and Take off the floor (a game's), or Put a game on this outlet (an
+  open one's). Each shows the labels it will write, before → after, and
+  what to watch for, then how each write went. Rename, for anyone who can
+  control power.
 
 ### Environment (`/environment`)
 
@@ -315,7 +322,7 @@ done on the hub.
 | Administrator | Environmental conditions, now and over time | Environment | 1 |
 | Administrator | When is The Flip busy? | Usage | 1 |
 | Administrator | Circuits and strips, for planning moves | Power & cost → Circuits → Circuit → Strip | 2–3 |
-| Administrator, maintainer, front desk | Adjust outlet assignments | Game → Wiring, or Power & cost → … → Outlet | 2–4 |
+| Administrator, maintainer, front desk | Adjust outlet assignments | Outlets → Strip → Outlet | 2–3 |
 | Public | Poke around | Hub → any spoke; About for explanation | 0–2 |
 
 ---
@@ -366,9 +373,9 @@ or a server change to make before building the screen that depends on it.
    front desk will adjust assignments. Today assignment is driven entirely by
    the Kasa outlet alias, and `user_needs.md` J7 deliberately says the UI
    should guide and verify a relabel rather than offer a competing manual
-   mapping. **Decide which:** the README's intent or J7's constraint. Until
-   then, Wiring and Outlet screens show the assignment and its health,
-   read-only.
+   mapping. **Decided (December 2026): both.** The app writes the Kasa label
+   through tap, so the label stays the only thing that assigns a game
+   (`outlet_assignment.md`); a strip's outlet sheet moves, frees and fills.
 3. **Per-game draw history.** There is no v2 endpoint for a game's
    readings over time (finding 8 in `api_v2_findings.md` on the
    `proto/ui-v2` branch), which History and Incidents both need.

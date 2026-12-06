@@ -4,12 +4,13 @@
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import type { Status } from '@/domain/status'
-import type { BulkOperation, CommandAccepted, CommandEvent, ReadingTick, Unreachable } from '@/api/schema'
+import type { BulkOperation, CommandAccepted, CommandEvent, ReadingTick, Relabel, Unreachable } from '@/api/schema'
 import type { Game } from '@/domain/games'
 import { gamesNeedingAttention } from '@/domain/attention'
 import { commandKey, hasEnded, type Heard, type TrackedCommand } from '@/domain/commands'
 import { floorCounts, type FloorCounts } from '@/domain/counts'
 import { hearMine, keptOperation, laterWord, type HeardOperation } from '@/domain/operations'
+import { isOlder, laterRelabel, type HeardRelabel, type MapLine } from '@/domain/relabels'
 import { applyTick, withLive, type LiveGames } from '@/domain/stream'
 
 // How long "Turned off" stays: the status says it from then on.
@@ -72,6 +73,25 @@ interface FloorStore {
   noOperationRunning: () => void
   /** Puts away how this device's run ended. */
   dismissOperation: () => void
+  /**
+   * The floor's change of outlets (one runs at a time), as last heard,
+   * whoever started it: running, or how it ended until it is dismissed here.
+   */
+  relabel: HeardRelabel | null
+  /**
+   * The change that started last of those heard, kept when it is dismissed:
+   * late word of one that started before it is of a change that has ended.
+   */
+  newestRelabel: Relabel | null
+  /** Word of a change: a stream frame, or the answer to sending one. */
+  takeRelabel: (relabel: Relabel) => void
+  /** A new connection said none is running: one still under way here ended unheard. */
+  noRelabelRunning: () => void
+  /** Puts away how a change ended, and how its floor map step went. */
+  dismissRelabel: () => void
+  /** How taking a change's game off the floor map as well went, by the change it followed. */
+  relabelMaps: Readonly<Record<string, MapLine>>
+  setRelabelMap: (relabelId: string, line: MapLine) => void
   /**
    * What juice can't reach (strips, or the collector), as the stream last
    * said: in its hello, then whole each time it changes. Empty for a visitor.
@@ -164,10 +184,25 @@ export const useFloor = create<FloorStore>()((set, get) => {
       set({ operation: lost(get().operation), mine: lost(get().mine) })
     },
     dismissOperation: () => set({ mine: null }),
+    relabel: null,
+    newestRelabel: null,
+    takeRelabel: (word) => {
+      const newest = get().newestRelabel
+      if (newest && newest.relabel_id !== word.relabel_id && isOlder(word, newest)) return
+      const relabel = laterRelabel(get().relabel, word)
+      if (relabel) set({ relabel: { heard: 'live', relabel }, newestRelabel: word })
+    },
+    noRelabelRunning: () => {
+      const held = get().relabel
+      if (held?.heard === 'live' && held.relabel.state === 'running') set({ relabel: { heard: 'lost', relabel: held.relabel } })
+    },
+    dismissRelabel: () => set({ relabel: null, relabelMaps: {} }),
+    relabelMaps: {},
+    setRelabelMap: (relabelId, line) => set((state) => ({ relabelMaps: { ...state.relabelMaps, [relabelId]: line } })),
     // As a fresh page would start: what this device started is still its own.
     reset: () => {
       clearTimers()
-      set({ connection: 'connecting', live: {}, lastTickAt: null, commands: {}, operation: null, mine: loadMine(), unreachable: [], unreachableHeard: 0 })
+      set({ connection: 'connecting', live: {}, lastTickAt: null, commands: {}, operation: null, mine: loadMine(), relabel: null, newestRelabel: null, relabelMaps: {}, unreachable: [], unreachableHeard: 0 })
     },
   }
 })
@@ -270,4 +305,44 @@ export function useGamesNeedingAttention(games: readonly Game[], readAt: number)
 /** The floor's headline counts (`floorCounts`), redrawn only when one of them changes. */
 export function useFloorCounts(games: readonly Game[], readAt: number): FloorCounts {
   return useFloor(useShallow((state) => floorCounts(games, state.live, state.commands, readAt)))
+}
+
+/** The floor's change of outlets, as last heard. */
+export function useHeardRelabel(): HeardRelabel | null {
+  return useFloor((state) => state.relabel)
+}
+
+/** How the floor map step after the change `relabelId` went, if it has one. */
+export function useRelabelMapLine(relabelId: string | null): MapLine | null {
+  return useFloor((state) => (relabelId === null ? null : (state.relabelMaps[relabelId] ?? null)))
+}
+
+/**
+ * The change `started` once it has ended, or once track of it is lost: the
+ * stream found none running, or told of a change since (one runs at a time,
+ * so this one ended unheard). For what follows a change (taking the game off
+ * the floor map), from the press that sent it rather than from an effect on
+ * live state.
+ */
+export function untilRelabelEnds(started: Relabel): Promise<HeardRelabel> {
+  return new Promise((resolve) => {
+    let last = started
+    const settled = ({ relabel: held, newestRelabel: newest }: FloorStore): HeardRelabel | null => {
+      if (held?.relabel.relabel_id === started.relabel_id) {
+        last = held.relabel
+        return held.heard === 'lost' || held.relabel.state !== 'running' ? held : null
+      }
+      // Another change has been heard of since (it may be dismissed by now).
+      if (newest && newest.relabel_id !== started.relabel_id && !isOlder(newest, started)) return { heard: 'lost', relabel: last }
+      return null
+    }
+    const now = settled(useFloor.getState())
+    if (now) return resolve(now)
+    const stop = useFloor.subscribe((state) => {
+      const ended = settled(state)
+      if (!ended) return
+      stop()
+      resolve(ended)
+    })
+  })
 }

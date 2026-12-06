@@ -6,7 +6,7 @@ import { LockNote } from '@/components/LockNote'
 import { StatusChip } from '@/components/StatusChip'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { gameName, NOT_MONITORED_TEXT, type Tile } from '@/domain/floorMap'
-import { gamePath, statusSinceText, wiringText } from '@/domain/games'
+import { gamePath, statusSinceText, whereItIsPluggedIn } from '@/domain/games'
 import { useGameNow } from '@/floor/store'
 import { useNow } from '@/lib/useNow'
 
@@ -109,7 +109,7 @@ export function GameSheetGame({ game: read, readAt }: { game: Game; readAt: numb
   const game = useGameNow(read)
   const now = useNow()
   const since = statusSinceText(game, now)
-  const wiring = wiringText(game)
+  const wiring = whereItIsPluggedIn(game)
   return (
     <>
       <SheetTitle>
@@ -124,7 +124,13 @@ export function GameSheetGame({ game: read, readAt }: { game: Game; readAt: numb
           </p>
           {since && <p className="text-lg md:text-xl">{since}</p>}
           <LockNote game={game} now={now} />
-          {wiring && <p className="text-muted-foreground">{wiring}</p>}
+          {wiring && (
+            <p className="text-muted-foreground">
+              <Link to={wiring.path} className="inline-flex min-h-11 items-center underline underline-offset-4">
+                {wiring.text}
+              </Link>
+            </p>
+          )}
         </div>
       </SheetDescription>
       {/* Room above the buttons for the line saying what the command is doing. */}

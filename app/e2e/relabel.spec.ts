@@ -1,0 +1,216 @@
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import type { FloorMap, StripList } from '../src/api/schema.ts'
+import { expectNoAxeViolations, signIn } from './fixtures.ts'
+
+// Moving, freeing and filling outlets from a strip's page
+// (docs/app-v2/outlet_assignment.md, step 7). The fixture's games fill its
+// strips in order from Row 1, so Row 5 has Pokemon (Premium) on outlet 4 and
+// outlets 5 and 6 open, and Rows 6 to 8 have no game. Row 2 is unreachable
+// (`--with-problems`). `--interactive` takes a label as a strip would, and
+// juice applies it on the strip's ok.
+//
+// These write the labels every other screen reads, so they run after the
+// rest (playwright.config.ts), one at a time, and put back what they change.
+test.describe.configure({ mode: 'serial' })
+
+const strip = (n: number) => `E2ESTRIP0${n - 1}${'0'.repeat(24)}`
+const stripPage = (n: number) => `/app/outlets/${strip(n)}`
+
+function outlets(page: Page) {
+  return page.getByRole('list', { name: 'Outlets' })
+}
+
+async function plugOf(request: APIRequestContext, row: number, outlet: number): Promise<number> {
+  const read = await request.get('/api/v2/strips')
+  expect(read.ok()).toBe(true)
+  const { strips } = (await read.json()) as StripList
+  const found = strips.find((each) => each.device_id === strip(row))?.outlets.find((each) => each.outlet === outlet)
+  if (!found) throw new Error(`the fixture has no outlet ${outlet} on Row ${row}`)
+  return found.plug_id
+}
+
+async function readMap(request: APIRequestContext): Promise<FloorMap> {
+  const read = await request.get('/api/v2/floor-map')
+  expect(read.ok()).toBe(true)
+  return (await read.json()) as FloorMap
+}
+
+/** Puts a game back on an outlet through the API, waiting for the labels to be written. */
+async function putBack(page: Page, row: number, outlet: number, assetId: string) {
+  const plug = await plugOf(page.request, row, outlet)
+  const answer = await page.request.put(`/api/v2/outlets/${plug}/game`, { data: { asset_id: assetId } })
+  if (!answer.ok()) console.warn(`could not put ${assetId} back on Row ${row}, outlet ${outlet}: HTTP ${answer.status()}`)
+  await expect
+    .poll(async () => (await (await page.request.get('/api/v2/strips')).json() as StripList).strips
+      .find((each) => each.device_id === strip(row))?.outlets.find((each) => each.outlet === outlet)?.machine?.asset_id)
+    .toBe(assetId)
+}
+
+/**
+ * Takes a game off an outlet through the API if it is there, once no change
+ * is running (one that is may yet put it there), and waits for the outlet to
+ * be free of it. Warns rather than throws: it is a cleanup.
+ */
+async function takeOff(request: APIRequestContext, row: number, outlet: number, assetId: string) {
+  const plug = await plugOf(request, row, outlet)
+  const code = async (answer: Awaited<ReturnType<APIRequestContext['get']>>) =>
+    answer.ok() ? null : (((await answer.json()) as { error?: { code?: string } }).error?.code ?? `HTTP ${answer.status()}`)
+  const until = Date.now() + 30_000
+  while (Date.now() < until) {
+    // A put of it here is refused while any change runs, and otherwise writes nothing harmful: it is only asked.
+    if ((await code(await request.get(`/api/v2/outlets/${plug}/game/preview?asset_id=${assetId}`))) === 'relabel_in_flight') {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      continue
+    }
+    const { strips } = (await (await request.get('/api/v2/strips')).json()) as StripList
+    const there = strips.find((each) => each.device_id === strip(row))?.outlets.find((each) => each.outlet === outlet)?.machine
+    if (there?.asset_id !== assetId) return
+    const refused = await code(await request.delete(`/api/v2/outlets/${plug}/game?asset_id=${assetId}`))
+    if (refused !== null && refused !== 'relabel_in_flight' && refused !== 'command_in_flight') return console.warn(`could not take ${assetId} off: ${refused}`)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+  console.warn(`${assetId} still on Row ${row}, outlet ${outlet} after 30 s`)
+}
+
+test('an operator moves a game to an open outlet, and puts it back from there', async ({ page }) => {
+  await page.goto(stripPage(5))
+  await signIn(page)
+  let moved = false
+  try {
+    await outlets(page).getByRole('button', { name: /^Outlet 4: Pokemon/ }).click()
+    const sheet = page.getByRole('dialog')
+    const here = sheet.getByRole('region', { name: 'This outlet' })
+    // The seeded label, or the one juice wrote on an earlier try: a retry starts from either.
+    await expect(here).toContainText(/Pokemon( \(Premium\))? - M0028/)
+    await here.getByRole('button', { name: /^Move to another outlet/ }).click()
+
+    // Every open outlet juice can reach, by strip: Row 5's own two, then Row 6's.
+    await expect(sheet.getByRole('heading', { name: 'Move Pokemon (Premium) to…' })).toBeVisible()
+    const choices = sheet.getByRole('region', { name: 'Open outlets' })
+    await expect(choices.getByRole('group', { name: 'Row 2' })).toHaveCount(0)
+    await expectNoAxeViolations(page)
+    await choices.getByRole('group', { name: 'Row 6' }).getByRole('button', { name: /^Outlet 1/ }).click()
+
+    // What it will write, before anything is sent.
+    await expect(sheet.getByRole('heading', { name: 'Move Pokemon (Premium) to Row 6, outlet 1?' })).toBeVisible()
+    const writes = sheet.getByRole('list', { name: 'Kasa labels' }).getByRole('listitem')
+    await expect(writes).toHaveCount(2)
+    await expect(writes.nth(0)).toContainText('Row 5, outlet 4')
+    await expect(writes.nth(0)).toContainText(/Pokemon( \(Premium\))? - M0028/)
+    await expect(writes.nth(0)).toContainText('Unused')
+    await expect(writes.nth(1)).toContainText('Row 6, outlet 1')
+    await expect(writes.nth(1)).toContainText('Pokemon - M0028')
+    await expect(sheet).toContainText('Plug it into the new outlet as well')
+    await expectNoAxeViolations(page)
+    await sheet.getByRole('button', { name: 'Move', exact: true }).click()
+    moved = true
+
+    await expect(sheet.getByRole('status')).toHaveText('Moved Pokemon (Premium) to Row 6, outlet 1.')
+    await expect(writes.nth(1)).toContainText('Done')
+    await expectNoAxeViolations(page)
+    await page.keyboard.press('Escape')
+    await expect(outlets(page).getByRole('button', { name: /^Outlet 4: Open/ })).toBeVisible()
+
+    // Back again, from the open outlet: choosing a game on an outlet moves it here.
+    await outlets(page).getByRole('button', { name: /^Outlet 4: Open/ }).click()
+    await sheet.getByRole('button', { name: 'Put a game on this outlet' }).click()
+    await sheet.getByRole('searchbox', { name: 'Find a game' }).fill('pokemon')
+    const onOne = sheet.getByRole('group', { name: /^On an outlet/ })
+    await expect(onOne).toContainText('Row 6, outlet 1')
+    await onOne.getByRole('button', { name: /^Pokemon \(Premium\)/ }).click()
+    await expect(sheet.getByRole('heading', { name: 'Move Pokemon (Premium) to Row 5, outlet 4?' })).toBeVisible()
+    await sheet.getByRole('button', { name: 'Move', exact: true }).click()
+    await expect(sheet.getByRole('status')).toHaveText('Moved Pokemon (Premium) to Row 5, outlet 4.')
+    moved = false
+    await page.keyboard.press('Escape')
+    await expect(outlets(page).getByRole('button', { name: /^Outlet 4: Pokemon/ })).toBeVisible()
+  } finally {
+    if (moved) await putBack(page, 5, 4, 'M0028')
+  }
+})
+
+test('an operator puts a game that is on no outlet on one, and takes it off again, leaving the map', async ({ page }) => {
+  const map = await readMap(page.request)
+  await page.goto(stripPage(6))
+  await signIn(page)
+  try {
+    const sheet = page.getByRole('dialog')
+    await outlets(page).getByRole('button', { name: /^Outlet 2: Open/ }).click()
+    await sheet.getByRole('button', { name: 'Put a game on this outlet' }).click()
+    await sheet.getByRole('searchbox', { name: 'Find a game' }).fill('sports')
+    await sheet.getByRole('group', { name: 'On no outlet' }).getByRole('button', { name: /^The Sports Zone/ }).click()
+
+    await expect(sheet.getByRole('heading', { name: 'Put The Sports Zone on Row 6, outlet 2?' })).toBeVisible()
+    await expect(sheet.getByRole('list', { name: 'Kasa labels' })).toContainText('Sports Zone - M0101')
+    await sheet.getByRole('button', { name: 'Put it here' }).click()
+    await expect(sheet.getByRole('status')).toHaveText('Put The Sports Zone on Row 6, outlet 2.')
+    await page.keyboard.press('Escape')
+
+    await outlets(page).getByRole('button', { name: /^Outlet 2: The Sports Zone/ }).click()
+    await sheet.getByRole('region', { name: 'This outlet' }).getByRole('button', { name: /^Take off the floor/ }).click()
+    await expect(sheet.getByRole('heading', { name: 'Take The Sports Zone off the floor?' })).toBeVisible()
+    await expect(sheet.getByRole('list', { name: 'Kasa labels' })).toContainText('Unused')
+    const offMap = sheet.getByRole('checkbox', { name: 'Also take The Sports Zone off the floor map' })
+    await expect(offMap).toBeChecked()
+    await offMap.uncheck()
+    await sheet.getByRole('button', { name: 'Take off the floor', exact: true }).click()
+    await expect(sheet.getByRole('status')).toHaveText('Took The Sports Zone off the floor.')
+    await page.keyboard.press('Escape')
+    await expect(outlets(page).getByRole('button', { name: /^Outlet 2: Open/ })).toBeVisible()
+  } finally {
+    // Off again if the test failed with it on: a retry looks for it on no outlet.
+    await takeOff(page.request, 6, 2, 'M0101')
+  }
+  // Left on the map, as asked.
+  expect((await readMap(page.request)).version).toBe(map.version)
+})
+
+test('taking a game off the floor takes it off the floor map too, unless asked not to', async ({ page }) => {
+  const before = await readMap(page.request)
+  await page.goto(stripPage(5))
+  await signIn(page)
+  try {
+    const sheet = page.getByRole('dialog')
+    await outlets(page).getByRole('button', { name: /^Outlet 4: Pokemon/ }).click()
+    await sheet.getByRole('region', { name: 'This outlet' }).getByRole('button', { name: /^Take off the floor/ }).click()
+    await expect(sheet).toContainText('Unplug it when you move it')
+    await sheet.getByRole('button', { name: 'Take off the floor', exact: true }).click()
+    await expect(sheet.getByRole('status')).toHaveText('Took Pokemon (Premium) off the floor.')
+    await expect(sheet).toContainText('Taken off the floor map.')
+    const after = await readMap(page.request)
+    expect(after.places.map((place) => place.asset_id)).not.toContain('M0028')
+    expect(after.unplaced.map((game) => game.asset_id)).toContain('M0028')
+  } finally {
+    await putBack(page, 5, 4, 'M0028')
+    const now = await readMap(page.request)
+    const restored = await page.request.put('/api/v2/floor-map', {
+      data: { version: now.version, places: before.places.map(({ asset_id, column, row }) => ({ asset_id, column, row })) },
+    })
+    if (!restored.ok()) console.warn(`could not put the floor map back: HTTP ${restored.status()}`)
+  }
+})
+
+test('a long name is shortened in its label, and the confirmation says so', async ({ page }) => {
+  await page.goto(stripPage(3))
+  await signIn(page)
+  const sheet = page.getByRole('dialog')
+  await outlets(page).getByRole('button', { name: /^Outlet 2: Tales of the Arabian Nights/ }).click()
+  await sheet.getByRole('button', { name: /^Move to another outlet/ }).click()
+  await sheet.getByRole('group', { name: 'Row 7' }).getByRole('button', { name: /^Outlet 1/ }).click()
+  await expect(sheet.getByRole('list', { name: 'Kasa labels' })).toContainText('Tales of the Arabian - M0014')
+  await expect(sheet).toContainText('shortened')
+  // Nothing sent.
+  await sheet.getByRole('button', { name: 'Cancel' }).click()
+  await expect(sheet.getByRole('region', { name: 'This outlet' })).toBeVisible()
+})
+
+test('a game on a strip juice can’t reach can’t be moved or taken off', async ({ page }) => {
+  await page.goto(stripPage(2))
+  await signIn(page)
+  const sheet = page.getByRole('dialog')
+  await outlets(page).getByRole('button', { name: /^Outlet 1:/ }).click()
+  const here = sheet.getByRole('region', { name: 'This outlet' })
+  await expect(here.getByRole('button', { name: /^Move to another outlet/ })).toBeDisabled()
+  await expect(here.getByRole('button', { name: /^Take off the floor/ })).toBeDisabled()
+  await expect(here).toContainText('juice can’t reach this strip')
+})
