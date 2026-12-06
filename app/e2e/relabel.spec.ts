@@ -46,6 +46,32 @@ async function putBack(page: Page, row: number, outlet: number, assetId: string)
     .toBe(assetId)
 }
 
+/**
+ * Takes a game off an outlet through the API if it is there, once no change
+ * is running (one that is may yet put it there), and waits for the outlet to
+ * be free of it. Warns rather than throws: it is a cleanup.
+ */
+async function takeOff(request: APIRequestContext, row: number, outlet: number, assetId: string) {
+  const plug = await plugOf(request, row, outlet)
+  const code = async (answer: Awaited<ReturnType<APIRequestContext['get']>>) =>
+    answer.ok() ? null : (((await answer.json()) as { error?: { code?: string } }).error?.code ?? `HTTP ${answer.status()}`)
+  const until = Date.now() + 30_000
+  while (Date.now() < until) {
+    // A put of it here is refused while any change runs, and otherwise writes nothing harmful: it is only asked.
+    if ((await code(await request.get(`/api/v2/outlets/${plug}/game/preview?asset_id=${assetId}`))) === 'relabel_in_flight') {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      continue
+    }
+    const { strips } = (await (await request.get('/api/v2/strips')).json()) as StripList
+    const there = strips.find((each) => each.device_id === strip(row))?.outlets.find((each) => each.outlet === outlet)?.machine
+    if (there?.asset_id !== assetId) return
+    const refused = await code(await request.delete(`/api/v2/outlets/${plug}/game?asset_id=${assetId}`))
+    if (refused !== null && refused !== 'relabel_in_flight' && refused !== 'command_in_flight') return console.warn(`could not take ${assetId} off: ${refused}`)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+  console.warn(`${assetId} still on Row ${row}, outlet ${outlet} after 30 s`)
+}
+
 test('an operator moves a game to an open outlet, and puts it back from there', async ({ page }) => {
   await page.goto(stripPage(5))
   await signIn(page)
@@ -133,9 +159,7 @@ test('an operator puts a game that is on no outlet on one, and takes it off agai
     await expect(outlets(page).getByRole('button', { name: /^Outlet 2: Open/ })).toBeVisible()
   } finally {
     // Off again if the test failed with it on: a retry looks for it on no outlet.
-    const plug = await plugOf(page.request, 6, 2)
-    const freed = await page.request.delete(`/api/v2/outlets/${plug}/game?asset_id=M0101`)
-    if (freed.status() !== 202 && freed.status() !== 409) console.warn(`could not take The Sports Zone off: HTTP ${freed.status()}`)
+    await takeOff(page.request, 6, 2, 'M0101')
   }
   // Left on the map, as asked.
   expect((await readMap(page.request)).version).toBe(map.version)

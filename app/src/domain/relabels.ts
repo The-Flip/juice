@@ -198,10 +198,13 @@ export function relabelHeadline(heard: HeardRelabel, me: string | null, strips: 
     }
     case 'failed': {
       const tried = { move: `move ${relabel.name}`, put: `put ${relabel.name} on ${where}`, free: `take ${relabel.name} off the floor` }[what]
-      // The old outlet cleared, and the new one not labelled: the game is on no outlet.
+      // The old outlet cleared, and the new one not known to be labelled.
       const halfway = what === 'move' && relabel.writes.some((write) => write.action === 'unassign' && write.phase === 'done')
       // Otherwise the strip may have taken a label juice couldn't record: the write says which.
-      const left = halfway ? 'It is on no outlet now: put it on one from an open outlet.' : 'Look at the outlet to see where it stands.'
+      // Even then the new outlet may have taken its label, unrecorded: say where to look first.
+      const left = halfway
+        ? `Its old outlet is cleared: if ${where}’s label isn’t ${relabel.name}’s, put it on an outlet again.`
+        : 'Look at the outlet to see where it stands.'
       return { text: `Couldn’t ${tried}. ${left}`, tone: 'problem' }
     }
     default: {

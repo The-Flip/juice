@@ -47,6 +47,23 @@ describe('the floor’s one change of outlets', () => {
   })
 })
 
+describe('late word of an older change', () => {
+  const newer = relabel({ relabel_id: 'r2', started_at: '2026-12-06T10:05:00Z', state: 'done' })
+
+  it('is ignored after the newer change was dismissed too', () => {
+    useFloor.getState().takeRelabel(newer)
+    useFloor.getState().dismissRelabel()
+    useFloor.getState().takeRelabel(relabel())
+    expect(useFloor.getState().relabel).toBeNull()
+  })
+
+  it('is waited on no longer after the newer change was dismissed', async () => {
+    useFloor.getState().takeRelabel(newer)
+    useFloor.getState().dismissRelabel()
+    await expect(untilRelabelEnds(relabel())).resolves.toEqual({ heard: 'lost', relabel: relabel() })
+  })
+})
+
 describe('how a floor map step went', () => {
   it('is kept for each change, so a late one can’t overwrite a newer one’s', () => {
     const floor = useFloor.getState()

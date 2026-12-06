@@ -228,7 +228,7 @@ describe('an outlet’s label on a strip’s page', () => {
       }),
     )
     await vi.waitFor(() =>
-      expect(sheet.getByRole('status')).toHaveTextContent('Couldn’t move Blackout. It is on no outlet now: put it on one from an open outlet.'),
+      expect(sheet.getByRole('status')).toHaveTextContent('Couldn’t move Blackout. Its old outlet is cleared: if Coin-op, outlet 1’s label isn’t Blackout’s, put it on an outlet again.'),
     )
     expect(writes()[1]).toHaveTextContent('Failed: Coin-op did not answer')
   })

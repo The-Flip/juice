@@ -253,13 +253,14 @@ describe('relabelHeadline', () => {
     expect(relabelHeadline(moved({ ...free, state: 'done' }), me, STRIPS).text).toBe('Took Comet off the floor.')
     expect(relabelHeadline(moved(free), 'sam@example.org', STRIPS).text).toBe('Dana is taking Comet off the floor…')
   })
-  it('says a move that failed after clearing the old outlet left the game on none', () => {
+  it('says a move that failed after clearing the old outlet may have left the game on none, and where to look', () => {
     const half = moved({
       state: 'failed',
       writes: [write(1, 'Comet - M0001', 'Unused', 'unassign', 'done'), write(5, 'Unused', 'Comet - M0001', 'assign', 'failed', 'strip did not answer')],
     })
     expect(relabelHeadline(half, me, STRIPS)).toEqual({
-      text: 'Couldn’t move Comet. It is on no outlet now: put it on one from an open outlet.',
+      // The new outlet may have taken its label even so: juice couldn't record it.
+      text: 'Couldn’t move Comet. Its old outlet is cleared: if Row 2, outlet 2’s label isn’t Comet’s, put it on an outlet again.',
       tone: 'problem',
     })
   })

@@ -78,6 +78,11 @@ interface FloorStore {
    * whoever started it: running, or how it ended until it is dismissed here.
    */
   relabel: HeardRelabel | null
+  /**
+   * The change that started last of those heard, kept when it is dismissed:
+   * late word of one that started before it is of a change that has ended.
+   */
+  newestRelabel: Relabel | null
   /** Word of a change: a stream frame, or the answer to sending one. */
   takeRelabel: (relabel: Relabel) => void
   /** A new connection said none is running: one still under way here ended unheard. */
@@ -180,9 +185,12 @@ export const useFloor = create<FloorStore>()((set, get) => {
     },
     dismissOperation: () => set({ mine: null }),
     relabel: null,
+    newestRelabel: null,
     takeRelabel: (word) => {
+      const newest = get().newestRelabel
+      if (newest && newest.relabel_id !== word.relabel_id && isOlder(word, newest)) return
       const relabel = laterRelabel(get().relabel, word)
-      if (relabel) set({ relabel: { heard: 'live', relabel } })
+      if (relabel) set({ relabel: { heard: 'live', relabel }, newestRelabel: word })
     },
     noRelabelRunning: () => {
       const held = get().relabel
@@ -194,7 +202,7 @@ export const useFloor = create<FloorStore>()((set, get) => {
     // As a fresh page would start: what this device started is still its own.
     reset: () => {
       clearTimers()
-      set({ connection: 'connecting', live: {}, lastTickAt: null, commands: {}, operation: null, mine: loadMine(), relabel: null, relabelMaps: {}, unreachable: [], unreachableHeard: 0 })
+      set({ connection: 'connecting', live: {}, lastTickAt: null, commands: {}, operation: null, mine: loadMine(), relabel: null, newestRelabel: null, relabelMaps: {}, unreachable: [], unreachableHeard: 0 })
     },
   }
 })
@@ -319,18 +327,19 @@ export function useRelabelMapLine(relabelId: string | null): MapLine | null {
 export function untilRelabelEnds(started: Relabel): Promise<HeardRelabel> {
   return new Promise((resolve) => {
     let last = started
-    const settled = (held: HeardRelabel | null): HeardRelabel | null => {
+    const settled = ({ relabel: held, newestRelabel: newest }: FloorStore): HeardRelabel | null => {
       if (held?.relabel.relabel_id === started.relabel_id) {
         last = held.relabel
         return held.heard === 'lost' || held.relabel.state !== 'running' ? held : null
       }
-      if (held && !isOlder(held.relabel, started)) return { heard: 'lost', relabel: last }
+      // Another change has been heard of since (it may be dismissed by now).
+      if (newest && newest.relabel_id !== started.relabel_id && !isOlder(newest, started)) return { heard: 'lost', relabel: last }
       return null
     }
-    const now = settled(useFloor.getState().relabel)
+    const now = settled(useFloor.getState())
     if (now) return resolve(now)
     const stop = useFloor.subscribe((state) => {
-      const ended = settled(state.relabel)
+      const ended = settled(state)
       if (!ended) return
       stop()
       resolve(ended)

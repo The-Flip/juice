@@ -654,7 +654,7 @@ function sentExamples(): [string, HeardRelabel][] {
     ['running', { heard: 'live', relabel: relabel('running', [label(UNASSIGN_INDY, 'done'), label(ASSIGN_INDY, 'pending')]) }],
     ['done', { heard: 'live', relabel: relabel('done', [label(UNASSIGN_INDY, 'done'), label(ASSIGN_INDY, 'done')]) }],
     [
-      'failed halfway: the game on no outlet',
+      'failed halfway: the old outlet cleared',
       { heard: 'live', relabel: relabel('failed', [label(UNASSIGN_INDY, 'done'), label(ASSIGN_INDY, 'failed', 'Tile wall row didn’t answer')]) },
     ],
     ['failed first: nothing changed', { heard: 'live', relabel: relabel('failed', [label(UNASSIGN_INDY, 'failed', 'refused'), label(ASSIGN_INDY, 'not_sent')]) }],
