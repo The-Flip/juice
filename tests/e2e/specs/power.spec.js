@@ -11,7 +11,7 @@ test('machine detail: toggle off settles to "Turn On" via the readings tick', as
   const machines = asList(await (await page.request.get('/api/machines')).json());
   const on = machines.find((m) => m.has_emeter && m.is_on && m.plug?.plug_id);
 
-  await page.goto(`/machine/${on.plug.plug_id}`);
+  await page.goto(`/old/machine/${on.plug.plug_id}`);
   const btn = page.locator('#power-btn');
   await expect(btn).toHaveText(/Turn Off/); // machine is on
 
@@ -37,7 +37,7 @@ test('strip page: All-Off runs an operation and the banner reaches complete', as
   const before = await onBefore();
   expect(before, 'strip should have outlets on to turn off').toBeGreaterThan(0);
 
-  await page.goto(`/strip/${stripId}`);
+  await page.goto(`/old/strip/${stripId}`);
   page.on('dialog', (d) => d.accept()); // "Turn off every outlet…?" confirm
 
   await page.locator('#btn-all-off').click();

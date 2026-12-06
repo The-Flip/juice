@@ -62,6 +62,8 @@ class _FakeApp(dict):
 class _FakeRequest:
     """Minimal stand-in for aiohttp's Request that _render_page needs (authed)."""
 
+    path_qs = "/old/"
+
     def __init__(self) -> None:
         self.app = _FakeApp()
 

@@ -10,7 +10,7 @@ test('strip page: assigning a circuit persists', async ({ page }) => {
   const machines = asList(await (await page.request.get('/api/machines')).json());
   const stripId = machines.find((m) => m.has_emeter && m.strip_device_id)?.strip_device_id;
 
-  await page.goto(`/strip/${stripId}`);
+  await page.goto(`/old/strip/${stripId}`);
   const select = page.locator('#circuit-select');
   await expect(select).toBeVisible();
 

@@ -1,10 +1,11 @@
 // Shared helpers for the juice e2e specs.
 import { expect } from '@playwright/test';
 
-// The dev-auth shim: GET /login mints an operator session and redirects to /.
+// The dev-auth shim: GET /login mints an operator session and redirects to
+// `next`: v1's dashboard, under /old/ since the v2 app took the root.
 export async function login(page) {
-  await page.goto('/login');
-  await expect(page).toHaveURL(/\/$/);
+  await page.goto('/login?next=/old/');
+  await expect(page).toHaveURL(/\/old\/$/);
 }
 
 // Track page health for a "page is clean" assertion. Separates uncaught

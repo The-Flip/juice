@@ -72,7 +72,7 @@ def make_app(oauth_config=OAUTH_CONFIG):
         return web.json_response({"ok": True})
 
     # `/` and `/api/machines` match PUBLIC_READABLE_PATTERNS in juice.auth.
-    app.router.add_get("/", public_page)
+    app.router.add_get("/old/", public_page)
     app.router.add_get("/api/machines", public_api)
     # `/admin` and `/api/admin` do not — they require authentication.
     app.router.add_get("/admin", admin_page)
@@ -140,7 +140,7 @@ class TestAuthMiddleware:
         async with TestClient(TestServer(app)) as client:
             resp = await client.get("/admin", allow_redirects=False)
             assert resp.status == 302
-            assert resp.headers["Location"] == "/login"
+            assert resp.headers["Location"] == "/login?next=/admin"
 
     @pytest.mark.asyncio
     async def test_unauthenticated_private_api_returns_401(self) -> None:
@@ -155,7 +155,7 @@ class TestAuthMiddleware:
     async def test_unauthenticated_public_page_passes_through(self) -> None:
         app = make_app()
         async with TestClient(TestServer(app)) as client:
-            resp = await client.get("/")
+            resp = await client.get("/old/")
             assert resp.status == 200
             assert await resp.json() == {"authed": False}
 
@@ -193,7 +193,7 @@ class TestAuthMiddleware:
         app = make_app()
         async with TestClient(TestServer(app)) as client:
             await _login_session(client, mock_api)
-            resp = await client.get("/")
+            resp = await client.get("/old/")
             assert resp.status == 200
             assert await resp.json() == {"authed": True}
             resp = await client.get("/admin")
@@ -250,7 +250,7 @@ class TestLogout:
             await _login_session(client, mock_api)
 
             # Verify logged in
-            resp = await client.get("/")
+            resp = await client.get("/old/")
             assert resp.status == 200
 
             # Logout
@@ -260,14 +260,14 @@ class TestLogout:
 
             # `/` is public-readable; after logout the request still succeeds
             # but the handler sees authed=False.
-            resp = await client.get("/")
+            resp = await client.get("/old/")
             assert resp.status == 200
             assert (await resp.json()) == {"authed": False}
 
             # A private path should now redirect to /login.
             resp = await client.get("/admin", allow_redirects=False)
             assert resp.status == 302
-            assert resp.headers["Location"] == "/login"
+            assert resp.headers["Location"] == "/login?next=/admin"
 
 
 class TestMe:

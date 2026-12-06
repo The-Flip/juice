@@ -26,7 +26,7 @@ async function gotoDrawn(page, path, svgSelector) {
 }
 
 test('usage page: energy, play-hours, and busy-grid charts draw', async ({ page }) => {
-  await page.goto('/usage');
+  await page.goto('/old/usage');
   for (const sel of ['#chart', '#play-chart', '#busy-chart']) {
     await expectChartDrawn(page, sel);
   }
@@ -36,20 +36,20 @@ test('usage page (operator): energy-cost chart + per-machine cost table populate
   page,
 }) => {
   // beforeEach logged in, so the operator-only cost section loads.
-  await page.goto('/usage');
+  await page.goto('/old/usage');
   await expectChartDrawn(page, '#cost-chart'); // the cost-per-day bar chart drew
   await expect(page.locator('#machine-costs-rows tr').first()).toBeVisible();
 });
 
 test('machine detail: power chart draws', async ({ page }) => {
-  await gotoDrawn(page, `/machine/${ids.plugId}`, '#chart');
+  await gotoDrawn(page, `/old/machine/${ids.plugId}`, '#chart');
 });
 
 test('machine detail (operator): Details table renders below the outlet map', async ({
   page,
 }) => {
   // beforeEach logged in, so the operator rows (Plug/Strip/Calibration/cost) show.
-  await page.goto(`/machine/${ids.plugId}`);
+  await page.goto(`/old/machine/${ids.plugId}`);
   const stats = page.locator('#detail-stats');
   await expect(stats.locator('.detail-stats-header')).toHaveText(/Details/);
   // The avg-daily-cost row is operator-only; it fills in from a separate fetch.
@@ -58,14 +58,14 @@ test('machine detail (operator): Details table renders below the outlet map', as
 });
 
 test('strip page: usage chart draws', async ({ page }) => {
-  await gotoDrawn(page, `/strip/${ids.stripId}`, '#usage-chart');
+  await gotoDrawn(page, `/old/strip/${ids.stripId}`, '#usage-chart');
 });
 
 test('circuit page: usage chart draws', async ({ page }) => {
-  await gotoDrawn(page, `/circuit/${ids.circuitId}`, '#usage-chart');
+  await gotoDrawn(page, `/old/circuit/${ids.circuitId}`, '#usage-chart');
 });
 
 test('air page: a per-metric sensor chart draws', async ({ page }) => {
   // The air page renders one small chart per metric in #air-<metric>.
-  await gotoDrawn(page, '/air', '#air-temperature');
+  await gotoDrawn(page, '/old/air', '#air-temperature');
 });

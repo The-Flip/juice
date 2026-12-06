@@ -58,7 +58,7 @@ export function staysRemembered(session: Session): boolean {
   }
 }
 
-/** `/login`, returning to `here` (a full path, including the app's /app/ base). */
+/** `/login`, returning to `here` (a full path, including the app's base path). */
 export function signInHref(here: string): string {
   return `/login?next=${encodeURIComponent(here)}`
 }

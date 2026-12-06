@@ -19,7 +19,7 @@ export function Shell() {
   useFloorStream()
   const connection = useConnection()
   const location = useLocation()
-  // The full path, /app/ included: /login and /logout send the browser back here.
+  // The full path, base path included: /login and /logout send the browser back here.
   const here = useHref(location)
   useTopOnArrival(location.pathname)
   // A retry of a load that never succeeded goes back to `pending` (TanStack

@@ -94,7 +94,7 @@ test('stats: plug without outlet_number/device_id: plain alias, non-link strip',
   const el = stats({ ...ONLINE, plug: { plug_id: 1, alias: 'Outlet A' }, strip_alias: 'S' });
   assert.match(el.textContent, /Outlet A/);
   assert.doesNotMatch(el.textContent, /#2 —/); // no outlet number prefix
-  assert.equal(el.querySelector('a[href^="/strip/"]'), null); // no device_id → no link
+  assert.equal(el.querySelector('a[href^="/old/strip/"]'), null); // no device_id → no link
 });
 
 test('public mode: no controls and no plug/strip rows', () => {
@@ -176,7 +176,7 @@ test('buildOutletMapHeader: "Plug N of M on <strip link>" with the current outle
   const el = parse(buildOutletMapHeader(STRIP, 2));
   assert.match(el.textContent, /Plug 2 of 3 on/);
   const a = el.querySelector('a');
-  assert.equal(a.getAttribute('href'), '/strip/dev%201');  // device_id encoded
+  assert.equal(a.getAttribute('href'), '/old/strip/dev%201');  // device_id encoded
   assert.match(a.textContent, /Main Strip/);
 });
 
@@ -205,8 +205,8 @@ test('buildDetailOutletRows: the current plug is a non-link span + "current" row
 
 test('buildDetailOutletRows: other machines link to their plug page; current does not', () => {
   const el = parse(buildDetailOutletRows(STRIP, 1));
-  assert.ok(el.querySelector('a[href="/machine/2"]'));      // the other machine
-  assert.equal(el.querySelector('a[href="/machine/1"]'), null);  // current is a span
+  assert.ok(el.querySelector('a[href="/old/machine/2"]'));      // the other machine
+  assert.equal(el.querySelector('a[href="/old/machine/1"]'), null);  // current is a span
 });
 
 test('buildDetailOutletRows: no_draw dot carries the title; unassigned outlet shows alias', () => {

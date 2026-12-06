@@ -20,7 +20,7 @@ export function buildMemberRows(members) {
   }
   return members.map(m => `
       <div class="member-row">
-        <a href="/strip/${encodeURIComponent(m.device_id)}">${escapeHtml(m.display_name || m.device_id)}</a>
+        <a href="/old/strip/${encodeURIComponent(m.device_id)}">${escapeHtml(m.display_name || m.device_id)}</a>
         <span class="spacer"></span>
         <button class="btn btn-cancel private-only"
           onclick="assignStrip('${encodeURIComponent(m.device_id)}', null)">Remove</button>

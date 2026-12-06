@@ -14,7 +14,7 @@ import { expectNoAxeViolations, signIn } from './fixtures.ts'
 test.describe.configure({ mode: 'serial' })
 
 const strip = (n: number) => `E2ESTRIP0${n - 1}${'0'.repeat(24)}`
-const stripPage = (n: number) => `/app/outlets/${strip(n)}`
+const stripPage = (n: number) => `/outlets/${strip(n)}`
 
 function outlets(page: Page) {
   return page.getByRole('list', { name: 'Outlets' })
@@ -304,7 +304,7 @@ async function nameBack(request: APIRequestContext, row: number, outlet: number,
 }
 
 test('an operator plugs in a game juice doesn’t monitor, from its sheet on the hub', async ({ page }) => {
-  await page.goto('/app/')
+  await page.goto('/')
   await signIn(page)
   try {
     await page.getByRole('list', { name: 'Floor map' }).getByRole('button', { name: /^The Sports Zone, not monitored/ }).click()
@@ -352,7 +352,7 @@ test('replacing a game on the floor map puts the new one on the old one’s outl
     return saved
   }
 
-  await page.goto('/app/floor-map/edit')
+  await page.goto('/floor-map/edit')
   await signIn(page)
   try {
     const saved = await replace(/^Pokemon \(Premium\), /, 'Replace Pokemon (Premium) with…', 'M0101', 'Pokemon (Premium)’s outlet, Row 5, outlet 4', 'Row 5, outlet 4: Pokemon (Premium) → The Sports Zone', false)

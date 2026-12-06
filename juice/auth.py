@@ -6,7 +6,7 @@ import hashlib
 import hmac
 import logging
 import re
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import aiohttp
 from aiohttp import ClientTimeout, web
@@ -45,10 +45,11 @@ PUBLIC_PATHS = {
 # fields/UI elements to surface to public vs. logged-in viewers. Every
 # other path requires authentication.
 PUBLIC_READABLE_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"^/$"),
-    re.compile(r"^/machine/[^/]+$"),
-    re.compile(r"^/usage$"),
-    re.compile(r"^/air$"),
+    # v1's pages, under /old since the v2 app took the root.
+    re.compile(r"^/old/$"),
+    re.compile(r"^/old/machine/[^/]+$"),
+    re.compile(r"^/old/usage$"),
+    re.compile(r"^/old/air$"),
     re.compile(r"^/api/machines$"),
     # SSE live stream — pushes the same operational status the public dashboard
     # already shows (power/state, machine names, plug ids), so it's public too.
@@ -61,10 +62,8 @@ PUBLIC_READABLE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^/api/machines/[^/]+/readings$"),
     re.compile(r"^/api/machines/[^/]+/peak$"),
     re.compile(r"^/api/me$"),
-    # The v2 app's own files: what it may show comes from /api/v2, which
-    # declares its own access per route.
-    re.compile(r"^/app$"),
-    re.compile(r"^/app/"),
+    # The v2 app's files and the redirects from v1's old addresses aren't
+    # here: they declare Access.ANON_READ on their handlers (juice/app_files.py).
 )
 
 
@@ -141,8 +140,8 @@ def safe_next(value: str | None) -> str:
     """Where to send someone after /login or /logout: the `next` they asked
     for if it is a path on this origin, otherwise `/`.
 
-    `next` exists so the v2 app at /app/ gets its user back instead of the v1
-    dashboard. Only a plain absolute path is accepted -- not `//host` or
+    `next` exists so a page gets its user back: the v2 app at / and v1 under
+    /old/ both pass where they were. Only a plain absolute path is accepted -- not `//host` or
     `/\\host` (browsers read both as another origin), no control characters
     (browsers drop a tab or newline, so `/\\t/host` becomes `//host`), nothing
     with a scheme -- so it can never be used as an open redirect.
@@ -236,7 +235,8 @@ async def auth_middleware(request: web.Request, handler):
 
     if request.path.startswith("/api/"):
         return _unauthenticated(request)
-    raise web.HTTPFound("/login")
+    # Back here after signing in: `/` is the app now, not the v1 page asked for.
+    raise web.HTTPFound(f"/login?next={quote(request.path_qs, safe='')}")
 
 
 def _unauthenticated(request: web.Request) -> web.Response:

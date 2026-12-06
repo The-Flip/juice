@@ -1,10 +1,10 @@
 // Deep links to a section hash must land on that section even though the charts
 // above it render asynchronously (and push it down) after the browser's initial
-// scroll. Regression for `/usage#busy` staying stuck at the top.
+// scroll. Regression for `/old/usage#busy` staying stuck at the top.
 import { test, expect } from '@playwright/test';
 
 test('deep link to #busy scrolls to the busy section once charts render', async ({ page }) => {
-  await page.goto('/usage#busy');
+  await page.goto('/old/usage#busy');
 
   // The charts above #busy (energy, play-hours) render async and grow, pushing the
   // busy section down — wait for them (and the busy chart) to draw.
@@ -30,7 +30,7 @@ test('deep link to an air metric panel lands on it once charts render', async ({
   });
 
   // First discover the last metric panel (the most-below-the-fold target).
-  await page.goto('/air');
+  await page.goto('/old/air');
   await page.locator('.panel[id^="air-"] svg .tick').first().waitFor({ state: 'attached' });
   const lastId = await page.evaluate(() => {
     const panels = [...document.querySelectorAll('.panel[id^="air-"]')];
@@ -38,7 +38,7 @@ test('deep link to an air metric panel lands on it once charts render', async ({
   });
   expect(lastId, 'air page should render metric panels').toBeTruthy();
 
-  await page.goto(`/air#${lastId}`);
+  await page.goto(`/old/air#${lastId}`);
   await expect(page.locator(`#${lastId} svg .tick`).first()).toBeAttached();
   await expect(page.locator(`#${lastId}`)).toBeInViewport();
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);

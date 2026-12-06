@@ -19,7 +19,7 @@ test.afterEach(async ({ request }) => {
 })
 
 test('a game switched off elsewhere changes on screen without a reload', async ({ page, request }) => {
-  await page.goto(`/app/m/${WHIRLWIND}`)
+  await page.goto(`/m/${WHIRLWIND}`)
   const status = page.getByRole('region', { name: 'Status' })
   await expect(status).not.toContainText('Off')
   // Live, so no "As of" snapshot time.
@@ -36,7 +36,7 @@ test('a game switched off elsewhere changes on screen without a reload', async (
 })
 
 test('a dropped connection is shown, and recovers on its own', async ({ page, context, request }) => {
-  await page.goto(`/app/m/${WHIRLWIND}`)
+  await page.goto(`/m/${WHIRLWIND}`)
   const status = page.getByRole('region', { name: 'Status' })
   await expect(status).not.toContainText(/As of/)
 

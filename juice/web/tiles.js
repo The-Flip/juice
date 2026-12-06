@@ -31,7 +31,7 @@ export function buildTiles(strips, outlets, { publicMode, pendingPlugs }) {
     const stripLabel = publicMode
       ? ''
       : (strip.deviceId
-          ? `<a class="strip-label" href="/strip/${encodeURIComponent(strip.deviceId)}">${escapeHtml(strip.alias)}</a>`
+          ? `<a class="strip-label" href="/old/strip/${encodeURIComponent(strip.deviceId)}">${escapeHtml(strip.alias)}</a>`
           : `<div class="strip-label">${escapeHtml(strip.alias)}</div>`);
     html += `<div class="strip-row">${stripLabel}<div class="tiles">`;
     for (const m of strip.machines) {
@@ -56,7 +56,7 @@ export function buildTiles(strips, outlets, { publicMode, pendingPlugs }) {
           ? `<div class="tile-offline">OFFLINE</div>`
           : `<div class="tile-onoff ${isOn ? 'on' : 'off'}">${isOn ? 'ON' : 'OFF'}</div>${toggleBtn}`;
         html += `
-          <a class="tile${offline ? ' offline' : ''}" href="/machine/${plugId}">
+          <a class="tile${offline ? ' offline' : ''}" href="/old/machine/${plugId}">
             <div class="tile-top">
               <div class="state-dot state-${dotState}"></div>
               <div class="machine-name">${escapeHtml(m.name)}</div>
@@ -79,7 +79,7 @@ export function buildTiles(strips, outlets, { publicMode, pendingPlugs }) {
              <div class="tile-watts">${watts}</div>
              ${noDraw ? '<div class="tile-note" title="Outlet on — machine off, unplugged, or faulted">outlet on · no draw</div>' : ''}`;
         html += `
-          <a class="tile${offline ? ' offline' : ''}" href="/machine/${plugId}">
+          <a class="tile${offline ? ' offline' : ''}" href="/old/machine/${plugId}">
             <div class="tile-top">
               <div class="state-dot state-${st}"></div>
               <div class="machine-name">${escapeHtml(m.name)}</div>

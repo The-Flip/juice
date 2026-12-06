@@ -3,9 +3,9 @@
 import { test, expect } from '@playwright/test';
 import { login, trackPageErrors } from './helpers.js';
 
-const PUBLIC_PAGES = ['/', '/usage', '/air'];
+const PUBLIC_PAGES = ['/old/', '/old/usage', '/old/air'];
 // Not in PUBLIC_READABLE_PATTERNS (auth.py) → 302 to /login when logged out.
-const GATED_PAGES = ['/events'];
+const GATED_PAGES = ['/old/events'];
 
 test.describe('public pages (logged out)', () => {
   for (const path of PUBLIC_PAGES) {
@@ -38,9 +38,9 @@ test.describe('auth gating', () => {
 
   test('one-click dev login then a gated page loads', async ({ page }) => {
     await login(page);
-    const resp = await page.goto('/events');
+    const resp = await page.goto('/old/events');
     expect(resp.status()).toBe(200);
-    await expect(page).toHaveURL(/\/events/);
+    await expect(page).toHaveURL(/\/old\/events/);
   });
 });
 

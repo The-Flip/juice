@@ -55,7 +55,7 @@ test.afterAll(async ({ request }) => {
 })
 
 async function openEditor(page: Page) {
-  await page.goto('/app/')
+  await page.goto('/')
   await signIn(page)
   await page.getByRole('banner').getByRole('button', { name: /^Settings/ }).click()
   await page.getByRole('menuitem', { name: 'Edit floor map' }).click()
@@ -185,7 +185,7 @@ async function touchDrag(page: Page, from: Locator, to: Locator) {
 }
 
 test('a visitor is asked to sign in, and has no editor in reach', async ({ page }) => {
-  await page.goto('/app/floor-map/edit')
+  await page.goto('/floor-map/edit')
   await expect(page.getByRole('heading', { name: 'Edit floor map' })).toBeVisible()
   await expect(page.getByText('Sign in to edit the floor map.')).toBeVisible()
   await expect(editor(page)).toHaveCount(0)
@@ -196,7 +196,7 @@ test('dragging a game onto another pushes the line in front of it, then saves', 
   await save(request, layoutWith({ [BAGATELLE.asset_id]: 'B2', [BALLYHOO.asset_id]: 'B3', [ROTO_POOL.asset_id]: 'B4' }))
   // The hub is open elsewhere, as on the front-desk tablet, and must follow the save.
   const tablet = await browser.newPage({ viewport: { width: 1180, height: 820 } })
-  await tablet.goto('/app/')
+  await tablet.goto('/')
   const tabletMap = tablet.getByRole('list', { name: 'Floor map' })
   await expect(tabletMap.getByRole('listitem')).toHaveCount(40)
 

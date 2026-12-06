@@ -16,13 +16,14 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from aiohttp import web
 
 from juice.api.v2.infrastructure import WATCH_INTERVAL_S as INFRASTRUCTURE_WATCH_INTERVAL_S
 from juice.api.v2.infrastructure import watch_infrastructure
-from juice.app_files import APP_DIST, add_app_routes
+from juice.app_files import APP_DIST, V1, add_app_routes, add_v1_redirects
 from juice.chart import MAX_HOURS, ChartBusyError, ChartWorker, bucket_seconds, iso_z
 from juice.commands import Command
 from juice.control import Controllable, call_with_retry
@@ -2930,10 +2931,11 @@ def _html_escape(s: str) -> str:
 # `body.public .private-only`).
 _NAV_HTML = (
     '<nav class="header-nav">'
-    '<a href="/">Home</a>'
-    '<a href="/usage">Usage</a>'
-    '<a href="/air">Air</a>'
-    '<a class="private-only" href="/events">Events</a>'
+    '<a href="/old/">Home</a>'
+    '<a href="/old/usage">Usage</a>'
+    '<a href="/old/air">Air</a>'
+    '<a class="private-only" href="/old/events">Events</a>'
+    '<a href="/">New app</a>'
     "</nav>"
 )
 
@@ -3031,16 +3033,18 @@ def _render_page(template: str, request: web.Request) -> web.Response:
     public = auth_active and not is_authenticated(request)
     user = request.get("user") or {}
     name = user.get("name") or user.get("email") or ""
+    # Back to this v1 page after signing in or out, not to the app at /.
+    back = quote(request.path_qs, safe="")
 
     if not auth_active:
         auth_corner = ""
     elif public:
-        auth_corner = '<a class="auth-corner login-btn" href="/login">Login</a>'
+        auth_corner = f'<a class="auth-corner login-btn" href="/login?next={back}">Login</a>'
     else:
         auth_corner = (
             '<span class="auth-corner user-pill">'
             f"{_html_escape(name)} &middot; "
-            '<a href="/logout">log out</a>'
+            f'<a href="/logout?next={back}">log out</a>'
             "</span>"
         )
 
@@ -3242,13 +3246,13 @@ def create_app(
 
     app.on_cleanup.append(_close_chart_worker)
 
-    app.router.add_get("/", handle_dashboard)
-    # The v2 web app, when it has been built (`juice/app_files.py`).
-    if app_dist is not None:
-        add_app_routes(app, app_dist)
+    # v1's pages live under /old (V1); the v2 app has the root, registered
+    # last below because its catch-all must only see what nothing else claimed.
+    app.router.add_get(f"{V1}/", handle_dashboard)
+    add_v1_redirects(app)
     app.router.add_get("/favicon.svg", handle_favicon)
     app.router.add_get("/favicon.ico", handle_favicon)
-    app.router.add_get("/machine/{plug_id}", handle_machine_detail)
+    app.router.add_get(f"{V1}/machine/{{plug_id}}", handle_machine_detail)
     app.router.add_get("/api/machines", handle_machines)
     app.router.add_get("/api/outlets", handle_outlets)
     app.router.add_get("/api/machines/{plug_id}/readings", handle_readings)
@@ -3280,17 +3284,17 @@ def create_app(
     app.router.add_get("/api/operations/current", handle_current_operation)
     app.router.add_get("/api/events", handle_events)
     app.router.add_get("/api/power-events", handle_power_events)
-    app.router.add_get("/events", handle_events_page)
+    app.router.add_get(f"{V1}/events", handle_events_page)
     app.router.add_get("/api/usage", handle_usage)
     app.router.add_get("/api/play-hours", handle_play_hours)
     app.router.add_get("/api/busy-grid", handle_busy_grid)
     app.router.add_get("/api/cost", handle_cost)  # operators only (not public-readable)
-    app.router.add_get("/usage", handle_usage_page)
+    app.router.add_get(f"{V1}/usage", handle_usage_page)
     app.router.add_get("/api/air", handle_air)
     app.router.add_get("/api/air/{mac}/history", handle_air_history)
-    app.router.add_get("/air", handle_air_page)
-    app.router.add_get("/strip/{device_id}", handle_strip_page)
-    app.router.add_get("/circuit/{id}", handle_circuit_page)
+    app.router.add_get(f"{V1}/air", handle_air_page)
+    app.router.add_get(f"{V1}/strip/{{device_id}}", handle_strip_page)
+    app.router.add_get(f"{V1}/circuit/{{id}}", handle_circuit_page)
 
     # Backup download is registered only when a token is configured — an
     # unset token leaves the route absent (404), so dev/local never exposes
@@ -3298,6 +3302,10 @@ def create_app(
     if backup_token:
         app["backup_token"] = backup_token
         app.router.add_get("/api/backup", handle_backup)
+
+    # The v2 web app, when it has been built (`juice/app_files.py`). Last.
+    if app_dist is not None:
+        add_app_routes(app, app_dist)
 
     return app
 
@@ -3692,7 +3700,7 @@ DASHBOARD_HTML = """\
 <div id="recent-events" class="recent-events private-only" hidden>
   <div class="recent-events-header">
     <span>Recent power events</span>
-    <a href="/events">View full log &rarr;</a>
+    <a href="/old/events">View full log &rarr;</a>
   </div>
   <ul id="recent-events-list"></ul>
 </div>
@@ -6476,7 +6484,7 @@ function renderTiles(machines) {
         ? `<div class="tile-offline">OFFLINE</div>`
         : `<div class="tile-onoff ${isOn ? 'on' : 'off'}">${isOn ? 'ON' : 'OFF'}</div>${toggleBtn}`;
       html += `
-        <a class="tile${offline ? ' offline' : ''}" href="/machine/${plugId}">
+        <a class="tile${offline ? ' offline' : ''}" href="/old/machine/${plugId}">
           <div class="tile-top">
             <div class="state-dot state-${dotState}"></div>
             <div class="machine-name">${escapeHtml(m.name)}</div>
@@ -6496,7 +6504,7 @@ function renderTiles(machines) {
            <div class="tile-watts">${watts}</div>
            ${noDraw ? '<div class="tile-note" title="Outlet on — machine off, unplugged, or faulted">outlet on · no draw</div>' : ''}`;
       html += `
-        <a class="tile${offline ? ' offline' : ''}" href="/machine/${plugId}">
+        <a class="tile${offline ? ' offline' : ''}" href="/old/machine/${plugId}">
           <div class="tile-top">
             <div class="state-dot state-${st}"></div>
             <div class="machine-name">${escapeHtml(m.name)}</div>
@@ -7226,7 +7234,7 @@ async function deleteCircuit() {
       const data = await resp.json().catch(() => ({}));
       showToast(data.error || 'Delete failed', 'error'); return;
     }
-    location.href = '/usage';
+    location.href = '/old/usage';
   } catch (e) { showToast('Delete failed', 'error'); }
 }
 

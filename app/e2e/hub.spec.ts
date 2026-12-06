@@ -60,20 +60,20 @@ async function expectTheMap(page: Page) {
 }
 
 test('a visitor sees every game in its place on the hub', async ({ page }) => {
-  await page.goto('/app/')
+  await page.goto('/')
   await expectTheMap(page)
   await expectNoAxeViolations(page)
 })
 
 test('signed in, the map is the same', async ({ page }) => {
-  await page.goto('/app/')
+  await page.goto('/')
   await signIn(page)
   await expectTheMap(page)
   await expectNoAxeViolations(page)
 })
 
 test('on a phone the map uses the full width', async ({ page }) => {
-  await page.goto('/app/')
+  await page.goto('/')
   await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
   const map = await floorMap(page).boundingBox()
   const width = page.viewportSize()?.width
@@ -84,7 +84,7 @@ test('on a phone the map uses the full width', async ({ page }) => {
 // The map on its own fits between the header and the bar. With Needs
 // attention above it (the fixture always has problems) the page scrolls to it.
 async function expectItFitsAboveTheBar(page: Page) {
-  await page.goto('/app/')
+  await page.goto('/')
   await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
   const map = await floorMap(page).boundingBox()
   const header = await page.getByRole('banner').boundingBox()
@@ -105,7 +105,7 @@ async function tileTextSizes(page: Page): Promise<number[]> {
 }
 
 test('on a phone a name too long for its tile is shown whole in smaller text, not cut', async ({ page }) => {
-  await page.goto('/app/')
+  await page.goto('/')
   await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
   // Each was cut in the middle at the map's own size on a 390 px phone: a
   // word wider than the tile ("Centipede", "Bagatelle"), or three words
@@ -134,7 +134,7 @@ for (const viewport of [
   test.describe(`on a ${viewport.width} × ${viewport.height} phone`, () => {
     test.use({ viewport })
     test('every name fits its tile', async ({ page }) => {
-      await page.goto('/app/')
+      await page.goto('/')
       await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
       // Once the web font is in: the map measures again then, and so must this.
       await page.evaluate(() => document.fonts.ready)
@@ -169,7 +169,7 @@ test.describe('on the front-desk tablet', () => {
     await expectEverythingOnOneScreen(page)
   })
   test('names on the map are shown whole, on two lines where they need it, the longest in smaller text', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
     // Each shown whole. "Tales of the Arabian Nights" is too long for two
     // lines at the map's size, and whole in smaller text.
@@ -186,7 +186,7 @@ test.describe('on the front-desk tablet', () => {
 test.describe('on a phone held sideways', () => {
   test.use({ viewport: { width: 844, height: 390 } })
   test('the map still uses the full width', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
     const map = await floorMap(page).boundingBox()
     expect(map?.width).toBeGreaterThanOrEqual(844 - 32)
@@ -196,7 +196,7 @@ test.describe('on a phone held sideways', () => {
 // A wide screen held sideways: the map as tall as the screen allows, taller
 // than it is wide, with what needs attention, the counts and the key beside it.
 async function expectEverythingOnOneScreen(page: Page) {
-  await page.goto('/app/')
+  await page.goto('/')
   await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
   const map = await floorMap(page).boundingBox()
   const list = await needsAttention(page).boundingBox()
@@ -229,7 +229,7 @@ for (const viewport of [
     })
 
     test('a game’s sheet opens under the map, not across the screen from it', async ({ page }) => {
-      await page.goto('/app/')
+      await page.goto('/')
       await tile(page, 'Funhouse').getByRole('button').click()
       const open = await page.getByRole('dialog', { name: 'Funhouse' }).boundingBox()
       const map = await floorMap(page).boundingBox()
@@ -272,7 +272,7 @@ function needsAttention(page: Page) {
 
 test.describe('needs attention', () => {
   test('a visitor sees the abandoned and no-draw games above the map, and no strips', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     const list = needsAttention(page)
     await expect(list.getByRole('listitem').filter({ hasText: 'Comet' })).toContainText('Abandoned')
     await expect(list.getByRole('listitem').filter({ hasText: 'Blackout' })).toContainText('No draw')
@@ -285,7 +285,7 @@ test.describe('needs attention', () => {
   })
 
   test('signed in, an unreachable strip is listed with how many games it darkens', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await signIn(page)
     const strip = needsAttention(page).getByRole('listitem').filter({ hasText: /^Can’t reach / })
     await expect(strip).toContainText(/\d+ games?$/)
@@ -295,7 +295,7 @@ test.describe('needs attention', () => {
   test.describe('on a tablet held upright', () => {
     test.use({ viewport: { width: 768, height: 1024 } })
     test('the list runs across the screen, not down it', async ({ page }) => {
-      await page.goto('/app/')
+      await page.goto('/')
       const rows = needsAttention(page).getByRole('listitem')
       await expect(rows.nth(1)).toBeVisible()
       const first = await rows.nth(0).boundingBox()
@@ -305,7 +305,7 @@ test.describe('needs attention', () => {
   })
 
   test("tapping a game in the list opens its sheet", async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await needsAttention(page).getByRole('button', { name: /^Comet/ }).click()
     await expect(sheet(page, 'Comet')).toContainText('Abandoned')
   })
@@ -313,7 +313,7 @@ test.describe('needs attention', () => {
 
 test.describe('counts and key', () => {
   test('below the map, the counts agree with the tiles, and the key has every colour', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
     const counts = page.getByRole('list', { name: 'Counts' })
     await expect(counts.getByRole('listitem').first()).toHaveText(/^\d+ on$/)
@@ -332,14 +332,14 @@ test.describe('counts and key', () => {
 
 test.describe('tapping a game', () => {
   test('a visitor sees its status, not its strip or outlet, and goes on to its page', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await openSheet(page, 'Comet')
     const comet = sheet(page, 'Comet')
     await expect(comet).toContainText('Abandoned')
     await expect(comet).not.toContainText('Strip')
     await expectNoAxeViolations(page)
     await comet.getByRole('link', { name: 'Comet' }).click()
-    await expect(page).toHaveURL(/\/app\/m\/M\d+$/)
+    await expect(page).toHaveURL(/\/m\/M\d+$/)
     await expect(page.getByRole('heading', { level: 1, name: 'Comet' })).toBeVisible()
     // Back from the game page: the sheet is open as it was left.
     await page.goBack()
@@ -347,18 +347,18 @@ test.describe('tapping a game', () => {
   })
 
   test('signed in, the sheet says which strip and outlet', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await signIn(page)
     await openSheet(page, 'Comet')
     // Where it is plugged in leads to its strip's page.
     await sheet(page, 'Comet').getByRole('link', { name: /Strip .+ · outlet \d+/ }).click()
-    await expect(page).toHaveURL(/\/app\/outlets\/E2ESTRIP/)
+    await expect(page).toHaveURL(/\/outlets\/E2ESTRIP/)
     await expect(page.getByRole('heading', { level: 1, name: 'Row 1' })).toBeVisible()
     await expectNoAxeViolations(page)
   })
 
   test('a game juice does not monitor says so, and leads nowhere', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     // The tile says "Sports Zone"; the sheet has FlipFix's whole name.
     await openSheet(page, 'Sports Zone')
     const zone = sheet(page, 'The Sports Zone')
@@ -367,17 +367,17 @@ test.describe('tapping a game', () => {
   })
 
   test('back closes the sheet and stays on the hub', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await openSheet(page, 'Comet')
     await expect(page).toHaveURL(/\?game=M\d+$/)
     await page.goBack()
     await expect(sheet(page, 'Comet')).toBeHidden()
-    await expect(page).toHaveURL(/\/app\/$/)
+    await expect(page).toHaveURL(/:\d+\/$/)
     await expect(floorMap(page)).toBeVisible()
   })
 
   test('tapping another game switches the sheet to it; back still goes to the hub', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await openSheet(page, 'Comet')
     await expect(sheet(page, 'Comet')).toBeVisible()
     // Blackout stands top left, above the sheet.
@@ -386,11 +386,11 @@ test.describe('tapping a game', () => {
     await expect(page.getByRole('dialog')).toHaveCount(1)
     await page.goBack()
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect(page).toHaveURL(/\/app\/$/)
+    await expect(page).toHaveURL(/:\d+\/$/)
   })
 
   test('a game in the last row opens above the sheet, and the bottom bar stays in reach', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
     // High Score stands in the room's last row. Put it just above the bottom
     // bar, where the sheet will open over it, as a thumb scrolling down would.
@@ -428,7 +428,7 @@ test.describe('tapping a game', () => {
   })
 
   test('closing the sheet leaves the page where it is, scrolled to the end', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await openSheet(page, 'High Score')
     await expect(sheet(page, 'High Score')).toBeVisible()
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
@@ -440,7 +440,7 @@ test.describe('tapping a game', () => {
   })
 
   test('closing the sheet leaves the page where it is, scrolled away from the game', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await needsAttention(page).getByRole('button', { name: /^Comet/ }).click()
     await expect(sheet(page, 'Comet')).toBeVisible()
     // Down the map, the list that opened it scrolled out of view.
@@ -453,7 +453,7 @@ test.describe('tapping a game', () => {
   })
 
   test('back with a sheet open, as the phone’s gesture does, leaves the page where it is', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await needsAttention(page).getByRole('button', { name: /^Comet/ }).click()
     await expect(sheet(page, 'Comet')).toBeVisible()
     await page.evaluate(() => window.scrollBy(0, 400))
@@ -465,7 +465,7 @@ test.describe('tapping a game', () => {
   })
 
   test('back from a game’s page, reached from its sheet, finds the hub where it was', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
     await page.evaluate(() => window.scrollTo(0, 300))
     await openSheet(page, 'Funhouse')
@@ -473,7 +473,7 @@ test.describe('tapping a game', () => {
     const before = await page.evaluate(() => window.scrollY)
     expect(before).toBeGreaterThan(0)
     await sheet(page, 'Funhouse').getByRole('link', { name: 'Funhouse' }).click()
-    await expect(page).toHaveURL(/\/app\/m\//)
+    await expect(page).toHaveURL(/\/m\//)
     await page.evaluate(() => window.scrollTo(0, 0))
     await page.goBack()
     await expect(sheet(page, 'Funhouse')).toBeVisible()
@@ -481,7 +481,7 @@ test.describe('tapping a game', () => {
   })
 
   test('other pages’ back still finds its place after a sheet was open', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await openSheet(page, 'Comet')
     await expect(sheet(page, 'Comet')).toBeVisible()
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Games' }).click()
@@ -492,7 +492,7 @@ test.describe('tapping a game', () => {
     const before = await page.evaluate(() => window.scrollY)
     expect(before).toBeGreaterThan(0)
     await last.click()
-    await expect(page).toHaveURL(/\/app\/m\//)
+    await expect(page).toHaveURL(/\/m\//)
     // Read from the top, so only the browser's memory of the list can put it back.
     await page.evaluate(() => window.scrollTo(0, 0))
     await page.goBack()
@@ -501,19 +501,19 @@ test.describe('tapping a game', () => {
   })
 
   test('the bottom bar works with a sheet open', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await openSheet(page, 'Comet')
     await expect(sheet(page, 'Comet')).toBeVisible()
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Games' }).click()
-    await expect(page).toHaveURL(/\/app\/games$/)
+    await expect(page).toHaveURL(/\/games$/)
   })
 
   test('the close button closes it', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await openSheet(page, 'Comet')
     await sheet(page, 'Comet').getByRole('button', { name: 'Close' }).click()
     await expect(sheet(page, 'Comet')).toBeHidden()
-    await expect(page).toHaveURL(/\/app\/$/)
+    await expect(page).toHaveURL(/:\d+\/$/)
   })
 })
 
@@ -527,7 +527,7 @@ test.describe('switching Jurassic Park', () => {
   test('a game switched off elsewhere changes colour on the map without a reload', async ({ page, request }) => {
     // The seeded readings can leave any game off: start from on.
     await power(request, true)
-    await page.goto('/app/')
+    await page.goto('/')
     const jurassic = tile(page, 'Jurassic Park')
     await expect(jurassic).not.toContainText('Off')
     await power(request, false)
@@ -538,7 +538,7 @@ test.describe('switching Jurassic Park', () => {
 
   test('an open sheet follows the game live', async ({ page, request }) => {
     await power(request, true)
-    await page.goto('/app/')
+    await page.goto('/')
     await openSheet(page, 'Jurassic Park')
     const jurassic = sheet(page, 'Jurassic Park')
     await expect(jurassic).not.toContainText('Off')
@@ -548,7 +548,7 @@ test.describe('switching Jurassic Park', () => {
 
   test('signed in, a game is switched off and on from its sheet, and its tile follows', async ({ page, request }) => {
     await power(request, true)
-    await page.goto('/app/')
+    await page.goto('/')
     await signIn(page)
     await openSheet(page, 'Jurassic Park')
     const actions = sheet(page, 'Jurassic Park').getByRole('region', { name: 'Actions' })
@@ -565,7 +565,7 @@ test.describe('switching Jurassic Park', () => {
 
   test('a reboot from the sheet goes off and comes back on', async ({ page, request }) => {
     await power(request, true)
-    await page.goto('/app/')
+    await page.goto('/')
     await signIn(page)
     await openSheet(page, 'Jurassic Park')
     const actions = sheet(page, 'Jurassic Park').getByRole('region', { name: 'Actions' })
@@ -575,7 +575,7 @@ test.describe('switching Jurassic Park', () => {
   })
 
   test('a visitor has no way to switch a game from its sheet', async ({ page }) => {
-    await page.goto('/app/')
+    await page.goto('/')
     await openSheet(page, 'Jurassic Park')
     await expect(sheet(page, 'Jurassic Park')).toBeVisible()
     await expect(sheet(page, 'Jurassic Park').getByRole('region', { name: 'Actions' })).toHaveCount(0)
@@ -583,7 +583,7 @@ test.describe('switching Jurassic Park', () => {
 
   test('the whole sheet fits on the smallest phone, signed in', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 })
-    await page.goto('/app/')
+    await page.goto('/')
     await signIn(page)
     await openSheet(page, 'Jurassic Park')
     const open = sheet(page, 'Jurassic Park')
@@ -594,7 +594,7 @@ test.describe('switching Jurassic Park', () => {
 
   test('four buttons across the narrowest phone each show their whole label', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 })
-    await page.goto('/app/')
+    await page.goto('/')
     await signIn(page)
     await openSheet(page, 'Jurassic Park')
     const buttons = sheet(page, 'Jurassic Park').getByRole('region', { name: 'Actions' }).getByRole('button')

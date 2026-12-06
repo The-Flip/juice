@@ -27,7 +27,7 @@ function latest(page: Page) {
 }
 
 test('an operator turns a game off and on, and sees each confirmed', async ({ page }) => {
-  await page.goto(`/app/m/${JUNK_YARD}`)
+  await page.goto(`/m/${JUNK_YARD}`)
   await signIn(page)
   await expect(status(page)).toContainText('Powered')
   // On would change nothing.
@@ -49,7 +49,7 @@ test('an operator turns a game off and on, and sees each confirmed', async ({ pa
 })
 
 test('a reboot goes off and comes back on', async ({ page }) => {
-  await page.goto(`/app/m/${JUNK_YARD}`)
+  await page.goto(`/m/${JUNK_YARD}`)
   await signIn(page)
   await actions(page).getByRole('button', { name: 'Reboot' }).click()
   await expect(actions(page).getByRole('status')).toContainText('Rebooting…')
@@ -60,7 +60,7 @@ test('a reboot goes off and comes back on', async ({ page }) => {
 })
 
 test('a visitor sees what a game is doing, and no way to switch it', async ({ page }) => {
-  await page.goto(`/app/m/${JUNK_YARD}`)
+  await page.goto(`/m/${JUNK_YARD}`)
   await expect(status(page)).toContainText('Powered')
   await expect(page.getByRole('region', { name: 'Actions' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Reboot' })).toHaveCount(0)
@@ -71,7 +71,7 @@ test('a visitor sees what a game is doing, and no way to switch it', async ({ pa
 const MESSAGE = 'Flipper coil burnt out; parts on order'
 
 test('an operator locks a game off with a message, and a visitor reads it from the map', async ({ page }) => {
-  await page.goto(`/app/m/${JUNK_YARD}`)
+  await page.goto(`/m/${JUNK_YARD}`)
   await signIn(page)
   await actions(page).getByRole('button', { name: 'Off' }).click()
   await expect(actions(page).getByRole('status')).toHaveText('Turned off')
@@ -92,7 +92,7 @@ test('an operator locks a game off with a message, and a visitor reads it from t
 
   // Signed out, on the map: the tile says it is locked; its sheet says why, not who.
   await signOut(page)
-  await page.goto('/app/')
+  await page.goto('/')
   await page
     .getByRole('list', { name: 'Floor map' })
     .getByRole('button', { name: /^Junk Yard ?, Off, locked off$/ })
@@ -108,7 +108,7 @@ test('unlocking a game brings its buttons back', async ({ page, request }) => {
   await request.get('/login')
   // The last test's afterEach turned it on; juice locks it only once a reading has said so.
   await expect.poll(async () => (await request.put(`/api/v2/machines/${JUNK_YARD}/lock`, { data: { mode: 'on' } })).status()).toBe(200)
-  await page.goto(`/app/m/${JUNK_YARD}`)
+  await page.goto(`/m/${JUNK_YARD}`)
   await signIn(page)
   await expect(status(page)).toContainText('Locked on')
 

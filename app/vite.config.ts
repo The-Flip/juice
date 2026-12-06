@@ -3,10 +3,11 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 
-// The app is served at /app/ while v1 holds / (docs/app-v2/technology.md §3.6).
+// The app is served at / and v1 at /old/ (docs/app-v2/technology.md §3.6).
 // In development every server path is proxied to a real juice server, by
 // default the seeded fixture (tests/e2e/serve.py on :8150). Proxying /login and
-// /logout too keeps the session cookie on the page's own origin.
+// /logout too keeps the session cookie on the page's own origin, and /old
+// reaches v1 from the app's link to it.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const target = env.JUICE_TARGET || 'http://127.0.0.1:8150'
@@ -19,7 +20,7 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    base: '/app/',
+    base: '/',
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: { '@': path.resolve(import.meta.dirname, './src') },
@@ -30,6 +31,7 @@ export default defineConfig(({ mode }) => {
         '/login': toJuice,
         '/logout': toJuice,
         '/callback': toJuice,
+        '/old': toJuice,
       },
     },
     test: {

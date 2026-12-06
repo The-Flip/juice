@@ -11,9 +11,9 @@ function statusRegion(page: Page) {
 }
 
 test('from the list, a game’s page says what it is doing and for how long', async ({ page }) => {
-  await page.goto('/app/games')
+  await page.goto('/games')
   await page.getByRole('link', { name: 'Comet' }).click()
-  await expect(page).toHaveURL(/\/app\/m\/M0003$/)
+  await expect(page).toHaveURL(/\/m\/M0003$/)
 
   await expect(page.getByRole('heading', { level: 1, name: 'Comet' })).toBeVisible()
   await expect(statusRegion(page)).toContainText('Abandoned')
@@ -24,15 +24,15 @@ test('from the list, a game’s page says what it is doing and for how long', as
   await expectNoAxeViolations(page)
 
   await page.getByRole('main').getByRole('link', { name: 'Games' }).click()
-  await expect(page).toHaveURL(/\/app\/games$/)
+  await expect(page).toHaveURL(/\/games$/)
 })
 
 test('a game drawing nothing, and one juice can’t reach, say so with how long', async ({ page }) => {
-  await page.goto('/app/m/M0001')
+  await page.goto('/m/M0001')
   await expect(statusRegion(page)).toContainText('No draw')
   await expect(statusRegion(page)).toContainText(/No draw for (under a minute|\d)/)
 
-  await page.goto('/app/m/M0008')
+  await page.goto('/m/M0008')
   await expect(page.getByRole('heading', { level: 1, name: 'The Addams Family' })).toBeVisible()
   await expect(statusRegion(page)).toContainText('Unreachable')
   await expect(statusRegion(page)).toContainText(/Not heard from for (under a minute|\d)/)
@@ -41,7 +41,7 @@ test('a game drawing nothing, and one juice can’t reach, say so with how long'
 })
 
 test('where a game is plugged in is for signed-in people only', async ({ page }) => {
-  await page.goto('/app/m/M0003')
+  await page.goto('/m/M0003')
   await expect(page.getByRole('heading', { level: 1, name: 'Comet' })).toBeVisible()
   await expect(page.getByText(/outlet \d/)).toHaveCount(0)
 
@@ -50,13 +50,13 @@ test('where a game is plugged in is for signed-in people only', async ({ page })
   await expect(wiring).toBeVisible()
   // To the strip it is on, under Outlets.
   await wiring.click()
-  await expect(page).toHaveURL(/\/app\/outlets\/E2ESTRIP/)
+  await expect(page).toHaveURL(/\/outlets\/E2ESTRIP/)
   await expect(page.getByRole('list', { name: 'Outlets' })).toBeVisible()
   await expectNoAxeViolations(page)
 })
 
 test('an unknown asset tag says there is no such game', async ({ page }) => {
-  await page.goto('/app/m/NOPE')
+  await page.goto('/m/NOPE')
   await expect(page.getByRole('heading', { level: 1, name: 'No game NOPE' })).toBeVisible()
   await expect(page.getByRole('main').getByRole('link', { name: 'Games' })).toBeVisible()
   await expectNoAxeViolations(page)

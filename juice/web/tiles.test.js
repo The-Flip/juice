@@ -31,7 +31,7 @@ test('groupByStrip preserves first-seen strip order and groups members', () => {
 
 test('emeter tile: strip link, machine name, watts, and a spark canvas', () => {
   const el = grid([emeter({ name: 'Tron', power: { watts: 42.5 } })]);
-  assert.ok(el.querySelector('a.strip-label[href="/strip/d1"]'));
+  assert.ok(el.querySelector('a.strip-label[href="/old/strip/d1"]'));
   assert.match(el.querySelector('.machine-name').textContent, /Tron/);
   assert.match(el.querySelector('.tile-watts').textContent, /42\.5W/);
   assert.ok(el.querySelector('canvas#spark-0'));
