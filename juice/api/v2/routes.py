@@ -61,6 +61,8 @@ ROUTES: tuple[Route, ...] = (
     Route("PUT", "/api/v2/outlets/{plug_id}/game", relabel.handle_put_game),
     Route("DELETE", "/api/v2/outlets/{plug_id}/game", relabel.handle_free_outlet),
     Route("GET", "/api/v2/outlets/{plug_id}/game/preview", relabel.handle_preview),
+    Route("PUT", "/api/v2/outlets/{plug_id}/label", relabel.handle_put_label),
+    Route("GET", "/api/v2/outlets/{plug_id}/label/preview", relabel.handle_label_preview),
     Route("GET", "/api/v2/strips", collections.handle_strips),
     Route("GET", "/api/v2/strips/{device_id}", collections.handle_strip),
     Route("PUT", "/api/v2/strips/{device_id}/name", collections.handle_rename_strip),

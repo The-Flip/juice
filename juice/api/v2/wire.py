@@ -218,7 +218,7 @@ class LabelWritePlan(Wire):
     outlet: int | None
     before: str
     after: str
-    action: Literal["assign", "unassign"]
+    action: Literal["assign", "unassign", "label"]
 
 
 class LabelWrite(LabelWritePlan):
@@ -232,14 +232,16 @@ class LabelWrite(LabelWritePlan):
 
 class Relabel(Wire):
     """A game put on an outlet (`put`), or taken off one (`free`), by writing
-    labels in order, the game's old outlet cleared first."""
+    labels in order, the game's old outlet cleared first; or an outlet with no
+    game named (`label`)."""
 
     relabel_id: str
-    kind: Literal["put", "free"]
+    kind: Literal["put", "free", "label"]
     state: Literal["running", "done", "failed"]
-    # The game, and the outlet asked about: the one it goes on, or comes off.
-    asset_id: str
-    name: str
+    # The game, null when naming an outlet; and the outlet asked about: the
+    # one it goes on, comes off, or is named.
+    asset_id: str | None
+    name: str | None
     plug_id: int
     # The game's name was cut to fit the outlet's label.
     shortened: bool
@@ -259,6 +261,13 @@ class RelabelPlan(Wire):
 
     writes: list[LabelWritePlan]
     shortened: bool
+
+
+class OutletLabelEdit(Wire):
+    """`PUT /api/v2/outlets/{plug_id}/label`'s body: the name, as typed; empty
+    marks the outlet `Unused`."""
+
+    label: str
 
 
 class OutletGameEdit(Wire):
@@ -611,9 +620,18 @@ class PowerEvent(Wire):
     # `lock` and `unlock`, a lock set or cleared (by a person, or `overload`).
     # `assign` and `unassign`, a game put on the outlet or taken off it by
     # writing its label, with the label written as `message`; a move is an
-    # `unassign` and an `assign` with one `operation_id`.
+    # `unassign` and an `assign` with one `operation_id`. `label`, an outlet
+    # with no game named, the name as `message`.
     action: Literal[
-        "turn_on", "turn_off", "report", "reboot", "lock", "unlock", "assign", "unassign"
+        "turn_on",
+        "turn_off",
+        "report",
+        "reboot",
+        "lock",
+        "unlock",
+        "assign",
+        "unassign",
+        "label",
     ]
     # Who started it: one person (`individual`, or a `reboot`'s two legs), a
     # bulk run (`all_on`, `all_off`), or juice itself (`overload`, `flipfix`).
@@ -657,6 +675,8 @@ RESPONSES: dict[str, Any] = {
     "PUT /api/v2/outlets/{plug_id}/game": RelabelStarted,
     "DELETE /api/v2/outlets/{plug_id}/game": RelabelStarted,
     "GET /api/v2/outlets/{plug_id}/game/preview": RelabelPlan,
+    "PUT /api/v2/outlets/{plug_id}/label": RelabelStarted,
+    "GET /api/v2/outlets/{plug_id}/label/preview": RelabelPlan,
     # 200, the machine as it now stands.
     "PUT /api/v2/machines/{asset_id}/lock": Machine,
     "DELETE /api/v2/machines/{asset_id}/lock": Machine,
@@ -680,4 +700,11 @@ UNION_NAMES: dict[str, str] = {"GET /api/v2/stream": "StreamFrame"}
 # Shapes no single route owns, which the schema carries all the same: the 200
 # of a write that had nothing to do, the error body every route can send, and
 # the request bodies the app builds.
-SHARED: list[Any] = [AlreadyThere, ErrorBody, FloorMapEdit, StripNameEdit, OutletGameEdit]
+SHARED: list[Any] = [
+    AlreadyThere,
+    ErrorBody,
+    FloorMapEdit,
+    StripNameEdit,
+    OutletGameEdit,
+    OutletLabelEdit,
+]

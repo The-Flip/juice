@@ -180,7 +180,7 @@ December 2026:
 - **FlipFix's location.** FlipFix keeps one ("Workshop", "Storage"); juice
   could set it when a game comes off the floor, but that is FlipFix's to own.
 - **Relabelling an outlet that isn't a game's**, e.g. naming a spare
-  "West Neon". Out of scope here; the Kasa app still does it.
+  "West Neon". Built as step 8, below.
 - **History.** A move closes the old assignment and opens the new one, so
   past readings stay with the game that was plugged in at the time. Calibration
   and the overload baseline are per game and follow it; the overload window
@@ -455,7 +455,25 @@ the name had to be shortened, the strip can't be reached (buttons disabled).
     other test reads, so they run as a project of their own after the rest,
     one at a time, and put back what they change.
 
+### 8. Naming an outlet with no game
+
+Added in December 2026, for the museum's signs: names only, no sign as a
+thing of its own.
+
+- **Server:** `PUT /api/v2/outlets/{plug_id}/label` `{label}` and
+  `GET …/label/preview?label=`, `control_power`. The name is trimmed;
+  empty writes `Unused`; over 32 bytes is refused, not cut, since someone
+  chose it; a name with an asset tag in it is refused, since it would put a
+  game on the outlet; an outlet with a game is refused (`outlet_taken`). It
+  runs as a change of `kind` `label` (one write, `action` `label`), with
+  `asset_id` and `name` null, and leaves a `label` audit row.
+- **App:** an open outlet's sheet has **Name this outlet** beside Put a
+  game: one field, starting from what the label says when it says
+  something, then the usual question from the preview ("Name Row 6, outlet
+  3 “East Neon”?", or "Mark … unused?") and the change as it goes. A
+  naming moves no game, so no `assignments` frame follows it: the app reads
+  the strips again whenever a change ends.
+
 ### Not in this plan
 
-- Labelling an outlet that isn't a game's ("West Neon"); the Kasa app does it.
 - Setting FlipFix's location when a game comes off the floor.

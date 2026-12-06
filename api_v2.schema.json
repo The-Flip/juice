@@ -620,6 +620,7 @@
         "action": {
           "enum": [
             "assign",
+            "label",
             "unassign"
           ]
         },
@@ -685,6 +686,7 @@
         "action": {
           "enum": [
             "assign",
+            "label",
             "unassign"
           ]
         },
@@ -1294,6 +1296,20 @@
       "title": "OutletGameEdit",
       "type": "object"
     },
+    "OutletLabelEdit": {
+      "additionalProperties": false,
+      "description": "`PUT /api/v2/outlets/{plug_id}/label`'s body: the name, as typed; empty\nmarks the outlet `Unused`.",
+      "properties": {
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "title": "OutletLabelEdit",
+      "type": "object"
+    },
     "OutletList": {
       "additionalProperties": false,
       "properties": {
@@ -1450,6 +1466,7 @@
         "action": {
           "enum": [
             "assign",
+            "label",
             "lock",
             "reboot",
             "report",
@@ -1615,19 +1632,34 @@
     },
     "Relabel": {
       "additionalProperties": false,
-      "description": "A game put on an outlet (`put`), or taken off one (`free`), by writing\nlabels in order, the game's old outlet cleared first.",
+      "description": "A game put on an outlet (`put`), or taken off one (`free`), by writing\nlabels in order, the game's old outlet cleared first; or an outlet with no\ngame named (`label`).",
       "properties": {
         "asset_id": {
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "kind": {
           "enum": [
             "free",
+            "label",
             "put"
           ]
         },
         "name": {
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "plug_id": {
           "type": "integer"
@@ -2224,6 +2256,9 @@
     "GET /api/v2/outlets/{plug_id}/game/preview": {
       "$ref": "#/$defs/RelabelPlan"
     },
+    "GET /api/v2/outlets/{plug_id}/label/preview": {
+      "$ref": "#/$defs/RelabelPlan"
+    },
     "GET /api/v2/power-events": {
       "$ref": "#/$defs/PowerEventList"
     },
@@ -2258,6 +2293,9 @@
       "$ref": "#/$defs/Machine"
     },
     "PUT /api/v2/outlets/{plug_id}/game": {
+      "$ref": "#/$defs/RelabelStarted"
+    },
+    "PUT /api/v2/outlets/{plug_id}/label": {
       "$ref": "#/$defs/RelabelStarted"
     },
     "PUT /api/v2/strips/{device_id}/name": {

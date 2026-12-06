@@ -2085,7 +2085,7 @@ class Store:
         whichever outlet that machine was assigned to at the time — a machine's history, across moves, and not the history
         of the machines that were on its outlet before it.
         `locks`: False leaves out `lock` and `unlock` rows, and the label writes'
-        `assign` and `unassign`, for the old pages, which know only switching.
+        `assign`, `unassign` and `label`, for the old pages, which know only switching.
         """
         conditions: list[str] = []
         params: list[object] = []
@@ -2099,7 +2099,7 @@ class Store:
             conditions.append("COALESCE(pe.asset_id, m.asset_id) = ?")
             params.append(asset_id)
         if not locks:
-            conditions.append("pe.action NOT IN ('lock', 'unlock', 'assign', 'unassign')")
+            conditions.append("pe.action NOT IN ('lock', 'unlock', 'assign', 'unassign', 'label')")
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         params.append(limit)
         rows = self._conn.execute(

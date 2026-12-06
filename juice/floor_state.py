@@ -62,21 +62,23 @@ class LabelStep:
     plug_id: int
     before: str
     after: str
-    action: str  # 'assign' | 'unassign'
+    action: str  # 'assign' | 'unassign' | 'label'
     phase: str = "waiting"
     error: str | None = None
 
 
 @dataclass
 class Relabel:
-    """A game put on an outlet or taken off one, by writing Kasa labels
-    (`juice.relabel`). One runs at a time for the whole floor."""
+    """A game put on an outlet or taken off one, or an outlet with no game
+    named, by writing Kasa labels (`juice.relabel`). One runs at a time for
+    the whole floor."""
 
     id: str
-    kind: str  # 'put' | 'free'
-    asset_id: str
-    name: str
-    # The outlet asked about: the one the game goes on, or comes off.
+    kind: str  # 'put' | 'free' | 'label'
+    # The game; None when naming an outlet, which has none.
+    asset_id: str | None
+    name: str | None
+    # The outlet asked about: the one the game goes on, or comes off, or is named.
     plug_id: int
     started_at: datetime
     started_by: str

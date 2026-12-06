@@ -11,32 +11,59 @@ import { relabelRefusalText, type Change, type MapLine } from '@/domain/relabels
 import { untilRelabelEnds, useFloor } from '@/floor/store'
 
 const gamePath = (plugId: number) => `/api/v2/outlets/${plugId}/game`
+const labelPath = (plugId: number) => `/api/v2/outlets/${plugId}/label`
 
 /** What a change would write now. Never kept: the floor moves. */
 export function relabelPreviewQuery(change: Change) {
-  const query = change.kind === 'put' ? `?asset_id=${encodeURIComponent(change.assetId)}` : ''
   return queryOptions({
-    queryKey: ['relabel-preview', change.kind, change.plugId, change.assetId],
-    queryFn: ({ signal }) => getJson<RelabelPlan>(`${gamePath(change.plugId)}/preview${query}`, { signal }),
+    queryKey: ['relabel-preview', change],
+    queryFn: ({ signal }) => getJson<RelabelPlan>(previewPath(change), { signal }),
     staleTime: 0,
     gcTime: 0,
     retry: false,
   })
 }
 
+function previewPath(change: Change): string {
+  switch (change.kind) {
+    case 'put':
+      return `${gamePath(change.plugId)}/preview?asset_id=${encodeURIComponent(change.assetId)}`
+    case 'free':
+      return `${gamePath(change.plugId)}/preview`
+    case 'label':
+      return `${labelPath(change.plugId)}/preview?label=${encodeURIComponent(change.label)}`
+    default: {
+      const unknown: never = change
+      throw new Error(`unknown change: ${JSON.stringify(unknown)}`)
+    }
+  }
+}
+
 /**
  * Sends a change. The change as it started, or null when there was nothing
- * to do (the game already there, the outlet already free). Throws an ApiError
- * when refused.
+ * to do (the game already there, the outlet already free or so named).
+ * Throws an ApiError when refused.
  */
 export async function sendChange(change: Change): Promise<Relabel | null> {
-  const response =
-    change.kind === 'put'
-      ? await sendJson('PUT', gamePath(change.plugId), { asset_id: change.assetId })
-      : // The game confirmed, not one put there since: juice refuses if it has changed.
-        await sendJson('DELETE', `${gamePath(change.plugId)}?asset_id=${encodeURIComponent(change.assetId)}`)
+  const response = await send(change)
   if (response.status !== 202) return null
   return ((await response.json()) as RelabelStarted).relabel
+}
+
+function send(change: Change): Promise<Response> {
+  switch (change.kind) {
+    case 'put':
+      return sendJson('PUT', gamePath(change.plugId), { asset_id: change.assetId })
+    case 'free':
+      // The game confirmed, not one put there since: juice refuses if it has changed.
+      return sendJson('DELETE', `${gamePath(change.plugId)}?asset_id=${encodeURIComponent(change.assetId)}`)
+    case 'label':
+      return sendJson('PUT', labelPath(change.plugId), { label: change.label })
+    default: {
+      const unknown: never = change
+      throw new Error(`unknown change: ${JSON.stringify(unknown)}`)
+    }
+  }
 }
 
 /**
@@ -78,7 +105,7 @@ export function useSendChange(onSent: (relabel: Relabel | null, change: Change) 
     onSuccess: (relabel, { change, offMap }) => {
       if (relabel) useFloor.getState().takeRelabel(relabel)
       onSent(relabel, change)
-      if (relabel && offMap) void offTheMap(relabel, change.assetId)
+      if (relabel && offMap && change.kind === 'free') void offTheMap(relabel, change.assetId)
     },
     onError: (error: unknown) => {
       // The refusal names the change already going: show that one too.

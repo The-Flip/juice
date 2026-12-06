@@ -9,7 +9,7 @@ import { Header } from '@/components/Header'
 import { LoadError } from '@/components/LoadError'
 import { ActionsPanel } from '@/components/GameActions'
 import { OutletPanel } from '@/components/OutletActions'
-import { ChangeStatus, ConfirmChangeView, MoveList, OutletLabelPanel, PutList, RelabelLineView, type Asked } from '@/components/OutletChanges'
+import { ChangeStatus, ConfirmChangeView, MoveList, NameOutlet, OutletLabelPanel, PutList, RelabelLineView, type Asked } from '@/components/OutletChanges'
 import { GameRow } from '@/components/GameRow'
 import { SearchField, SearchResults, SortMenu } from '@/components/GameSearch'
 import { GameStatus } from '@/components/GameStatus'
@@ -170,6 +170,11 @@ export function States() {
         <Example label="put a game on an open outlet: on no outlet, then on one">
           <SheetBox>
             <PutList outlet={CHANGE_STRIPS[0]!.outlets[1]!} strips={CHANGE_STRIPS} map={CHANGE_MAP} mapError={null} onBack={ignore} onChoose={ignore} />
+          </SheetBox>
+        </Example>
+        <Example label="name an outlet with no game: from what its label says">
+          <SheetBox>
+            <NameOutlet outlet={CHANGE_STRIPS[0]!.outlets[2]!} strips={CHANGE_STRIPS} onBack={ignore} onNext={ignore} />
           </SheetBox>
         </Example>
         {CONFIRM_EXAMPLES.map(([label, change, asked, refusal]) => (
@@ -627,6 +632,24 @@ const CONFIRM_EXAMPLES: [string, Change, Asked, string | null][] = [
   ['refused before asking', MOVE_INDY, { kind: 'refused', text: 'Sam is already moving Comet. Try again when that’s done.', retrying: false }, null],
   ['refused when sent', MOVE_INDY, { kind: 'plan', plan: { writes: [UNASSIGN_INDY, ASSIGN_INDY], shortened: true } }, 'Cyclone is on this outlet now. Take it off first.'],
   ['nothing to do', MOVE_INDY, { kind: 'plan', plan: { writes: [], shortened: false } }, null],
+  [
+    'naming an outlet',
+    { kind: 'label', plugId: 33, label: 'East Neon' },
+    { kind: 'plan', plan: { writes: [{ plug_id: 33, device_id: 'DC', outlet: 3, before: 'West Neon', after: 'East Neon', action: 'label' }], shortened: false } },
+    null,
+  ],
+  [
+    'marking an outlet unused',
+    { kind: 'label', plugId: 33, label: '' },
+    { kind: 'plan', plan: { writes: [{ plug_id: 33, device_id: 'DC', outlet: 3, before: 'West Neon', after: 'Unused', action: 'label' }], shortened: false } },
+    null,
+  ],
+  [
+    'a name refused',
+    { kind: 'label', plugId: 33, label: 'M0042 sign' },
+    { kind: 'refused', text: 'juice refused: “M0042 sign” has an asset id in it, which would put a game on this outlet: use Put a game on this outlet for that', retrying: false },
+    null,
+  ],
 ]
 
 const MAP_LINE_EXAMPLES: [string, MapLine][] = [
@@ -659,6 +682,20 @@ function sentExamples(): [string, HeardRelabel][] {
     ],
     ['failed first: nothing changed', { heard: 'live', relabel: relabel('failed', [label(UNASSIGN_INDY, 'failed', 'refused'), label(ASSIGN_INDY, 'not_sent')]) }],
     ['track of it lost', { heard: 'lost', relabel: relabel('running', [label(UNASSIGN_INDY, 'pending'), label(ASSIGN_INDY, 'waiting')]) }],
+    [
+      'an outlet named',
+      {
+        heard: 'live',
+        relabel: {
+          ...relabel('done', [{ plug_id: 33, device_id: 'DC', outlet: 3, before: 'West Neon', after: 'East Neon', action: 'label', phase: 'done', error: null }]),
+          kind: 'label',
+          asset_id: null,
+          name: null,
+          plug_id: 33,
+          shortened: false,
+        },
+      },
+    ],
   ]
 }
 

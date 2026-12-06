@@ -164,6 +164,16 @@ describe('recentEntries', () => {
     ).toEqual(['Sam put this on an outlet', 'You took this off its outlet'])
   })
 
+  it('says who named an outlet, for when outlets have a history of their own', () => {
+    expect(
+      texts([
+        event({ action: 'label', message: 'East Neon' }),
+        event({ action: 'label', message: 'Unused', actor: 'dana@example.org' }),
+        event({ action: 'label', result: 'error', error: 'label refused' }),
+      ]),
+    ).toEqual(['Sam named this outlet “East Neon”', 'You marked this outlet unused', 'Sam couldn’t name this outlet: label refused'])
+  })
+
   it('makes one entry of a move’s two outlets', () => {
     // Newest first: the new outlet's label, then the old one cleared, one change.
     const onto = event({ action: 'assign', operation_id: 'r1', plug_id: 22, message: 'Whirlwind - M0021' })
