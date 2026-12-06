@@ -1,0 +1,102 @@
+"""The labels juice writes to outlets, and the writes a change makes.
+
+The Kasa label is what assigns a game to an outlet (`collector_tap.apply_devices`
+reads the asset tag out of it), so moving, freeing and filling an outlet are
+label writes (docs/app-v2/outlet_assignment.md). This module decides what to
+write and in what order; `juice.relabel` writes it.
+
+Pure, so the rules are tested without a strip:
+
+- A game's label is `<name> - <asset id>`, the form every assigned outlet
+  already has, with the name as the map's tiles show it.
+- The name is cut, never the tag, to `LABEL_MAX`, which is what an HS300
+  outlet keeps.
+- A move clears the old outlet first: if the second write fails the game is on
+  no outlet, which is honest; the other order leaves it on two.
+- A freed outlet is labelled `Unused`, as most spare outlets already are.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Literal
+
+from juice.identity import ASSET_TAG_RE
+
+# The longest label an HS300 outlet keeps, measured on bumper in December 2026:
+# 33 characters is refused with err_code -41 "string is too long". Counted here
+# in UTF-8 bytes, which is never fewer than the characters, since only plain
+# letters were measured.
+LABEL_MAX = 32
+
+UNUSED = "Unused"
+
+_SEPARATOR = " - "
+
+
+@dataclass(frozen=True)
+class LabelWrite:
+    """One outlet's label, before and after. `assign` puts a game on it,
+    `unassign` takes one off: the audit row it leaves."""
+
+    plug_id: int
+    before: str
+    after: str
+    action: Literal["assign", "unassign"]
+
+
+def tile_name(name: str) -> str:
+    """A name without a leading "The" or anything in brackets, as the floor
+    map's tiles show it (`trimmed` in app/src/domain/floorMap.ts)."""
+    name = re.sub(r"^The\s+", "", name)
+    name = re.sub(r"\s*\([^)]*\)", "", name)
+    return name.strip()
+
+
+def game_label(asset_id: str, name: str, short_name: str | None) -> tuple[str, bool]:
+    """The label that puts a game on an outlet, and whether its name was cut.
+
+    A name with a tag of its own in it ("M1 Abrams") is left out: the roster
+    takes the first tag in a label, which would be the wrong game.
+    """
+    shown = tile_name(short_name or name)
+    if not shown or ASSET_TAG_RE.search(shown):
+        return asset_id, False
+    room = LABEL_MAX - len((_SEPARATOR + asset_id).encode())
+    cut = _cut(shown, room)
+    if not cut:
+        return asset_id, True
+    return f"{cut}{_SEPARATOR}{asset_id}", cut != shown
+
+
+def _cut(text: str, room: int) -> str:
+    """`text` in at most `room` UTF-8 bytes, whole characters only, without a
+    trailing space."""
+    encoded = text.encode()
+    if len(encoded) <= room:
+        return text
+    return encoded[: max(room, 0)].decode(errors="ignore").rstrip()
+
+
+def writes_to_put(
+    plugs: Mapping[int, tuple[str, str, str]],
+    assignments: Mapping[int, tuple[str, str, int | None]],
+    plug_id: int,
+    asset_id: str,
+    label: str,
+) -> list[LabelWrite]:
+    """The writes that put `asset_id` on `plug_id`: every outlet it is on now
+    cleared first, then this one labelled."""
+    cleared = [
+        LabelWrite(other, plugs[other][2], UNUSED, "unassign")
+        for other, (_name, tag, _year) in sorted(assignments.items())
+        if tag == asset_id and other != plug_id and other in plugs
+    ]
+    return [*cleared, LabelWrite(plug_id, plugs[plug_id][2], label, "assign")]
+
+
+def writes_to_free(plugs: Mapping[int, tuple[str, str, str]], plug_id: int) -> list[LabelWrite]:
+    """The write that takes the game off `plug_id`."""
+    return [LabelWrite(plug_id, plugs[plug_id][2], UNUSED, "unassign")]

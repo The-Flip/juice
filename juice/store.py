@@ -106,7 +106,9 @@ CREATE TABLE IF NOT EXISTS power_events (
     result       VARCHAR   NOT NULL,
     error        VARCHAR,
     lock_mode    VARCHAR,  -- a `lock` row: which way; NULL on every other row
-    message      VARCHAR   -- a `lock` row: its message, if it had one
+    message      VARCHAR,  -- a `lock` row: its message, if it had one
+    asset_id     VARCHAR   -- an `assign`/`unassign` row: the game, which an
+                           -- assign that failed was never assigned to the outlet
 );
 
 CREATE TABLE IF NOT EXISTS hourly_usage (
@@ -348,7 +350,7 @@ def _migrate(conn: duckdb.DuckDBPyConnection) -> None:
             conn.execute(f"ALTER TABLE machines ADD COLUMN {column} {kind}")
 
     event_cols = {row[1] for row in conn.execute("PRAGMA table_info('power_events')").fetchall()}
-    for column in ("lock_mode", "message"):
+    for column in ("lock_mode", "message", "asset_id"):
         if event_cols and column not in event_cols:
             conn.execute(f"ALTER TABLE power_events ADD COLUMN {column} VARCHAR")
 
@@ -2033,20 +2035,36 @@ class Store:
         error: str | None = None,
         lock_mode: str | None = None,
         message: str | None = None,
+        asset_id: str | None = None,
     ) -> int:
         """Insert a power audit-log row and return its event_id.
 
         `lock_mode` and `message` belong to a `lock` row: which way, and why.
+        `asset_id` names the game of an `assign` or `unassign` row (with its
+        label as `message`): such a row is about that game whatever the outlet
+        held at the time, and an `assign` that failed left it holding nothing.
         """
         row = self._conn.execute(
             """
             INSERT INTO power_events
                 (event_id, ts, plug_id, action, source, operation_id, actor, result, error,
-                 lock_mode, message)
-            VALUES (nextval('power_event_id_seq'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 lock_mode, message, asset_id)
+            VALUES (nextval('power_event_id_seq'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             RETURNING event_id
             """,
-            [ts, plug_id, action, source, operation_id, actor, result, error, lock_mode, message],
+            [
+                ts,
+                plug_id,
+                action,
+                source,
+                operation_id,
+                actor,
+                result,
+                error,
+                lock_mode,
+                message,
+                asset_id,
+            ],
         ).fetchone()
         return int(row[0])
 
@@ -2063,11 +2081,11 @@ class Store:
         `before`: if given, only events with event_id strictly less than this are returned —
         used for cursor-style pagination back through history.
         `plug_id`: if given, restrict to events for that outlet.
-        `asset_id`: if given, restrict to events on whichever outlet that machine was
-        assigned to at the time — a machine's history, across moves, and not the history
+        `asset_id`: if given, restrict to that machine's label rows, and to events on
+        whichever outlet that machine was assigned to at the time — a machine's history, across moves, and not the history
         of the machines that were on its outlet before it.
-        `locks`: False leaves out `lock` and `unlock` rows, for the old pages, which
-        know only switching.
+        `locks`: False leaves out `lock` and `unlock` rows, and the label writes'
+        `assign` and `unassign`, for the old pages, which know only switching.
         """
         conditions: list[str] = []
         params: list[object] = []
@@ -2078,10 +2096,10 @@ class Store:
             conditions.append("pe.plug_id = ?")
             params.append(plug_id)
         if asset_id is not None:
-            conditions.append("m.asset_id = ?")
+            conditions.append("COALESCE(pe.asset_id, m.asset_id) = ?")
             params.append(asset_id)
         if not locks:
-            conditions.append("pe.action NOT IN ('lock', 'unlock')")
+            conditions.append("pe.action NOT IN ('lock', 'unlock', 'assign', 'unassign')")
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         params.append(limit)
         rows = self._conn.execute(
@@ -2090,14 +2108,16 @@ class Store:
                    pe.operation_id, pe.actor, pe.result, pe.error,
                    pe.lock_mode, pe.message,
                    p.alias AS plug_alias,
-                   m.name  AS machine_name,
-                   m.asset_id AS machine_asset_id
+                   COALESCE(lm.name, m.name) AS machine_name,
+                   COALESCE(pe.asset_id, m.asset_id) AS machine_asset_id
             FROM power_events pe
             LEFT JOIN plugs p ON p.plug_id = pe.plug_id
             LEFT JOIN assignments a
                    ON a.plug_id = pe.plug_id
                   AND a.assigned_from <= pe.ts
                   AND (a.assigned_until IS NULL OR a.assigned_until > pe.ts)
+            -- A label row names its own game; every other row, the outlet's then.
+            LEFT JOIN machines lm ON lm.asset_id = pe.asset_id
             LEFT JOIN machines m ON m.machine_id = a.machine_id
             {where}
             ORDER BY pe.event_id DESC

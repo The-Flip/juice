@@ -107,10 +107,15 @@ assignments(plug_id, machine_id, assigned_from, assigned_until)
 `assigned_until IS NULL` ⇒ the current binding. History is retained so past readings
 can be attributed to the machine that was actually plugged in at the time.
 
-**There is no manual assignment UI, by design.** The roster projection extracts an
-asset tag matching `M\d+` from the Kasa outlet alias and matches it to a FlipFix
-machine (`collector_tap.apply_devices`). To reassign, you relabel the outlet in the
-Kasa app; tap notices on its next device sweep and re-sends its roster. A machine that moved leaves a stale open assignment
+**The Kasa outlet alias is the only thing that assigns.** The roster projection
+extracts an asset tag matching `M\d+` from the alias and matches it to a FlipFix
+machine (`collector_tap.apply_devices`). To reassign, the outlet is relabelled:
+in the Kasa app, after which tap notices on its next device sweep and re-sends
+its roster, or from the web app, which writes the label through tap
+(`PUT`/`DELETE /api/v2/outlets/{plug_id}/game`, `juice/relabel.py`) and applies
+it as soon as tap says the strip took it. There is still no assignment kept
+apart from the label: the app writes the label, never a competing mapping, so
+the Kasa app and juice always agree. A machine that moved leaves a stale open assignment
 on the old (now offline) outlet, which `handle_machines` suppresses when the same
 machine also appears on an online outlet.
 

@@ -320,15 +320,15 @@ change. The answer is **200 with the map** as a read now gives it, new
 Every frame carries `seq` and `type`.
 
 ```text
-data: {"seq":1,"type":"hello","epoch":"4efb68a9…","current_operation":null}
+data: {"seq":1,"type":"hello","epoch":"4efb68a9…","current_operation":null,"current_relabel":null,"infrastructure":[]}
 data: {"seq":2,"type":"reading_tick","machines":[…]}
 ```
 
 **`hello`** arrives first. `epoch` identifies the server process: a different
 epoch on reconnect means sequence numbers restarted and you should full-resync.
-It also carries `current_operation` and `infrastructure` (§4's list of what
-juice can't reach) as they stand when you join; both are empty for anonymous
-subscribers.
+It also carries `current_operation`, `current_relabel` (§6, "Outlets") and
+`infrastructure` (§4's list of what juice can't reach) as they stand when you
+join; all three are empty for anonymous subscribers.
 
 **`reading_tick`** — one entry per machine:
 
@@ -375,13 +375,29 @@ read the strip again. Signed-in subscribers only.
 ```
 
 **`assignments`** — a game was put on an outlet or taken off one, however it
-happened (an outlet relabelled in the Kasa app, today). It carries nothing:
+happened: an outlet relabelled in the Kasa app, or by juice (§6, "Outlets"). It carries nothing:
 read again whatever you show of the wiring (`/strips`, `/outlets`, and a
 machine's `plug_id`, `strip` and `outlet`). Signed-in subscribers only. Sent
 once per change of roster, and not when a roster changes no game.
 
 ```json
 {"seq": 15, "type": "assignments"}
+```
+
+**`relabel`** — a game being put on an outlet or taken off one (§6,
+"Outlets"), whole: as it starts, as each label is sent (which also shows the
+one before it done), and as it ends. Replace what you hold by `relabel_id`.
+Signed-in subscribers only, since it names who started it.
+
+```json
+{"seq": 16, "type": "relabel", "relabel": {"relabel_id": "9f2c…", "kind": "put",
+ "state": "running", "asset_id": "M0003", "name": "Comet", "plug_id": 12,
+ "shortened": false, "started_at": "…", "started_by": "dana@example.org",
+ "writes": [
+   {"plug_id": 4, "device_id": "8006…", "outlet": 1, "before": "Comet - M0003",
+    "after": "Unused", "action": "unassign", "phase": "done", "error": null},
+   {"plug_id": 12, "device_id": "8006…", "outlet": 3, "before": "Unused",
+    "after": "Comet - M0003", "action": "assign", "phase": "pending", "error": null}]}}
 ```
 
 **`resync_required`** — you fell behind and events were dropped. Refetch
@@ -425,8 +441,8 @@ resyncs — a client resyncing every second is what overflowed the queue.
 
 Anonymous subscribers receive `hello`, `reading_tick`, `lock` (without
 `locked_by`), `floor_map` and `resync_required` only. Command and operation
-traffic names people, and `infrastructure`, `strip` and `assignments` are
-about the wiring.
+traffic names people, and so does a relabel; `infrastructure`, `strip` and
+`assignments` are about the wiring.
 
 ---
 
@@ -489,6 +505,53 @@ command's `plug_id` is this outlet.
 - Refusals: 400 `bad_request` (a `plug_id` that isn't a number, or `on` not a
   boolean), 404 `unknown_outlet`, 409 `not_controllable` (no tap connected,
   or an outlet tap does not report), `machine_locked`, `command_in_flight`.
+
+### `PUT /api/v2/outlets/{plug_id}/game` — body `{"asset_id": "M0003"}`
+### `DELETE /api/v2/outlets/{plug_id}/game`
+### `GET /api/v2/outlets/{plug_id}/game/preview[?asset_id=M0003]`
+
+Putting a game on an outlet, moving it there from wherever it is, and taking
+a game off the floor. Both need `control_power`. The Kasa label is what
+assigns a game, so these **write labels** through tap, and the assignment
+follows from the label as it does when someone relabels in the Kasa app. The
+client sends an outlet and an asset id; juice composes every label:
+
+- **A game's label** is `<name> - <asset id>`: FlipFix's short name, else its
+  name, without a leading "The" or anything in brackets (as the map's tiles
+  show it), cut short, never the tag, to the 32 bytes an HS300 outlet keeps
+  (`shortened` says it was). A name with a tag of its own in it is left out.
+- **A freed outlet** is labelled `Unused`.
+- **A move clears the old outlet first**, then labels the new one. If the
+  second write fails the game is on no outlet, which is honest and fixed by
+  trying again.
+
+`PUT` puts the game on an outlet with no game; `DELETE` takes this outlet's
+game off. Either answers **202** with `{"relabel": …}`, the `Relabel` the
+`relabel` frame carries (§5): its `writes` in order, each `waiting`, then
+`pending` with tap, then `done`, `failed` with an `error`, or `not_sent`
+because one before it failed. The relabel's `state` is `running`, then `done`
+or `failed`. On tap's ok juice applies the label itself, so `assignments`
+follows each write without waiting for tap's roster. Nothing to do (the game
+is already there; the outlet has no game) answers **200**
+`{"ok": true, "already": true}`.
+
+`preview` answers with what the same change would write now, and is refused
+as it would be: with `asset_id`, putting that game here; without, taking this
+outlet's game off. `{"writes": [...], "shortened": bool}`, each write without
+`phase` or `error`; no writes is nothing to do. Show it before sending.
+
+Refused before anything is written: 400 `bad_request` (no `asset_id`), 400
+`unknown_machine` (FlipFix doesn't know it), 404 `unknown_outlet`, 409
+`outlet_taken` (another game is on it; `detail.machine` says which: take it off
+first), 409 `not_controllable` (no tap connected, or an outlet the change
+writes can't be written now: its strip unreachable; `detail.plug_id`), 409
+`relabel_in_flight` (one change runs at a time for the whole floor;
+`detail.relabel` is the running one), 409 `command_in_flight` (a power
+command holds an outlet the change writes).
+
+Each write is a row in the audit log (§7): `assign` or `unassign`, with the
+label written as `message`, and the relabel's id as `operation_id`, so a
+move's two rows read as one.
 
 ### Locks
 
@@ -635,7 +698,12 @@ never changed.
 `power-events` is the audit log: `event_id`, `ts`, `action`, `source`, `result`
 (`ok`/`error`/`refused`), `actor`, `error`, `operation_id`, `machine`, and for
 an `action` of `lock`, `lock_mode` and `message` (null on every other row;
-`unlock` rows carry neither). A lock's `source` is `individual`, or `overload`
+`unlock` rows carry neither). An `assign` or `unassign` row (a label juice
+wrote, §6 "Outlets") carries the label written as `message`, its relabel's
+id as `operation_id`, and the relabel's game as `machine`, whatever the
+outlet held at the time: an `assign` that failed left it holding nothing, and
+the game's history still shows it. `asset_id` accepts any game FlipFix knows,
+on an outlet or not. A lock's `source` is `individual`, or `overload`
 for the lock an overload shutdown sets.
 Cursor-paginate on `next_before`; when it is `null` you have reached the end.
 An oversized `limit` is a 400, never a silent clamp. `asset_id` filters by

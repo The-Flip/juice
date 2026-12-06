@@ -48,6 +48,7 @@ V2_EVENT_TYPES = frozenset(
         "floor_map",
         "strip",
         "assignments",
+        "relabel",
     }
 )
 
@@ -89,6 +90,11 @@ def project(
         from juice.api.v2.operations import running_operation
 
         out["current_operation"] = None if public or state is None else running_operation(state)
+        # The relabel running as the subscriber joined, as the `relabel` frame
+        # sends it. Signed in only: it names who started it.
+        from juice.relabel import running_relabel
+
+        out["current_relabel"] = None if public or state is None else running_relabel(state)
         # The unreachable strips as they stand; an `infrastructure` frame
         # follows each time they change (juice/api/v2/infrastructure.py).
         out["infrastructure"] = (

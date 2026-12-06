@@ -389,7 +389,9 @@ one-time procedure — see the `juice-ops` skill.
 Machine → outlet assignment is driven entirely by the **Kasa outlet alias**: the
 roster projection extracts an asset tag (`M\d+`) from each outlet's alias and matches
 it to a FlipFix machine (`apply_devices` in `juice/collector_tap.py`, from tap's
-`devices` frame). There is no manual assignment — relabel the outlet to (re)assign.
+`devices` frame). There is no assignment kept apart from the label — relabel the
+outlet to (re)assign, in the Kasa app or through `/api/v2/outlets/{plug_id}/game`, which
+writes the label through tap (`juice/relabel.py`).
 The runbook for recovering after a machine moves to a different outlet is in the
 `juice-ops` skill.
 

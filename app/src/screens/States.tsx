@@ -406,7 +406,7 @@ export function States() {
         ))}
       </Section>
       <Section title="Recently">
-        <Example label="every kind of entry, across three lists of at most five">
+        <Example label="every kind of entry, across four lists of at most five">
           <Recently>
             <RecentList entries={recentEntries(eventExamples(now).slice(0, 5), 'dana@example.org')} now={now} />
           </Recently>
@@ -414,7 +414,10 @@ export function States() {
             <RecentList entries={recentEntries(eventExamples(now).slice(5, 11), 'dana@example.org')} now={now} />
           </Recently>
           <Recently>
-            <RecentList entries={recentEntries(eventExamples(now).slice(11), 'dana@example.org')} now={now} />
+            <RecentList entries={recentEntries(eventExamples(now).slice(11, 17), 'dana@example.org')} now={now} />
+          </Recently>
+          <Recently>
+            <RecentList entries={recentEntries(eventExamples(now).slice(17), 'dana@example.org')} now={now} />
           </Recently>
         </Example>
         <Example label="nothing yet, loading, couldn’t load">
@@ -625,8 +628,13 @@ function eventExamples(now: number): PowerEvent[] {
     { action: 'unlock' },
     { action: 'lock', lock_mode: 'off', source: 'overload', actor: 'system', message: 'Drew too much power: 812 W sustained against a 140 W baseline' },
     { source: 'overload', actor: 'system', error: '812W sustained vs 140W baseline' },
+    // Labels: a move (its two outlets, one change), one that failed, and a game put on an outlet.
+    { action: 'assign', operation_id: 'r1', plug_id: 2, message: 'Example - M0000' },
+    { action: 'unassign', operation_id: 'r1', message: 'Unused' },
+    { action: 'unassign', operation_id: 'r2', result: 'error', error: 'the strip did not answer (after 6 attempts)', message: 'Unused' },
+    { action: 'assign', operation_id: 'r3', actor: 'dana@example.org', message: 'Example - M0000' },
   ]
-  const ago = [2, 40, 40, 75, 60 * 6, 60 * 30, 60 * 50, 60 * 50, 60 * 24 * 9, 60 * 24 * 9, 60 * 24 * 400, 5, 60, 75, 90, 60 * 30, 60 * 30]
+  const ago = [2, 40, 40, 75, 60 * 6, 60 * 30, 60 * 50, 60 * 50, 60 * 24 * 9, 60 * 24 * 9, 60 * 24 * 400, 5, 60, 75, 90, 60 * 30, 60 * 30, 10, 10, 20, 30]
   return rows.map((row, i) => ({
     event_id: 100 - i,
     ts: minutesAgo(now, ago[i] ?? 0),

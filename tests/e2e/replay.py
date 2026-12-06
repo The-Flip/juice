@@ -39,7 +39,7 @@ import sys
 import time
 from collections import defaultdict
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from datetime import time as clock
 from pathlib import Path
@@ -344,14 +344,37 @@ class ReplayRelays:
     reports the new relay state and the server's command lifecycle confirms
     it -- the whole round trip a dashboard button takes, against a recording.
     The replayed *readings* are untouched; this is about the present tense.
+
+    `set_alias` does what the real poller does with a label: puts it in the
+    buffer's roster at once (`Buffer.set_alias`), and the uplink re-sends it.
+    The replayed sweeps then carry it instead of the recorded label
+    (`relabelled`), or the next roster would put the old one back.
     """
 
-    def __init__(self, health: Health) -> None:
+    def __init__(self, health: Health, buffer=None) -> None:
         self._health = health
+        self._buffer = buffer
         self.thrown: list[tuple[str, str, bool]] = []
         # (device_id, child_id) -> relay state the server asked for, which the
         # replayed sweeps must stop overwriting.
         self.overrides: dict[tuple[str, str], bool] = {}
+        # (device_id, child_id) -> label the server wrote, likewise.
+        self.labels: dict[tuple[str, str], str] = {}
+
+    def relabelled(self, sweeps: list[Sweep]) -> list[Sweep]:
+        """The sweeps with every label the server has written in place of the recorded one."""
+        if not self.labels:
+            return sweeps
+        return [
+            replace(
+                sweep,
+                outlets=[
+                    replace(o, alias=self.labels.get((sweep.device_id, o.child_id), o.alias))
+                    for o in sweep.outlets
+                ],
+            )
+            for sweep in sweeps
+        ]
 
     def find(self, device_id: str):
         entry = self._health.devices.get(device_id)
@@ -372,6 +395,16 @@ class ReplayRelays:
                 log.info(
                     "replay: relay %s/%s -> %s", device_id[:12], child_id, "on" if on else "off"
                 )
+
+            async def set_alias(self, child_id: str, alias: str) -> None:
+                outlet = entry.outlets.get(child_id)
+                if outlet is None:
+                    raise KeyError(f"no outlet {child_id} on {device_id}")
+                outlet.alias = alias
+                relays.labels[(device_id, child_id)] = alias
+                if relays._buffer is not None:
+                    await relays._buffer.set_alias(device_id, child_id, alias, datetime.now(UTC))
+                log.info("replay: label %s/%s -> %r", device_id[:12], child_id, alias)
 
         return _Poller()
 
@@ -436,7 +469,7 @@ async def replay(args: argparse.Namespace) -> int:
         uplink=UplinkConfig(url=args.url, token=args.token, enabled=True),
     )
     health = Health()
-    relays = ReplayRelays(health) if args.controllable else None
+    relays = ReplayRelays(health, buffer) if args.controllable else None
     uplink = Uplink(config, buffer, health, relays)
     # The Buffer does NOT start its own writer; production does it in
     # tap/supervise.py. Without this task nothing ever drains the submit queue,
@@ -455,6 +488,8 @@ async def replay(args: argparse.Namespace) -> int:
             if first_second is None:
                 first_second = second
             sweeps = to_sweeps(second + shift, live)
+            if relays is not None:
+                sweeps = relays.relabelled(sweeps)
             for sweep in sweeps:
                 buffer.submit(sweep)
                 since_flush += 1

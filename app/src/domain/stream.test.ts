@@ -3,7 +3,7 @@ import type { ReadingTick, StreamFrame, TickMachine } from '@/api/schema'
 import type { Game } from '@/domain/games'
 import { applyTick, follow, gamesNow, NEW_LINK, reconnectDelay, resyncDelay, withLive } from './stream'
 
-const hello = (seq: number, epoch = 'e1'): StreamFrame => ({ type: 'hello', seq, epoch, current_operation: null, infrastructure: [] })
+const hello = (seq: number, epoch = 'e1'): StreamFrame => ({ type: 'hello', seq, epoch, current_operation: null, current_relabel: null, infrastructure: [] })
 const resync = (seq: number): StreamFrame => ({ type: 'resync_required', seq })
 
 function tickGame(fields: Partial<TickMachine> = {}): TickMachine {

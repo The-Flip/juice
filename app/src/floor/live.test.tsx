@@ -24,7 +24,7 @@ const whirlwind: Game = {
   pending_command: null,
 }
 
-const hello: StreamFrame = { type: 'hello', seq: 1, epoch: 'e1', current_operation: null, infrastructure: [] }
+const hello: StreamFrame = { type: 'hello', seq: 1, epoch: 'e1', current_operation: null, current_relabel: null, infrastructure: [] }
 
 const offTick: StreamFrame = {
   type: 'reading_tick',

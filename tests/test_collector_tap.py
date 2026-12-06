@@ -325,3 +325,70 @@ class TestOneBadEntryDoesNotCostTheRest:
         )
         plug_id = store.ensure_plug(DEV, f"{DEV}00", "12345")
         assert state.plugs[plug_id] == (DEV, f"{DEV}00", "12345")
+
+
+class TestApplyLabel:
+    """A label juice wrote is applied on tap's ok, not when tap's roster next
+    carries it: the change shows at once, and the roster that follows agrees
+    (docs/app-v2/outlet_assignment.md, step 6)."""
+
+    MACHINES = {
+        "M0013": {"name": "Blackout", "year": 1980},
+        "M0003": {"name": "Comet", "year": 1985},
+    }
+
+    def _floor(self, store: Store, state) -> int:
+        state.flipfix_machines = dict(self.MACHINES)
+        apply_devices(
+            state,
+            store,
+            [_entry(f"{DEV}00", "Blackout - M0013", has_emeter=False)],
+            self.MACHINES,
+            datetime(2026, 12, 1, tzinfo=UTC),
+        )
+        return store.ensure_plug(DEV, f"{DEV}00", "Blackout - M0013", has_emeter=False)
+
+    def test_it_assigns_the_game_the_label_names(self, store: Store, state) -> None:
+        from juice.collector_tap import apply_label
+
+        plug_id = self._floor(store, state)
+        apply_label(state, store, plug_id, "Comet - M0003", datetime(2026, 12, 2, tzinfo=UTC))
+
+        assert state.plugs[plug_id] == (DEV, f"{DEV}00", "Comet - M0003")
+        assert state.assignments[plug_id] == ("Comet", "M0003", 1985)
+        assert state.plug_has_emeter[plug_id] is False, "what tap said about metering stays"
+        alias = store._conn.execute(
+            "SELECT alias FROM plugs WHERE plug_id = ?", [plug_id]
+        ).fetchone()[0]
+        assert alias == "Comet - M0003", "the store too: housekeeping reassigns from it"
+
+    def test_unused_takes_the_game_off(self, store: Store, state) -> None:
+        from juice.collector_tap import apply_label
+
+        plug_id = self._floor(store, state)
+        apply_label(state, store, plug_id, "Unused", datetime(2026, 12, 2, tzinfo=UTC))
+
+        assert plug_id not in state.assignments
+
+    def test_it_says_so_on_the_stream(self, store: Store, state) -> None:
+        import asyncio
+
+        from juice.collector_tap import apply_label
+
+        plug_id = self._floor(store, state)
+        queue: asyncio.Queue = asyncio.Queue()
+        state.event_subscribers.add(queue)
+        apply_label(state, store, plug_id, "Unused", datetime(2026, 12, 2, tzinfo=UTC))
+
+        assert queue.get_nowait() == {"type": "assignments"}
+
+    def test_the_plug_object_is_renamed(self, store: Store, state) -> None:
+        from juice.collector_tap import TapControl, TapPlug, apply_label
+
+        plug_id = self._floor(store, state)
+        plug = TapPlug(TapControl(), DEV, f"{DEV}00", "Blackout - M0013")
+        state.plug_objects[plug_id] = plug
+        apply_label(state, store, plug_id, "Unused", datetime(2026, 12, 2, tzinfo=UTC))
+
+        assert state.plug_objects[plug_id] is plug
+        assert plug.alias == "Unused"

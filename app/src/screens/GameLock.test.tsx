@@ -74,7 +74,7 @@ function serve({
 async function openPage(stream: ReturnType<typeof controlledStream>) {
   renderAt('/m/S0001')
   await screen.findByRole('heading', { level: 1, name: 'Junk Yard' })
-  act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null, infrastructure: [] }))
+  act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e1', current_operation: null, current_relabel: null, infrastructure: [] }))
 }
 
 function actions() {
@@ -206,7 +206,7 @@ describe('Locking a game', () => {
     // A re-read under way, which reaches juice before the lock does and answers after it.
     let answerOldRead: (game: Game) => void = () => undefined
     read = () => new Promise((resolve) => (answerOldRead = resolve))
-    act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e2', current_operation: null, infrastructure: [] }))
+    act(() => stream.send({ type: 'hello', seq: 1, epoch: 'e2', current_operation: null, current_relabel: null, infrastructure: [] }))
     await act(() => vi.advanceTimersByTimeAsync(5_000))
     // Any read from here on reaches juice after the lock.
     read = () => locked('dana@example.org')

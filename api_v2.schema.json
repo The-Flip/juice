@@ -411,11 +411,20 @@
             "on"
           ]
         },
+        "machine": {
+          "$ref": "#/$defs/EventMachine"
+        },
         "max_days": {
           "type": "integer"
         },
         "operation": {
           "$ref": "#/$defs/BulkOperation"
+        },
+        "plug_id": {
+          "type": "integer"
+        },
+        "relabel": {
+          "$ref": "#/$defs/Relabel"
         },
         "relay": {
           "anyOf": [
@@ -602,6 +611,115 @@
         "infrastructure"
       ],
       "title": "InfrastructureList",
+      "type": "object"
+    },
+    "LabelWrite": {
+      "additionalProperties": false,
+      "description": "A write of a running or finished relabel, and how it went: `waiting`\nto be sent, `pending` with tap, `done`, `failed` (with `error`), or\n`not_sent` because one before it failed.",
+      "properties": {
+        "action": {
+          "enum": [
+            "assign",
+            "unassign"
+          ]
+        },
+        "after": {
+          "type": "string"
+        },
+        "before": {
+          "type": "string"
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outlet": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "phase": {
+          "enum": [
+            "done",
+            "failed",
+            "not_sent",
+            "pending",
+            "waiting"
+          ]
+        },
+        "plug_id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "plug_id",
+        "device_id",
+        "outlet",
+        "before",
+        "after",
+        "action",
+        "phase",
+        "error"
+      ],
+      "title": "LabelWrite",
+      "type": "object"
+    },
+    "LabelWritePlan": {
+      "additionalProperties": false,
+      "description": "One outlet's Kasa label, before and after: `assign` puts a game on it,\n`unassign` takes one off (labelling it `Unused`).",
+      "properties": {
+        "action": {
+          "enum": [
+            "assign",
+            "unassign"
+          ]
+        },
+        "after": {
+          "type": "string"
+        },
+        "before": {
+          "type": "string"
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "outlet": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plug_id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "plug_id",
+        "device_id",
+        "outlet",
+        "before",
+        "after",
+        "action"
+      ],
+      "title": "LabelWritePlan",
       "type": "object"
     },
     "LockFrame": {
@@ -1162,6 +1280,20 @@
       "title": "Outlet",
       "type": "object"
     },
+    "OutletGameEdit": {
+      "additionalProperties": false,
+      "description": "`PUT /api/v2/outlets/{plug_id}/game`'s body.",
+      "properties": {
+        "asset_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "asset_id"
+      ],
+      "title": "OutletGameEdit",
+      "type": "object"
+    },
     "OutletList": {
       "additionalProperties": false,
       "properties": {
@@ -1317,11 +1449,13 @@
       "properties": {
         "action": {
           "enum": [
+            "assign",
             "lock",
             "reboot",
             "report",
             "turn_off",
             "turn_on",
+            "unassign",
             "unlock"
           ]
         },
@@ -1479,6 +1613,125 @@
       "title": "ReadingTick",
       "type": "object"
     },
+    "Relabel": {
+      "additionalProperties": false,
+      "description": "A game put on an outlet (`put`), or taken off one (`free`), by writing\nlabels in order, the game's old outlet cleared first.",
+      "properties": {
+        "asset_id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "free",
+            "put"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "plug_id": {
+          "type": "integer"
+        },
+        "relabel_id": {
+          "type": "string"
+        },
+        "shortened": {
+          "type": "boolean"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "started_by": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "done",
+            "failed",
+            "running"
+          ]
+        },
+        "writes": {
+          "items": {
+            "$ref": "#/$defs/LabelWrite"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "relabel_id",
+        "kind",
+        "state",
+        "asset_id",
+        "name",
+        "plug_id",
+        "shortened",
+        "started_at",
+        "started_by",
+        "writes"
+      ],
+      "title": "Relabel",
+      "type": "object"
+    },
+    "RelabelFrame": {
+      "additionalProperties": false,
+      "description": "A relabel, whole: as it starts, as each write is sent, and as it ends.\nSigned in only, since it names who started it.",
+      "properties": {
+        "relabel": {
+          "$ref": "#/$defs/Relabel"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "relabel"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "relabel"
+      ],
+      "title": "RelabelFrame",
+      "type": "object"
+    },
+    "RelabelPlan": {
+      "additionalProperties": false,
+      "description": "What a change would write if sent now; no writes is nothing to do.",
+      "properties": {
+        "shortened": {
+          "type": "boolean"
+        },
+        "writes": {
+          "items": {
+            "$ref": "#/$defs/LabelWritePlan"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "writes",
+        "shortened"
+      ],
+      "title": "RelabelPlan",
+      "type": "object"
+    },
+    "RelabelStarted": {
+      "additionalProperties": false,
+      "description": "202: the writes have started. Follow `relabel_id` on the stream.",
+      "properties": {
+        "relabel": {
+          "$ref": "#/$defs/Relabel"
+        }
+      },
+      "required": [
+        "relabel"
+      ],
+      "title": "RelabelStarted",
+      "type": "object"
+    },
     "ResyncRequired": {
       "additionalProperties": false,
       "description": "Events were dropped for this subscriber: re-read what you show.",
@@ -1530,6 +1783,9 @@
         },
         {
           "$ref": "#/$defs/AssignmentsFrame"
+        },
+        {
+          "$ref": "#/$defs/RelabelFrame"
         }
       ],
       "discriminator": {
@@ -1542,6 +1798,7 @@
           "lock": "#/$defs/LockFrame",
           "operation": "#/$defs/OperationFrame",
           "reading_tick": "#/$defs/ReadingTick",
+          "relabel": "#/$defs/RelabelFrame",
           "resync_required": "#/$defs/ResyncRequired",
           "strip": "#/$defs/StripFrame"
         },
@@ -1556,6 +1813,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/BulkOperation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "current_relabel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Relabel"
             },
             {
               "type": "null"
@@ -1585,6 +1852,7 @@
         "seq",
         "epoch",
         "current_operation",
+        "current_relabel",
         "infrastructure"
       ],
       "title": "StreamHello",
@@ -1923,6 +2191,9 @@
     "DELETE /api/v2/machines/{asset_id}/lock": {
       "$ref": "#/$defs/Machine"
     },
+    "DELETE /api/v2/outlets/{plug_id}/game": {
+      "$ref": "#/$defs/RelabelStarted"
+    },
     "GET /api/v2/floor-map": {
       "$ref": "#/$defs/FloorMap"
     },
@@ -1949,6 +2220,9 @@
     },
     "GET /api/v2/outlets/{plug_id}": {
       "$ref": "#/$defs/Outlet"
+    },
+    "GET /api/v2/outlets/{plug_id}/game/preview": {
+      "$ref": "#/$defs/RelabelPlan"
     },
     "GET /api/v2/power-events": {
       "$ref": "#/$defs/PowerEventList"
@@ -1982,6 +2256,9 @@
     },
     "PUT /api/v2/machines/{asset_id}/lock": {
       "$ref": "#/$defs/Machine"
+    },
+    "PUT /api/v2/outlets/{plug_id}/game": {
+      "$ref": "#/$defs/RelabelStarted"
     },
     "PUT /api/v2/strips/{device_id}/name": {
       "$ref": "#/$defs/Strip"

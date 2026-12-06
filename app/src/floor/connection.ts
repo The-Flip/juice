@@ -105,6 +105,9 @@ export function startFloorStream(
       commandEnded(frame.asset_id)
       requestResync()
     }
+    // A label change on the game, once it ends, adds to what was done to it,
+    // failed or not; a failed write sends no `assignments` to say so.
+    if (frame.type === 'relabel' && frame.relabel.state !== 'running') commandEnded(frame.relabel.asset_id)
     // Either changes what a game says of its outlet (its strip's name, or
     // which strip it is on): read the games again too.
     if (frame.type === 'strip' || frame.type === 'assignments') {

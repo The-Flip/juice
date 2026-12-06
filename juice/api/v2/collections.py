@@ -316,8 +316,10 @@ async def handle_power_events(request: web.Request) -> web.Response:
     if asset_id is not None:
         from juice.identity import resolve_asset
 
-        resolution = resolve_asset(request.app["floor_state"], asset_id)
-        if not resolution.found:
+        state = request.app["floor_state"]
+        # A game on no outlet has a history too: the move that failed and left
+        # it there, or the last time it was on the floor.
+        if not resolve_asset(state, asset_id).found and asset_id not in state.flipfix_machines:
             return errors.error(404, errors.UNKNOWN_MACHINE, f"no machine with asset id {asset_id}")
 
     # By machine, not by its outlet: a machine moved onto an outlet would
