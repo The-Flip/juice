@@ -144,6 +144,8 @@ class Uplink:
         # now rather than at the next tick: the operator's button settles on
         # the frame that shows the relay where they asked for it.
         self._live_now = asyncio.Event()
+        # Set by a command that wrote a label, so `_devices` re-sends the roster now.
+        self._roster_now = asyncio.Event()
         self._stop = asyncio.Event()
 
     # ---- lifecycle ----------------------------------------------------------
@@ -406,9 +408,15 @@ class Uplink:
         still costs exactly one frame per connection: the server upserts a plug
         per entry, and an unchanged roster every minute would be pointless write
         traffic on both sides.
+
+        A label tap wrote itself (`set_alias`) wakes it at once (`_roster_now`):
+        the server is waiting on that roster to confirm the command. One written
+        in the Kasa app still waits for the check.
         """
         while not ws.closed:
-            await asyncio.sleep(DEVICES_INTERVAL)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._roster_now.wait(), timeout=DEVICES_INTERVAL)
+            self._roster_now.clear()
             if ws.closed:
                 continue
             roster = await self._buffer.aliases()
@@ -743,8 +751,11 @@ class Uplink:
                 log.warning("uplink: command %s arrived after it expired; refusing", command_id)
                 return wire.command_result(command_id, "error", "expired")
 
-        if kind not in ("turn_on", "turn_off"):
+        if kind not in ("turn_on", "turn_off", "set_alias"):
             return wire.command_result(command_id, "error", f"unknown command kind {kind!r}")
+        alias = frame.get("alias")
+        if kind == "set_alias" and not isinstance(alias, str):
+            return wire.command_result(command_id, "error", "set_alias needs an alias")
         if self._pollers is None:
             return wire.command_result(command_id, "error", "no devices")
         poller = self._pollers.find(device_id)
@@ -753,10 +764,19 @@ class Uplink:
 
         log.info("uplink: command %s %s %s/%s", command_id, kind, device_id[:12], child_id)
         try:
-            await poller.set_relay(child_id, kind == "turn_on")
+            if kind == "set_alias":
+                await poller.set_alias(child_id, alias)
+            else:
+                await poller.set_relay(child_id, kind == "turn_on")
         except Exception as e:  # noqa: BLE001 — the failure belongs in the reply
             log.error("uplink: command %s failed: %s", command_id, e)
             return wire.command_result(command_id, "error", f"{type(e).__name__}: {e}")
+        if kind == "set_alias":
+            # The label is in the buffer's roster now: send it rather than wait
+            # up to a minute for `_devices` to notice. The server assigns games
+            # by it, and is waiting to see it to confirm this command.
+            self._roster_now.set()
+            return wire.command_result(command_id, "ok")
         # "ok" means the device accepted the call. Whether the relay actually
         # moved is settled by the next reading, on the server, where the
         # command's lifecycle lives -- so send that reading now.

@@ -25,7 +25,7 @@ import pytest
 pytest.importorskip("kasa", reason="install with: uv sync --extra tap")
 
 from tap.device import Family
-from tap.errors import DeviceAuthError, TransientError
+from tap.errors import DeviceAuthError, TapError, TransientError
 from tap.kasa_common import decode_alias, translate
 from tap.kasa_iot import IotPowerDevice
 from tap.kasa_smart import SmartPowerDevice
@@ -142,6 +142,33 @@ class TestSmartRelay:
         }
 
 
+class TestSmartAlias:
+    async def test_set_alias_sends_a_base64_nickname_to_the_child(self):
+        device, proto = _smart_device()
+        await device.set_alias("CHILD01", "Blackout - M0013")
+        (request,) = proto.requests
+        assert request["control_child"]["device_id"] == "CHILD01"
+        assert request["control_child"]["requestData"] == {
+            "method": "set_device_info",
+            "params": {"nickname": "QmxhY2tvdXQgLSBNMDAxMw=="},
+        }
+
+    async def test_a_single_plug_is_renamed_without_a_child(self):
+        device, proto = _smart_device()
+        proto.responses["set_device_info"] = {"set_device_info": {}}
+        await device.set_alias("", "Blackout - M0013")
+        (request,) = proto.requests
+        assert request == {"set_device_info": {"nickname": "QmxhY2tvdXQgLSBNMDAxMw=="}}
+
+    async def test_note_alias_updates_the_cached_label(self):
+        device, _ = _smart_device()
+        target = (await device.sweep()).outlets[0].child_id
+        device.note_alias(target, "Blackout - M0013")
+        assert (await device.sweep()).outlets[0].alias == "Blackout - M0013", (
+            "a label we wrote ourselves must not wait for the next refresh"
+        )
+
+
 # --- IOT ---------------------------------------------------------------------
 
 HS300_SYSINFO = {
@@ -250,6 +277,49 @@ class TestIotRelay:
         (request,) = proto.requests
         assert "context" not in request
         assert request["system"]["set_relay_state"] == {"state": 0}
+
+
+class TestIotAlias:
+    async def test_set_alias_scopes_to_the_child(self):
+        device, proto = _iot_device(HS300_SYSINFO)
+        await device.set_alias("CHILD00", "Blackout - M0013")
+        (request,) = proto.requests
+        assert request["context"]["child_ids"] == ["CHILD00"]
+        assert request["system"]["set_dev_alias"] == {"alias": "Blackout - M0013"}
+
+    async def test_a_single_plug_is_renamed_without_context_and_so_is_the_device(self):
+        """On a single plug the outlet's label is the device's: there is only one."""
+        device, proto = _iot_device(EP10_SYSINFO)
+        await device.set_alias("", "Duck Locker - M0037")
+        (request,) = proto.requests
+        assert "context" not in request
+        assert request["system"]["set_dev_alias"] == {"alias": "Duck Locker - M0037"}
+        device.note_alias("", "Duck Locker - M0037")
+        assert device.alias == "Duck Locker - M0037"
+
+    @pytest.mark.parametrize("child_id", ["CHILD00", ""])
+    async def test_a_label_the_strip_refuses_is_an_error_not_retried(self, child_id):
+        """python-kasa's protocol hands the reply back unchecked: an `err_code`
+        in it is the strip saying no, and must not be taken as written."""
+        device, proto = _iot_device(HS300_SYSINFO)
+        refusal = {"system": {"set_dev_alias": {"err_code": -3, "err_msg": "invalid argument"}}}
+        proto.responses["context" if child_id else "system"] = refusal
+        with pytest.raises(TapError, match="invalid argument") as raised:
+            await device.set_alias(child_id, "x" * 64)
+        assert not isinstance(raised.value, TransientError), "a refusal is not worth retrying"
+
+    async def test_note_alias_updates_the_cached_label(self):
+        device, _ = _iot_device(HS300_SYSINFO)
+        target = (await device.sweep()).outlets[1].child_id
+        device.note_alias(target, "Blackout - M0013")
+        assert (await device.sweep()).outlets[1].alias == "Blackout - M0013"
+
+    async def test_a_strip_keeps_its_own_name_when_an_outlet_is_renamed(self):
+        device, _ = _iot_device(HS300_SYSINFO)
+        sweep = await device.sweep()
+        before = device.alias
+        device.note_alias(sweep.outlets[0].child_id, "Blackout - M0013")
+        assert device.alias == before
 
 
 class TestUnitFallback:

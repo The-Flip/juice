@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import os
 import sqlite3
 import subprocess
@@ -283,6 +284,72 @@ class TestAliases:
         assert {a["alias"] for a in aliases} == {"outlet 0", "outlet 1"}
         rows = await buf.read_after(None)
         assert not hasattr(rows[0], "alias")
+
+    async def test_a_label_written_by_tap_is_in_the_roster_at_once(self, buf):
+        buf.submit(_sweep(BASE, n=2))
+        await buf.flush()
+        await buf.set_alias("DEV1", "DEV101", "Blackout - M0013", BASE + timedelta(seconds=1))
+        roster = {a["child_id"]: a["alias"] for a in await buf.aliases()}
+        assert roster == {"DEV100": "outlet 0", "DEV101": "Blackout - M0013"}
+
+    async def test_a_sweep_taken_before_the_label_was_written_does_not_put_the_old_one_back(
+        self, buf
+    ):
+        """A sweep begun before the write reads the old label, and can be
+        committed after it. Writing that back would send juice the old label,
+        then the new one at the next sweep: its game reassigned twice."""
+        buf.submit(_sweep(BASE, n=1))
+        await buf.flush()
+        await buf.set_alias("DEV1", "DEV100", "Blackout - M0013", BASE + timedelta(seconds=2))
+        buf.submit(_sweep(BASE + timedelta(seconds=1), n=1))
+        await buf.flush()
+        assert [a["alias"] for a in await buf.aliases()] == ["Blackout - M0013"]
+
+    async def test_a_sweep_stamped_in_the_same_millisecond_is_taken_as_before(self, buf):
+        """Both are stamped to the millisecond; one that shares the write's
+        may have begun before it, and one begun after reads the new label anyway."""
+        buf.submit(_sweep(BASE, n=1))
+        await buf.flush()
+        await buf.set_alias("DEV1", "DEV100", "Blackout - M0013", BASE + timedelta(seconds=1))
+        buf.submit(_sweep(BASE + timedelta(seconds=1), n=1))
+        await buf.flush()
+        assert [a["alias"] for a in await buf.aliases()] == ["Blackout - M0013"]
+
+    async def test_a_sweep_taken_after_it_is_believed(self, buf):
+        """Whatever the outlet says once the write is behind it is the truth: a
+        label written again in the Kasa app, say."""
+        buf.submit(_sweep(BASE, n=1))
+        await buf.flush()
+        await buf.set_alias("DEV1", "DEV100", "Blackout - M0013", BASE + timedelta(seconds=1))
+        buf.submit(_sweep(BASE + timedelta(seconds=2), n=1))
+        await buf.flush()
+        assert [a["alias"] for a in await buf.aliases()] == ["outlet 0"]
+
+    async def test_a_single_plug_relabelled_is_its_device_relabelled(self, buf):
+        """A plug's one outlet carries the device's own label: both change."""
+        plug = Sweep(
+            device_id="PLUG1",
+            ts=BASE,
+            device_alias="Duck Locker - M0037",
+            outlets=[
+                OutletReading(
+                    child_id="",
+                    alias="Duck Locker - M0037",
+                    relay_on=True,
+                    power_mw=None,
+                    voltage_mv=None,
+                    current_ma=None,
+                    energy_wh=None,
+                )
+            ],
+        )
+        buf.submit(plug)
+        await buf.flush()
+        await buf.set_alias("PLUG1", "", "Unused", BASE + timedelta(seconds=2))
+        buf.submit(dataclasses.replace(plug, ts=BASE + timedelta(seconds=1)))
+        await buf.flush()
+        (entry,) = await buf.aliases()
+        assert (entry["alias"], entry["device_alias"]) == ("Unused", "Unused")
 
     async def test_an_outlet_not_seen_for_a_week_leaves_the_roster(self, buf):
         """A replaced strip's outlets must not ride in every roster frame

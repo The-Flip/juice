@@ -342,6 +342,51 @@ class TestCommands:
             await poller.set_relay("X", True)
 
 
+class TestLabels:
+    async def test_set_alias_reaches_the_device_and_the_roster(self, buf):
+        """The label goes in the cached roster, so the next sweep reads it, and
+        in the buffer's, so the uplink can send it without waiting for one."""
+        health = Health()
+        device = FakeDevice(device_id="LBL1", host="10.0.0.21")
+        poller = _poller(device, buf, health)
+        poller.start()
+        try:
+            await wait_for(lambda: "LBL100" in health.devices.get("LBL1", _NO_DEVICE).outlets)
+            await buf.flush()
+            device.hang = True  # no sweep from here: only the command can say so
+            await poller.set_alias("LBL100", "Blackout - M0013")
+            assert device.alias_calls == [("LBL100", "Blackout - M0013")]
+            assert device.alias_state == {"LBL100": "Blackout - M0013"}
+            roster = {a["child_id"]: a["alias"] for a in await buf.aliases()}
+            assert roster["LBL100"] == "Blackout - M0013"
+            assert health.devices["LBL1"].outlets["LBL100"].alias == "Blackout - M0013"
+            assert health.devices["LBL1"].commands_ok == 1
+        finally:
+            await poller.stop()
+
+    async def test_a_label_the_strip_refused_is_counted_and_raised(self, buf):
+        health = Health()
+        device = FakeDevice(device_id="LBL2", host="10.0.0.22")
+        poller = _poller(device, buf, health)
+        poller.start()
+        try:
+            await wait_for(lambda: "LBL200" in health.devices.get("LBL2", _NO_DEVICE).outlets)
+            device.hang = True
+            device.fail_with = ValueError("label too long")
+            with pytest.raises(ValueError):
+                await poller.set_alias("LBL200", "x" * 64)
+            assert device.alias_state == {}
+            assert health.devices["LBL2"].commands_failed == 1
+            assert "label too long" in health.devices["LBL2"].last_command_error
+        finally:
+            await poller.stop()
+
+    async def test_set_alias_refuses_when_disconnected(self, buf):
+        poller = _poller(FakeDevice(host="10.0.0.23"), buf, Health())
+        with pytest.raises(ConnectionError):
+            await poller.set_alias("X", "Unused")
+
+
 class TestRefusalBeforeAdoption:
     """A device the poller refuses must not end up being polled anyway.
 

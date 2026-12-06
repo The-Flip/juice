@@ -36,6 +36,7 @@ uv run tap probe 192.168.2.134     # one sweep, with timings
 uv run tap devices                # LAN discovery + the resulting roster
 uv run tap bench                  # how much headroom the buffer has on this disk (never a live --buffer-dir)
 uv run tap relay 192.168.2.134:<child_id> --off   # the server-is-down escape hatch
+uv run tap alias 192.168.2.134:<child_id> "Blackout - M0013"   # label an outlet, and read it back
 uv run tap status                 # fetch a running tap's status as JSON
 ```
 
@@ -214,6 +215,19 @@ it had) leaves the roster that is *sent*. A replaced strip would otherwise ride
 in every roster frame forever, and after cutover the roster is the server's
 only input. The server's projection is additive, so an outlet forgotten early
 is re-learned on its next sweep and nothing is unassigned meanwhile.
+
+**A label tap writes is in the roster at once.** juice assigns games by
+outlet label, and can ask tap to write one (`set_alias`, beside `turn_on` and
+`turn_off`). The label is an opaque string here as everywhere: juice composes
+it. Once the strip accepts it, tap patches its cached roster (`note_alias`, as
+`note_relay` does for a switch), writes it into the buffer's `devices` table,
+and wakes the uplink to send the roster now rather than at its next minute's
+check: juice confirms the command by seeing the label. A sweep begun before
+the write read the old label and can be committed after it, so the buffer
+keeps the written one over any sweep stamped earlier (`Buffer.set_alias`);
+without that the label would go old, new, old, new, and the game with it. A
+label written in the Kasa app still arrives with the next sweep and the
+minute's check.
 
 **Backing off a parked device escalates: 1s, 2s, 5s, 15s, then 60s.** It used
 to be a flat 60 s, and eleven hours of real polling showed what that cost.

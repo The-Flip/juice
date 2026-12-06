@@ -37,7 +37,7 @@ from typing import Any
 
 from tap.config import Credentials
 from tap.device import Family, OutletReading, Sweep
-from tap.errors import DeviceAuthError, TransientError
+from tap.errors import DeviceAuthError, TapError, TransientError
 from tap.kasa_common import NO_RETRY, connect, translate
 
 log = logging.getLogger(__name__)
@@ -191,6 +191,19 @@ class IotPowerDevice:
                 child["state"] = int(on)
                 break
 
+    def note_alias(self, child_id: str, alias: str) -> None:
+        """Patch the cached roster after we relabel an outlet ourselves.
+
+        A single plug's one outlet is labelled with the device's own alias, so
+        that changes with it; a strip's outlet leaves the strip's name alone.
+        """
+        for child in self._roster or ():
+            if child.get("id", "") == child_id:
+                child["alias"] = alias
+                break
+        if not child_id:
+            self.alias = alias
+
     async def refresh_roster(self) -> None:
         """Re-read the outlet roster. See kasa_smart.refresh_roster."""
         # See kasa_smart.refresh_roster: the phase survives a failure.
@@ -250,6 +263,25 @@ class IotPowerDevice:
             await self._query(payload)
         except BaseException as e:
             raise translate(e) from e
+
+    async def set_alias(self, child_id: str, alias: str) -> None:
+        state: dict[str, Any] = {"system": {"set_dev_alias": {"alias": alias}}}
+        payload: dict[str, Any] = (
+            {"context": {"child_ids": [child_id]}, **state} if child_id else state
+        )
+        try:
+            response = await self._query(payload)
+        except BaseException as e:
+            raise translate(e) from e
+        # The protocol hands the reply back unchecked (python-kasa checks it a
+        # layer up, in `_query_helper`): a nonzero `err_code` is the strip
+        # refusing the label, and sending it again would be refused again.
+        reply = (response.get("system") or {}).get("set_dev_alias") or {}
+        if reply.get("err_code", 0):
+            raise TapError(
+                f"{self.host}: label refused: err_code {reply['err_code']} "
+                f"({reply.get('err_msg', 'no message')})"
+            )
 
 
 def _scaled(

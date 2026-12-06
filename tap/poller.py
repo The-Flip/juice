@@ -698,6 +698,39 @@ class DevicePoller:
             if not on and outlet.power_mw is not None:
                 outlet.power_mw = 0
 
+    async def set_alias(self, child_id: str, alias: str) -> None:
+        """Write one outlet's label, as `set_relay` switches it: the same lock,
+        budget and retries, and the failure recorded on this strip."""
+        entry = self._health.device(self._health_key, host=self.host)
+        if self._device is None:
+            entry.commands_failed += 1
+            entry.last_command_error = "not connected"
+            raise ConnectionError(f"{self.host} is not connected")
+        device = self._device
+
+        async def once() -> None:
+            async with asyncio.timeout(COMMAND_BUDGET):
+                await device.set_alias(child_id, alias)
+
+        try:
+            await call_with_retry(once, max_attempts=COMMAND_ATTEMPTS)
+        except Exception as e:
+            entry.commands_failed += 1
+            entry.last_command_error = describe_failure(e, phase="command")
+            raise
+        entry.commands_ok += 1
+        # Labels are served from the cached roster, as relay state is: without
+        # this the next sweeps would report the old one until a refresh.
+        device.note_alias(child_id, alias)
+        # Stamped after the cache is patched: every sweep begun from here reads
+        # the new label, and the buffer keeps it over any sweep begun before.
+        await self._buffer.set_alias(self.device_id, child_id, alias, datetime.now(UTC))
+        # The status page's copy. A sweep begun before may show the old label
+        # there for a second; nothing downstream reads it.
+        outlet = entry.outlets.get(child_id)
+        if outlet is not None:
+            outlet.alias = alias
+
 
 class PollerSet:
     """Owns the device tasks and keeps them in step with the roster.
