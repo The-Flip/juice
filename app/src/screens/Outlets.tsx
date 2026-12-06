@@ -5,25 +5,29 @@ import { useSession } from '@/api/me'
 import { useStrips } from '@/api/strips'
 import type { FloorMap as Layout } from '@/api/schema'
 import { LoadError } from '@/components/LoadError'
+import { LooseEnds } from '@/components/LooseEnds'
 import { OutletSquares, StripsNotShown, StripThumb } from '@/components/StripParts'
 import { StripsMap } from '@/components/StripsMap'
+import { looseEnds } from '@/domain/looseEnds'
 import { isPlug, stripCounts, stripName, stripPath, stripPlace, stripsInFloorOrder, stripSummary, type Strip } from '@/domain/strips'
 import { useNow } from '@/lib/useNow'
 
 /**
  * Outlets (`/outlets`), for anyone signed in (docs/app-v2/outlet_assignment.md,
- * "Strips"): the floor map with each strip drawn through its games, then
- * every strip from the top of the map down, then the plugs with one outlet.
+ * "Strips"): where the map and the outlets disagree, if anywhere; the floor
+ * map with each strip drawn through its games, then every strip from the top
+ * of the map down, then the plugs with one outlet.
  */
 export function Outlets() {
   const session = useSession()
   const signedIn = session.data?.kind === 'signed_in'
+  const canChange = session.data?.kind === 'signed_in' && session.data.canControlPower
   return (
     // No side margins on a phone, as on the hub: the map takes the full width.
     <main className="mx-auto w-full max-w-2xl py-3 md:px-4">
       <h1 className="mb-3 px-4 text-xl font-semibold md:px-0">Outlets</h1>
       {signedIn ? (
-        <TheStrips />
+        <TheStrips canChange={canChange} />
       ) : (
         <div className="px-4 md:px-0">
           <StripsNotShown session={session.data} />
@@ -33,7 +37,7 @@ export function Outlets() {
   )
 }
 
-function TheStrips() {
+function TheStrips({ canChange }: { canChange: boolean }) {
   const strips = useStrips()
   const map = useFloorMap()
   // The strip pointed at in the list, darkened on the map.
@@ -54,6 +58,7 @@ function TheStrips() {
       {strips.isError && <LoadError error={strips.error} retrying={strips.isFetching} />}
       {map.isError && <LoadError error={map.error} retrying={map.isFetching} />}
       <p className="px-4 text-muted-foreground md:px-0">{stripCounts(rows, plugs)}</p>
+      {map.data && <LooseEnds ends={looseEnds(map.data, strips.data.strips)} canChange={canChange} />}
       {map.data && map.data.places.length > 0 && (
         <div>
           <StripsMap layout={map.data} strips={strips.data.strips} lit={lit} />

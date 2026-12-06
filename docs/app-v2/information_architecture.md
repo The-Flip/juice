@@ -124,7 +124,9 @@ and the screen the public lands on. Top to bottom, on a phone:
    neutral colour). Tapping a tile opens a half-screen sheet with the game's
    status, strip and outlet, and its On, Off and Reboot; the name in the sheet
    leads to the game's page, and the strip and outlet (signed in) to the
-   strip's page, as they do on the game's page. Headline counts (on, playing, problems) and a
+   strip's page, as they do on the game's page. A game juice doesn't monitor
+   (on no outlet) has **Plug in** in its sheet, for someone who can control
+   power. Headline counts (on, playing, problems) and a
    colour key sit below the map. On the tablet this is the bulk of the screen
    and must be readable from three feet away. The decisions behind it, and the
    room's layout, are in `floor_map.md`.
@@ -260,7 +262,11 @@ outlets. A button in the bottom bar for anyone signed in; a visitor never
 sees it, since strips are wiring. The design is in `outlet_assignment.md`
 ("Strips").
 
-- **Outlets** (`/outlets`): the floor map with each strip drawn as a line
+- **Outlets** (`/outlets`): **Loose ends** first, when there are any: where
+  the map and the outlets disagree (a game on the map on no outlet, a game on
+  an outlet not on the map, a label naming a game FlipFix doesn't have),
+  summed up in a line and opened for the list, each with what fixes it. Then
+  the floor map with each strip drawn as a line
   through its games, then every strip from the top of the map down, then the
   plugs with one outlet. No order to keep: a strip is placed by its games.
 - **Strip** (`/outlets/:device_id`): whether juice can reach it, what the Kasa
@@ -272,6 +278,12 @@ sees it, since strips are wiring. The design is in `outlet_assignment.md`
   outlet (an open one's: a sign's name, say). Each shows the labels it will write, before → after, and
   what to watch for, then how each write went. Rename, for anyone who can
   control power.
+- **Plug in** (`/outlets/plug-in/:asset_id`), for anyone who can control
+  power: a game on no outlet, and the open outlets juice can reach, strip by
+  strip, the strip whose games stand nearest it first ("Row 5 · near
+  Defender"), then the strips with no game on the map. Choosing one asks the
+  usual question and shows the change as it goes. Opened from a game's sheet
+  on the hub, the editor's saved sheet, and Loose ends; Back returns there.
 
 ### Environment (`/environment`)
 
@@ -291,9 +303,17 @@ gear menu and not the bottom bar. The room as on the hub, without status
 colours, every row full height and every spot a target, the columns lettered
 and the rows numbered. Drag a game to move it; games in the way are pushed
 along, or the drop is refused at the wall. Tap an empty spot to put any
-FlipFix game there (one on the map moves), and a game to take it off.
-Changes are a draft, with an orange dot on each changed tile, Undo, Discard,
-and a Review listing each before Save. Leaving with a draft asks first.
+FlipFix game there (one on the map moves), and a game to replace it or take
+it off. Changes are a draft, with an orange dot on each changed tile, Undo,
+Discard, and a Review listing each before Save. Review also settles the
+outlets: for each game put on or moved, no change, the outlet of the game it
+replaced, or another open outlet chosen from a list in the sheet, nearest
+first; for each game taken off that is on an outlet, "Free its outlet",
+ticked, unless the game replacing it takes it. Save keeps the sheet open: the
+map saved, then each outlet change as it goes, the first that fails stopping
+the rest, and nothing closes it until they are done; then **Plug in** for any
+game left on no outlet, and Done. Leaving with a draft, or while outlets
+change, asks first.
 Decisions and their reasons are in `floor_map.md`, "Editing the map".
 Opened signed out, or without power control, it says so and shows no map.
 A session that ends while it is open leaves it open, the draft with it,

@@ -9,7 +9,9 @@ import { Header } from '@/components/Header'
 import { LoadError } from '@/components/LoadError'
 import { ActionsPanel } from '@/components/GameActions'
 import { OutletPanel } from '@/components/OutletActions'
-import { ChangeStatus, ConfirmChangeView, MoveList, NameOutlet, OutletLabelPanel, PutList, RelabelLineView, type Asked } from '@/components/OutletChanges'
+import { ChangeStatus, ConfirmChangeView, MoveList, NameOutlet, OpenOutlets, OutletLabelPanel, PutList, RelabelLineView, type Asked } from '@/components/OutletChanges'
+import { LooseEnds } from '@/components/LooseEnds'
+import { AfterSave, OutletQuestionsAsked } from '@/components/SaveOutlets'
 import { GameRow } from '@/components/GameRow'
 import { SearchField, SearchResults, SortMenu } from '@/components/GameSearch'
 import { GameStatus } from '@/components/GameStatus'
@@ -24,6 +26,8 @@ import { recentEntries, recentLoadProblem } from '@/domain/events'
 import { planText, startRefusalText, type HeardOperation, type OpenAndClose, type StopButton } from '@/domain/operations'
 import { lockRefusalText } from '@/domain/locks'
 import type { Change, HeardRelabel, LabelActions, MapLine } from '@/domain/relabels'
+import type { LooseEnd } from '@/domain/looseEnds'
+import type { OutletChoices, OutletQuestions, OutletRun, OutletState } from '@/domain/floorOutlets'
 import { commandLine, hasEnded, refusalText, type Kind, type Line, type OutletActions, type Phase, type TrackedCommand } from '@/domain/commands'
 import { STATUSES, statusLabel, type Status } from '@/domain/status'
 import { floorTiles, type Tile } from '@/domain/floorMap'
@@ -214,6 +218,57 @@ export function States() {
           <Example key={label} label={`on a strip’s page, taken off the floor map too: ${label}`}>
             <div className="p-3 pb-0">
               <RelabelLineView heard={sentExamples()[1]![1]} mapLine={line} me="dana@example.org" strips={CHANGE_STRIPS} onDismiss={ignore} />
+            </div>
+          </Example>
+        ))}
+      </Section>
+      <Section title="From the floor map to the outlets">
+        <Example label="plug in: the open outlets, the strip whose games stand nearest first">
+          <div className="p-4 pt-0">
+            <OpenOutlets
+              groups={[
+                { strip: CHANGE_STRIPS[1]!, outlets: CHANGE_STRIPS[1]!.outlets.filter((each) => !each.machine), near: 'Indiana Jones: The Pinball Adventure' },
+                { strip: CHANGE_STRIPS[0]!, outlets: CHANGE_STRIPS[0]!.outlets.filter((each) => !each.machine), near: null },
+              ]}
+              onChoose={ignore}
+            />
+          </div>
+        </Example>
+        <Example label="plug in: no open outlet juice can reach">
+          <div className="p-4 pt-0">
+            <OpenOutlets groups={[]} onChoose={ignore} />
+          </div>
+        </Example>
+        <Example label="loose ends on Outlets, opened, for someone who can change outlets">
+          <div className="py-3">
+            <LooseEnds ends={LOOSE_ENDS} canChange startOpen />
+          </div>
+        </Example>
+        <Example label="loose ends on Outlets, for someone who can’t">
+          <div className="py-3">
+            <LooseEnds ends={LOOSE_ENDS} canChange={false} startOpen />
+          </div>
+        </Example>
+        {REVIEW_EXAMPLES.map(([label, choices, keep]) => (
+          <Example key={label} label={`the editor’s Review, its outlets: ${label}`}>
+            <div className="py-3">
+              <OutletQuestionsAsked
+                questions={REVIEW_QUESTIONS}
+                choices={choices}
+                keep={keep}
+                strips={CHANGE_STRIPS}
+                disabled={false}
+                onChoose={() => {}}
+                onKeep={() => {}}
+                onAnother={() => {}}
+              />
+            </div>
+          </Example>
+        ))}
+        {AFTER_SAVE_EXAMPLES.map(([label, run]) => (
+          <Example key={label} label={`the editor after a save: ${label}`}>
+            <div className="py-3">
+              <AfterSave said="Saved. 3 changes on the map for everyone." run={run} plugIn={[{ assetId: 'M0011', name: 'The Incredible Hulk' }]} onDone={() => {}} />
             </div>
           </Example>
         ))}
@@ -585,6 +640,46 @@ const STRIP_EXAMPLES: Strip[] = [
   stripExample('DA', 'Row 1', [onStrip(1, 'S0'), onStrip(2, 'S1'), onStrip(3, 'S2'), onStrip(4, 'S3'), outletExample(5, {}), outletExample(6, {})]),
   stripExample('DB', 'Row 2', [onStrip(1, 'S4'), outletExample(2, {}), onStrip(3, 'S5'), onStrip(4, 'M0028'), outletExample(5, { alias: 'West Neon' }), outletExample(6, {})]),
   stripExample('DP', 'Plug', [outletExample(9, { outlet: null, alias: 'S6', machine: { asset_id: 'S6', name: 'Abandoned' } })]),
+]
+
+const LOOSE_ENDS: LooseEnd[] = [
+  { kind: 'no_outlet', assetId: 'M0101', name: 'The Sports Zone' },
+  { kind: 'not_on_map', assetId: 'M0050', name: 'Twilight Zone (with a name long enough to wrap)', where: 'Row 6, outlet 2', stripPath: '/outlets/D6' },
+  { kind: 'unknown_game', label: 'Old Game - M0777', where: 'Row 7, outlet 1', stripPath: '/outlets/D7' },
+]
+
+const INDIANA_JONES = { assetId: 'M0028', name: 'Indiana Jones: The Pinball Adventure', outlet: { plugId: 31, where: 'Art row, outlet 1', stripPath: '/outlets/DC' } }
+const BLACKOUT = { assetId: 'M0003', name: 'Blackout', outlet: { plugId: 42, where: 'Tile wall row, outlet 2', stripPath: '/outlets/DD' } }
+
+// The Sports Zone replaces Indiana Jones; Cyclone, on an outlet, moves; The Incredible Hulk is put on; Blackout comes off.
+const REVIEW_QUESTIONS: OutletQuestions = {
+  arriving: [
+    { assetId: 'M0101', name: 'The Sports Zone', newToMap: true, on: null, pair: INDIANA_JONES },
+    { assetId: 'M0002', name: 'Cyclone', newToMap: false, on: { plugId: 33, where: 'Art row, outlet 3', stripPath: '/outlets/DC' }, pair: null },
+    { assetId: 'M0011', name: 'The Incredible Hulk', newToMap: true, on: null, pair: null },
+  ],
+  leaving: [INDIANA_JONES, BLACKOUT],
+}
+
+const REVIEW_EXAMPLES: [string, OutletChoices, ReadonlySet<string>][] = [
+  ['as first chosen: a replacement, a move and a new game unchanged, a game taken off freed', {}, new Set()],
+  ['the replacement and the new game on other outlets, one outlet left as it is', { M0101: { kind: 'outlet', plugId: 41 }, M0011: { kind: 'outlet', plugId: 32 } }, new Set(['M0003'])],
+]
+
+function changed(state: OutletState, free = false): OutletRun {
+  return free
+    ? { kind: 'free', assetId: 'M0003', name: 'Blackout', ...BLACKOUT.outlet, replacing: null, state }
+    : { kind: 'put', assetId: 'M0101', name: 'The Sports Zone', ...INDIANA_JONES.outlet, replacing: INDIANA_JONES, state }
+}
+
+const AFTER_SAVE_EXAMPLES: [string, OutletRun[] | null][] = [
+  ['no outlet changes, a game to plug in', null],
+  ['changing, the game to plug in held back until done', [changed({ kind: 'done' }), changed({ kind: 'changing' }, true)]],
+  ['all done', [changed({ kind: 'done' }), changed({ kind: 'done' }, true)]],
+  [
+    'stopped at a refusal',
+    [changed({ kind: 'failed', why: 'Sam is already naming Row 7, outlet 1. Try again when that’s done.' }), changed({ kind: 'not_tried' }, true)],
+  ],
 ]
 
 const CHANGE_STRIPS: Strip[] = [

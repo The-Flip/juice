@@ -242,6 +242,21 @@ describe("a game's sheet", () => {
     expect(within(sheet).queryAllByRole('link')).toEqual([])
   })
 
+  it('offers no Plug in to someone without power control', async () => {
+    serve({ me: { audience: 'authenticated', capabilities: [], name: 'Viewer', email: 'v@example.org' }, games: async () => json({ machines: WIRED }) })
+    renderAt('/')
+    await tap(/^The Sports Zone/)
+    expect(within(screen.getByRole('dialog', { name: 'The Sports Zone' })).queryByRole('link')).toBeNull()
+  })
+
+  it('offers someone who can change outlets to plug in a game juice doesn’t monitor', async () => {
+    serve({ me: operator, games: async () => json({ machines: WIRED }) })
+    renderAt('/')
+    await tap(/^The Sports Zone/)
+    const sheet = screen.getByRole('dialog', { name: 'The Sports Zone' })
+    expect(within(sheet).getByRole('link', { name: 'Plug in' })).toHaveAttribute('href', '/outlets/plug-in/M0025')
+  })
+
   it('follows the game live', async () => {
     serve()
     renderAt('/')

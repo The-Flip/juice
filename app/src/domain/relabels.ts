@@ -18,11 +18,12 @@ import { isPlug, isSpareLabel, labelNote, stripName, stripsInFloorOrder, UNUSED,
 export type HeardRelabel = { heard: 'live' | 'lost'; relabel: Relabel }
 
 /**
- * What someone asked for: this game on this outlet, this outlet's game off
- * the floor, or this outlet (with no game) named as typed; empty marks it unused.
+ * What someone asked for: this game on this outlet (replacing the game named
+ * there, if any), this outlet's game off the floor, or this outlet (with no
+ * game) named as typed; empty marks it unused.
  */
 export type Change =
-  | { kind: 'put'; plugId: number; assetId: string; name: string }
+  | { kind: 'put'; plugId: number; assetId: string; name: string; replacing?: string }
   | { kind: 'free'; plugId: number; assetId: string; name: string }
   | { kind: 'label'; plugId: number; label: string }
 

@@ -227,3 +227,19 @@ test('a strip can be renamed, and back', async ({ page }) => {
     if (!restored.ok()) console.warn(`could not put Row 8's name back: HTTP ${restored.status()}`)
   }
 })
+
+test('loose ends sum up where the map and the outlets disagree, and open to what fixes each', async ({ page }) => {
+  await page.goto('/app/outlets')
+  await signIn(page)
+  const ends = page.getByRole('region', { name: 'Loose ends' })
+  // The fixture's games with no outlet in juice stand on the map.
+  const summary = ends.getByText(/^\d+ games on no outlet/)
+  await expect(summary).toBeVisible()
+  await expect(ends.getByRole('link', { name: 'Plug in The Sports Zone' })).toBeHidden()
+  await summary.click()
+  await expectNoAxeViolations(page)
+  await ends.getByRole('link', { name: 'Plug in The Sports Zone' }).click()
+  await expect(page.getByRole('heading', { name: 'Plug in The Sports Zone' })).toBeVisible()
+  await page.getByRole('button', { name: 'Back' }).click()
+  await expect(page.getByRole('heading', { name: 'Outlets' })).toBeVisible()
+})

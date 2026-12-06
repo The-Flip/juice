@@ -302,3 +302,76 @@ async function nameBack(request: APIRequestContext, row: number, outlet: number,
     write: (plug) => request.put(`/api/v2/outlets/${plug}/label`, { data: { label } }),
   })
 }
+
+test('an operator plugs in a game juice doesn’t monitor, from its sheet on the hub', async ({ page }) => {
+  await page.goto('/app/')
+  await signIn(page)
+  try {
+    await page.getByRole('list', { name: 'Floor map' }).getByRole('button', { name: /^The Sports Zone, not monitored/ }).click()
+    await page.getByRole('dialog', { name: 'The Sports Zone' }).getByRole('link', { name: 'Plug in' }).click()
+
+    await expect(page.getByRole('heading', { name: 'Plug in The Sports Zone' })).toBeVisible()
+    await expect(page.getByText('Strips whose games stand nearest it come first.')).toBeVisible()
+    await expectNoAxeViolations(page)
+    const open = page.getByRole('region', { name: 'Open outlets' })
+    await open.getByRole('group', { name: /^Row 6/ }).getByRole('button', { name: /^Outlet 2/ }).click()
+    const sheet = page.getByRole('dialog')
+    await expect(sheet.getByRole('heading', { name: 'Put The Sports Zone on Row 6, outlet 2?' })).toBeVisible()
+    await sheet.getByRole('button', { name: 'Put it here' }).click()
+    await expect(sheet.getByRole('status')).toHaveText('Put The Sports Zone on Row 6, outlet 2.')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('link', { name: 'Row 6, outlet 2' })).toBeVisible()
+    await expect(open).toHaveCount(0)
+  } finally {
+    await takeOff(page.request, 6, 2, 'M0101')
+  }
+})
+
+test('replacing a game on the floor map puts the new one on the old one’s outlet, and replacing it back puts that back', async ({ page }) => {
+  const before = await readMap(page.request)
+  const editor = page.getByRole('list', { name: 'Floor map editor' })
+  const onRow5Outlet4 = async () =>
+    ((await (await page.request.get('/api/v2/strips')).json()) as StripList).strips
+      .find((each) => each.device_id === strip(5))?.outlets.find((each) => each.outlet === 4)?.machine?.asset_id
+
+  async function replace(old: RegExp, title: string, assetId: string, outlet: string, change: string, chosen: boolean) {
+    await editor.getByRole('button', { name: old }).click()
+    await page.getByRole('button', { name: 'Replace…' }).click()
+    const picker = page.getByRole('dialog', { name: title })
+    await picker.getByRole('searchbox', { name: 'Find a game' }).fill(assetId)
+    await picker.getByRole('button', { name: new RegExp(assetId) }).click()
+    await page.getByRole('button', { name: 'Review' }).click()
+    const review = page.getByRole('dialog', { name: /^Save \d changes?\?$/ })
+    // Chosen for a game new to the map; offered to one already on it, which may only have been pushed there.
+    if (chosen) await expect(review.getByRole('radio', { name: outlet })).toBeChecked()
+    else await review.getByRole('radio', { name: outlet }).check()
+    await review.getByRole('button', { name: 'Save' }).click()
+    const saved = page.getByRole('dialog', { name: 'Saved' })
+    await expect(saved.getByRole('list', { name: 'Outlet changes' })).toContainText(change)
+    await expect(saved.getByRole('status')).toHaveText('Outlet changed.', { timeout: 20_000 })
+    return saved
+  }
+
+  await page.goto('/app/floor-map/edit')
+  await signIn(page)
+  try {
+    const saved = await replace(/^Pokemon \(Premium\), /, 'Replace Pokemon (Premium) with…', 'M0101', 'Pokemon (Premium)’s outlet, Row 5, outlet 4', 'Row 5, outlet 4: Pokemon (Premium) → The Sports Zone', false)
+    await expectNoAxeViolations(page)
+    await saved.getByRole('button', { name: 'Done' }).click()
+    expect(await onRow5Outlet4()).toBe('M0101')
+
+    // And back: Pokemon, off the map and on no outlet now, takes The Sports Zone's.
+    await replace(/^The Sports Zone, /, 'Replace The Sports Zone with…', 'M0028', 'The Sports Zone’s outlet, Row 5, outlet 4', 'Row 5, outlet 4: The Sports Zone → Pokemon (Premium)', true)
+    expect(await onRow5Outlet4()).toBe('M0028')
+  } finally {
+    if ((await onRow5Outlet4()) !== 'M0028') await putBack(page, 5, 4, 'M0028')
+    const now = await readMap(page.request)
+    const same = JSON.stringify(now.places.map(({ asset_id, column, row }) => [asset_id, column, row]).sort()) === JSON.stringify(before.places.map(({ asset_id, column, row }) => [asset_id, column, row]).sort())
+    if (!same) {
+      const restored = await page.request.put('/api/v2/floor-map', {
+        data: { version: now.version, places: before.places.map(({ asset_id, column, row }) => ({ asset_id, column, row })) },
+      })
+      if (!restored.ok()) console.warn(`could not put the floor map back: HTTP ${restored.status()}`)
+    }
+  }
+})

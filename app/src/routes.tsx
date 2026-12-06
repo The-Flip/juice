@@ -8,6 +8,7 @@ import { NotFound } from '@/screens/NotFound'
 import { States } from '@/screens/States'
 import { Strip } from '@/screens/Strip'
 import { Outlets } from '@/screens/Outlets'
+import { PlugIn } from '@/screens/PlugIn'
 
 export const routes: RouteObject[] = [
   {
@@ -21,6 +22,7 @@ export const routes: RouteObject[] = [
       { path: 'm/:assetId', element: <Game /> },
       { path: 'floor-map/edit', element: <FloorMapEditor /> },
       { path: 'outlets', element: <Outlets /> },
+      { path: 'outlets/plug-in/:assetId', element: <PlugIn /> },
       { path: 'outlets/:deviceId', element: <Strip /> },
       // The states gallery is a development tool, left out of production builds.
       ...(import.meta.env.DEV ? [{ path: '_states', element: <States /> }] : []),

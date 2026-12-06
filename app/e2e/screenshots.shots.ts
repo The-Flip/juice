@@ -20,6 +20,7 @@ const SCREENS = [
   // Row 2: unreachable (`--with-problems`).
   { name: 'strip-unreachable', path: `/app/outlets/E2ESTRIP01${'0'.repeat(24)}` },
   { name: 'strip-unknown', path: '/app/outlets/NOPE' },
+  { name: 'plug-in', path: '/app/outlets/plug-in/M0101' },
   { name: 'not-found', path: '/app/no-such-screen' },
   { name: 'states', path: '/app/_states' },
 ]

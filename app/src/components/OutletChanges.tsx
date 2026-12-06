@@ -167,16 +167,42 @@ export function MoveList({
   onBack: () => void
   onChoose: (plugId: number) => void
 }) {
-  const groups = openOutletsByStrip(strips, map?.places ?? [])
   return (
     <>
       <Back onBack={onBack} />
       <SheetTitle>Move {step.name} to…</SheetTitle>
       <SheetDescription>An outlet with no game, on a strip juice can reach.</SheetDescription>
-      <section aria-label="Open outlets" className="space-y-4">
-        {groups.length === 0 && <p className="font-medium">No open outlet juice can reach.</p>}
-        {groups.map(({ strip, outlets }) => (
-          <StripGroup key={strip.device_id} strip={strip}>
+      <OpenOutlets groups={openOutletsByStrip(strips, map?.places ?? [])} onChoose={onChoose} />
+    </>
+  )
+}
+
+/**
+ * Open outlets to choose from, strip by strip, each strip with the game of
+ * its that stands nearest, when that is known (Plug in).
+ */
+export function OpenOutlets({
+  groups,
+  onChoose,
+}: {
+  groups: readonly { strip: Strip; outlets: readonly Outlet[]; near?: string | null }[]
+  onChoose: (plugId: number) => void
+}) {
+  return (
+    <section aria-label="Open outlets" className="space-y-4">
+      {groups.length === 0 && <p className="font-medium">No open outlet juice can reach.</p>}
+      {groups.map(({ strip, outlets, near }) => (
+        <fieldset key={strip.device_id}>
+          <legend className="mb-1 font-semibold">
+            {strip.name}
+            {near && (
+              <>
+                {' '}
+                <span className="font-normal text-muted-foreground">· near {near}</span>
+              </>
+            )}
+          </legend>
+          <ul className="divide-y rounded-md border">
             {outlets.map((outlet) => (
               <li key={outlet.plug_id}>
                 <button
@@ -190,19 +216,10 @@ export function MoveList({
                 </button>
               </li>
             ))}
-          </StripGroup>
-        ))}
-      </section>
-    </>
-  )
-}
-
-function StripGroup({ strip, children }: { strip: Strip; children: React.ReactNode }) {
-  return (
-    <fieldset>
-      <legend className="mb-1 font-semibold">{strip.name}</legend>
-      <ul className="divide-y rounded-md border">{children}</ul>
-    </fieldset>
+          </ul>
+        </fieldset>
+      ))}
+    </section>
   )
 }
 

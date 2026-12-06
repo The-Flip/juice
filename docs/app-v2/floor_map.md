@@ -195,6 +195,15 @@ Decided in December 2026, from a second prototype
   fit a phone): the page scrolls near the top and bottom edges, and the spot
   under the finger is worked out from the map's position, so it stays right
   while the page moves under a still finger.
+- **Replace, and the outlets in Review** (December 2026,
+  `outlet_assignment.md` step 9). A picked game can be replaced: the game
+  chosen takes its spot and it comes off the map. Review then asks about the
+  outlets: each game put on or moved, whether its outlet changes (no change
+  unless told; the outlet of the game it replaced is chosen for one on no
+  outlet), and each game taken off that is on an outlet, whether it is
+  freed (ticked). Save keeps the sheet open while the map saves and then
+  the outlets change, one at a time, and it can't be closed until they are
+  done; it ends with Plug in for any game left on no outlet.
 - **Spot names are internal.** Storage addresses a spot by column and row, and
   only the editor shows them (A13).
 

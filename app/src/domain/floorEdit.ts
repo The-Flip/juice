@@ -80,6 +80,13 @@ export function putAt(placed: Placed, assetId: string, spot: Spot): Placed {
   return { ...placed, [assetId]: spot }
 }
 
+/** A game put where another stands, which comes off the map: placed, or moved there if it was on it. */
+export function replace(placed: Placed, out: string, into: string): Placed {
+  const spot = placed[out]
+  if (!spot || out === into) return placed
+  return putAt(takeOff(placed, out), into, spot)
+}
+
 export function takeOff(placed: Placed, assetId: string): Placed {
   const next = { ...placed }
   delete next[assetId]
@@ -219,6 +226,11 @@ export function spotState(
 export function movedSaid(name: (assetId: string) => string, assetId: string, from: Spot | undefined, to: Spot, pushed: readonly string[]): string {
   const moved = from ? `${name(assetId)} ${spotName(from)} → ${spotName(to)}` : `${name(assetId)} put at ${spotName(to)}`
   return pushed.length ? `${moved}, pushing ${inWords(pushed.map(name))}.` : `${moved}.`
+}
+
+/** What the bar says when one game replaces another. */
+export function replacedSaid(name: (assetId: string) => string, out: string, into: string, spot: Spot): string {
+  return `${name(into)} replaces ${name(out)} at ${spotName(spot)}.`
 }
 
 /** What the bar says when a drop is refused: the game the push couldn't move. */

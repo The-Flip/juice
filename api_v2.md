@@ -507,9 +507,9 @@ command's `plug_id` is this outlet.
   boolean), 404 `unknown_outlet`, 409 `not_controllable` (no tap connected,
   or an outlet tap does not report), `machine_locked`, `command_in_flight`.
 
-### `PUT /api/v2/outlets/{plug_id}/game` — body `{"asset_id": "M0003"}`
+### `PUT /api/v2/outlets/{plug_id}/game` — body `{"asset_id": "M0003"[, "replacing": "M0028"]}`
 ### `DELETE /api/v2/outlets/{plug_id}/game[?asset_id=M0003]`
-### `GET /api/v2/outlets/{plug_id}/game/preview[?asset_id=M0003]`
+### `GET /api/v2/outlets/{plug_id}/game/preview[?asset_id=M0003[&replacing=M0028]]`
 
 Putting a game on an outlet, moving it there from wherever it is, and taking
 a game off the floor. Both need `control_power`. The Kasa label is what
@@ -530,7 +530,11 @@ client sends an outlet and an asset id; juice composes every label:
 game off. Send `DELETE` the `asset_id` of the game you mean to free: if
 another game has been put there since you looked, or none is there now, it
 is refused (409 `outlet_changed`, with `detail.machine` naming the game there
-now, if any) rather than freeing a game nobody confirmed. Either answers **202** with `{"relabel": …}`, the `Relabel` the
+now, if any) rather than freeing a game nobody confirmed. `PUT` with
+`replacing` puts the game on an outlet that has one, the game named: its
+label is overwritten in one write, so the outlet never reads `Unused` in
+between. A different game there now is refused the same way (409
+`outlet_changed`); an outlet with no game now is simply filled. Either answers **202** with `{"relabel": …}`, the `Relabel` the
 `relabel` frame carries (§5): its `writes` in order, each `waiting`, then
 `pending` with tap, then `done`, `failed` with an `error`, or `not_sent`
 because one before it failed. The relabel's `state` is `running`, then `done`
@@ -544,10 +548,11 @@ as it would be: with `asset_id`, putting that game here; without, taking this
 outlet's game off. `{"writes": [...], "shortened": bool}`, each write without
 `phase` or `error`; no writes is nothing to do. Show it before sending.
 
-Refused before anything is written: 400 `bad_request` (no `asset_id`), 400
+Refused before anything is written: 400 `bad_request` (no `asset_id`, or a
+`replacing` that isn't an asset id), 400
 `unknown_machine` (FlipFix doesn't know it), 404 `unknown_outlet`, 409
-`outlet_taken` (another game is on it; `detail.machine` says which: take it off
-first), 409 `not_controllable` (no tap connected, or an outlet the change
+`outlet_taken` (another game is on it and no `replacing` was sent;
+`detail.machine` says which: take it off first, or replace it), 409 `not_controllable` (no tap connected, or an outlet the change
 writes can't be written now: its strip unreachable; `detail.plug_id`), 409
 `relabel_in_flight` (one change runs at a time for the whole floor;
 `detail.relabel` is the running one), 409 `command_in_flight` (a power

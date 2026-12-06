@@ -15,7 +15,8 @@ function Sheet(props: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
 }
 
-function SheetContent({ className, children, ...props }: React.ComponentProps<typeof SheetPrimitive.Content>) {
+/** `closable` false leaves out the close button, for a sheet that can't close while something it shows is running. */
+function SheetContent({ className, children, closable = true, ...props }: React.ComponentProps<typeof SheetPrimitive.Content> & { closable?: boolean }) {
   // What had the focus when it opened, which gets it back when it closes.
   const opener = React.useRef<HTMLElement | null>(null)
   return (
@@ -43,10 +44,12 @@ function SheetContent({ className, children, ...props }: React.ComponentProps<ty
         {...props}
       >
         {children}
-        <SheetPrimitive.Close className="absolute top-1 right-1 inline-flex size-11 items-center justify-center rounded-md text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-          <XIcon aria-hidden className="size-5" />
-          <span className="sr-only">Close</span>
-        </SheetPrimitive.Close>
+        {closable && (
+          <SheetPrimitive.Close className="absolute top-1 right-1 inline-flex size-11 items-center justify-center rounded-md text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+            <XIcon aria-hidden className="size-5" />
+            <span className="sr-only">Close</span>
+          </SheetPrimitive.Close>
+        )}
       </SheetPrimitive.Content>
     </SheetPrimitive.Portal>
   )

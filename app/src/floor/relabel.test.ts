@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Relabel } from '@/api/schema'
-import { untilRelabelEnds, useFloor } from '@/floor/store'
+import { dismissSeenRelabel, untilRelabelEnds, useFloor } from '@/floor/store'
 
 function relabel(fields: Partial<Relabel> = {}): Relabel {
   return {
@@ -110,5 +110,27 @@ describe('untilRelabelEnds', () => {
     const ended = untilRelabelEnds(relabel())
     useFloor.getState().takeRelabel(relabel({ relabel_id: 'r2' }))
     await expect(ended).resolves.toEqual({ heard: 'lost', relabel: relabel() })
+  })
+})
+
+describe('dismissSeenRelabel', () => {
+  it('puts away a change that ended, once its sheet has shown how', () => {
+    useFloor.getState().takeRelabel(relabel({ state: 'done' }))
+    dismissSeenRelabel('r1')
+    expect(useFloor.getState().relabel).toBeNull()
+  })
+
+  it('keeps one still running, one with its floor map step still to say, and another change', () => {
+    useFloor.getState().takeRelabel(relabel())
+    dismissSeenRelabel('r1')
+    expect(useFloor.getState().relabel).not.toBeNull()
+
+    useFloor.getState().takeRelabel(relabel({ state: 'done' }))
+    useFloor.getState().setRelabelMap('r1', { kind: 'saving' })
+    dismissSeenRelabel('r1')
+    expect(useFloor.getState().relabel).not.toBeNull()
+
+    dismissSeenRelabel('r9')
+    expect(useFloor.getState().relabel).not.toBeNull()
   })
 })

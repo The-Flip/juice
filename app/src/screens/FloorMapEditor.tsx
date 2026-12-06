@@ -4,8 +4,11 @@ import { useBlocker, useLocation } from 'react-router'
 import { ApiError, requestProblem, sendJson } from '@/api/client'
 import { FLOOR_MAP_KEY, readFloorMap, useFloorMap } from '@/api/floorMap'
 import { useSession } from '@/api/me'
-import type { FloorMap } from '@/api/schema'
+import { useOutletChanges } from '@/api/relabels'
+import { useStrips } from '@/api/strips'
+import type { FloorMap, Place } from '@/api/schema'
 import { EditorMap, type SpotView } from '@/components/EditorMap'
+import { AfterSave, ChooseOutlet, OutletQuestionsAsked } from '@/components/SaveOutlets'
 import { LoadError } from '@/components/LoadError'
 import {
   AlertDialog,
@@ -30,6 +33,8 @@ import {
   placesToSave,
   putAt,
   refusedSaid,
+  replace,
+  replacedSaid,
   spotName,
   spotState,
   takeOff,
@@ -39,6 +44,7 @@ import {
   type Spot,
 } from '@/domain/floorEdit'
 import { tileNames } from '@/domain/floorMap'
+import { notPluggedIn, outletQuestions, outletSteps, stillChanging, type Arriving, type OutletChoices } from '@/domain/floorOutlets'
 import { signInHref, type Session } from '@/domain/session'
 
 /**
@@ -143,13 +149,25 @@ function Editor({ actor }: { actor: string | null }) {
   // Null until the first change: until then the editor shows the map as read, and follows it.
   const [draft, setDraft] = useState<Draft | null>(() => storedDraft(actor))
   const [picked, setPicked] = useState<string | null>(null)
-  const [askingFor, setAskingFor] = useState<Spot | null>(null)
+  // The spot the game list was opened for, and the game it is to replace there, if any.
+  const [askingFor, setAskingFor] = useState<{ spot: Spot; replacing: string | null } | null>(null)
   const [reviewing, setReviewing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState<SaveProblem | null>(null)
   // What last happened, said in the bar: a move, a refusal, a save.
   const [said, setSaid] = useState('')
   const [dragging, setDragging] = useState<Dragging | null>(null)
+  // Review's outlet answers: each arriving game's choice, and the leaving games whose outlets are not to be freed.
+  const [choices, setChoices] = useState<OutletChoices>({})
+  const [keepOutlets, setKeepOutlets] = useState<ReadonlySet<string>>(new Set())
+  // The arriving game whose outlet Review is choosing from the list, if any.
+  const [choosingFor, setChoosingFor] = useState<string | null>(null)
+  // A save that took, shown in Review's sheet until Done: what it said, and
+  // the games it brought on, which its outlet changes may leave unplugged.
+  const [after, setAfter] = useState<{ said: string; arriving: Arriving[] } | null>(null)
+  const changer = useOutletChanges()
+  const stripsRead = useStrips()
+  const strips = stripsRead.data?.strips
   const bar = useRef<HTMLDivElement>(null)
   useEffect(() => keepDraft(draft, actor), [draft, actor])
 
@@ -158,6 +176,12 @@ function Editor({ actor }: { actor: string | null }) {
   const placed = draft?.placed ?? saved
   const pending = changes(saved, placed)
   const unsaved = pending.length > 0
+  // What Review asks about the outlets, and the changes its answers make once the map is saved.
+  // Unknown until the strips are read: Review says none will be changed.
+  const questions = strips ? outletQuestions(pending, strips, (assetId) => gameName(base, assetId)) : null
+  const steps = questions && strips ? outletSteps(questions, choices, keepOutlets, strips) : []
+  // The last save's outlets, still changing: its sheet stays open, and leaving asks first.
+  const changing = stillChanging(changer.run)
   // The map as read has moved on from the one the draft began from: someone saved.
   const movedOn = draft !== null && map.data !== undefined && map.data.version !== draft.base.version
   // To this very draft: a save of this person's that juice took after giving up on its answer.
@@ -170,18 +194,20 @@ function Editor({ actor }: { actor: string | null }) {
   if (landed) {
     setDraft(null)
     setProblem(null)
-    setSaid(saidSaved(pending.length))
+    resetOutletAnswers()
+    // Found by a read, not by the save: no outlet is changed from here.
+    setSaid(steps.length > 0 ? `${saidSaved(pending.length)} The outlets weren’t changed: Outlets’ loose ends list them.` : saidSaved(pending.length))
   }
 
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => unsaved && currentLocation.pathname !== nextLocation.pathname)
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => (unsaved || changing) && currentLocation.pathname !== nextLocation.pathname)
   useEffect(() => {
     // Not when signing in again, if the draft is kept in this tab for after.
-    if (!unsaved || (sessionEnded && keeps)) return
+    if (!(unsaved || changing) || (unsaved && sessionEnded && keeps)) return
     // A reload or a closed tab: the browser asks, in its own words.
     const ask = (event: BeforeUnloadEvent) => event.preventDefault()
     window.addEventListener('beforeunload', ask)
     return () => window.removeEventListener('beforeunload', ask)
-  }, [unsaved, sessionEnded, keeps])
+  }, [unsaved, changing, sessionEnded, keeps])
 
   if (!base) {
     return map.isError ? (
@@ -216,6 +242,32 @@ function Editor({ actor }: { actor: string | null }) {
     setSaid(what)
   }
 
+  /** Review's outlet answers forgotten: the draft they were for is saved or gone. */
+  function resetOutletAnswers() {
+    setChoices({})
+    setKeepOutlets(new Set())
+    setChoosingFor(null)
+  }
+
+  /** What follows a save that took, in Review's sheet: the outlet changes, then the games left to plug in. */
+  function saveTook(said: string, outletChanges: typeof steps, arriving: Arriving[]) {
+    setAfter({ said, arriving })
+    resetOutletAnswers()
+    if (outletChanges.length > 0 && strips) changer.start(outletChanges, strips)
+    else changer.clear()
+  }
+
+  /** Review's sheet closed: by Keep editing, or Done once a save's outlet changes are over. Never while they run. */
+  function closeSheet() {
+    if (saving || changing) return
+    setReviewing(false)
+    setChoosingFor(null)
+    if (after) {
+      setAfter(null)
+      changer.clear()
+    }
+  }
+
   function spots(spot: Spot): SpotView {
     const { assetId, changed, lifted, pushed, target } = spotState({ saved, placed, dragging, preview }, spot)
     return {
@@ -247,10 +299,16 @@ function Editor({ actor }: { actor: string | null }) {
     }
   }
 
-  function put(game: EditorGame, spot: Spot) {
+  function put(game: EditorGame, asked: { spot: Spot; replacing: string | null }) {
     setAskingFor(null)
-    // The list was opened on an empty spot; someone else's save may have filled it since.
+    const { spot, replacing } = asked
+    // The list was opened on a spot; someone else's save may have changed it since.
     const there = gameAt(placed, spot)
+    if (replacing !== null) {
+      if (there !== replacing) setSaid(`${wholeName(replacing)} isn’t at ${spotName(spot)} now.`)
+      else change(replace(placed, replacing, game.asset_id), replacedSaid(wholeName, replacing, game.asset_id, spot))
+      return
+    }
     if (there === game.asset_id) {
       setSaid(`${wholeName(there)} is at ${spotName(spot)} already.`)
       return
@@ -275,6 +333,7 @@ function Editor({ actor }: { actor: string | null }) {
     setDraft(null)
     setPicked(null)
     setProblem(null)
+    resetOutletAnswers()
     setSaid(`Discarded ${pending.length} change${pending.length === 1 ? '' : 's'}.`)
   }
 
@@ -283,6 +342,8 @@ function Editor({ actor }: { actor: string | null }) {
     setSaving(true)
     setProblem(null)
     const savedSaid = saidSaved(pending.length)
+    const outletChanges = steps
+    const arriving = questions?.arriving ?? []
     try {
       const response = await sendJson('PUT', '/api/v2/floor-map', { version: base.version, places: placesToSave(placed) })
       const answer = (await response.json()) as FloorMap
@@ -296,6 +357,7 @@ function Editor({ actor }: { actor: string | null }) {
       void queryClient.invalidateQueries({ queryKey: FLOOR_MAP_KEY })
       setDraft(null)
       setSaid(savedSaid)
+      saveTook(savedSaid, outletChanges, arriving)
     } catch (error) {
       const problem = requestProblem(error)
       // Asked again, so the shell's banner offers to sign in again; the draft is kept for after.
@@ -313,6 +375,7 @@ function Editor({ actor }: { actor: string | null }) {
         if (changes(placedFrom(now), placed).length === 0) {
           setDraft(null)
           setSaid(savedSaid)
+          saveTook(savedSaid, outletChanges, arriving)
         } else {
           setProblem({
             kind: 'other',
@@ -332,10 +395,14 @@ function Editor({ actor }: { actor: string | null }) {
     setDraft(null)
     setProblem(null)
     setSaid('')
+    resetOutletAnswers()
     void queryClient.invalidateQueries({ queryKey: FLOOR_MAP_KEY })
   }
 
   const status = preview?.kind === 'refused' ? refusedSaid(wholeName, preview.against) : said
+  // Where each game stands in the draft, for the outlets nearest a game Review is plugging in.
+  const draftPlaces: Place[] = Object.entries(placed).map(([asset_id, spot]) => ({ asset_id, name: wholeName(asset_id), short_name: null, ...spot }))
+  const choosing = choosingFor ? questions?.arriving.find((game) => game.assetId === choosingFor) : undefined
   const pickedSpot = picked ? placed[picked] : undefined
 
   return (
@@ -362,7 +429,7 @@ function Editor({ actor }: { actor: string | null }) {
         </output>
       )}
       <p className="mb-3 px-4 text-sm text-muted-foreground md:px-0">
-        Drag a game to move it; games in the way move along. Tap an empty spot to put a game there, or a game to take it off.
+        Drag a game to move it; games in the way move along. Tap an empty spot to put a game there, or a game to replace it or take it off.
       </p>
       <EditorMap
         room={room}
@@ -372,7 +439,7 @@ function Editor({ actor }: { actor: string | null }) {
         onPick={(assetId) => setPicked((was) => (was === assetId ? null : assetId))}
         onEmpty={(spot) => {
           setPicked(null)
-          setAskingFor(spot)
+          setAskingFor({ spot, replacing: null })
         }}
         onDragOver={(assetId, over) => {
           setPicked(null)
@@ -384,15 +451,19 @@ function Editor({ actor }: { actor: string | null }) {
       {/* Above the bottom bar, in thumb's reach: what is picked, and the draft. */}
       <div ref={bar} className="sticky bottom-(--nav-bar) z-30 mt-3 flex flex-col gap-2 border-t bg-background px-4 py-2 md:-mx-4">
         {picked && pickedSpot && (
-          <div className="flex items-center gap-2 rounded-md bg-muted px-3 py-1.5">
-            <p className="min-w-0 flex-1 truncate">
+          // The game's name on a line of its own: three buttons beside it leave a phone no room for it.
+          <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted px-3 py-1.5">
+            <p className="w-full truncate">
               <span className="font-medium">{wholeName(picked)}</span>
               <span className="text-muted-foreground"> · {spotName(pickedSpot)}</span>
             </p>
+            <Button variant="outline" onClick={() => setAskingFor({ spot: pickedSpot, replacing: picked })}>
+              Replace…
+            </Button>
             <Button variant="outline" className="border-destructive text-destructive" onClick={() => change(takeOff(placed, picked), `${wholeName(picked)} taken off the map.`)}>
               Take off map
             </Button>
-            <Button variant="ghost" onClick={() => setPicked(null)}>
+            <Button variant="ghost" className="ml-auto" onClick={() => setPicked(null)}>
               Done
             </Button>
           </div>
@@ -416,47 +487,115 @@ function Editor({ actor }: { actor: string | null }) {
       </div>
 
       <Sheet open={askingFor !== null} onOpenChange={(open) => !open && setAskingFor(null)}>
-        {askingFor && <Picker spot={askingFor} games={games} placed={placed} onChoose={(game) => put(game, askingFor)} />}
+        {askingFor && (
+          <Picker
+            spot={askingFor.spot}
+            replacing={askingFor.replacing && wholeName(askingFor.replacing)}
+            games={games.filter((game) => game.asset_id !== askingFor.replacing)}
+            placed={placed}
+            onChoose={(game) => put(game, askingFor)}
+          />
+        )}
       </Sheet>
 
-      {/* Held open while saving: the map stays still behind it, so nothing is changed that the answer would clear. */}
-      <Sheet open={reviewing} onOpenChange={(open) => saving || setReviewing(open)}>
-        <SheetContent>
-          <SheetTitle>
-            Save {pending.length} change{pending.length === 1 ? '' : 's'}?
-          </SheetTitle>
-          <SheetDescription>Everyone’s floor map shows them as soon as they are saved.</SheetDescription>
-          <ul className="divide-y">
-            {pending.map((each) => (
-              <li key={each.asset_id} className="flex justify-between gap-3 py-2">
-                <span className="min-w-0 truncate font-medium">{wholeName(each.asset_id)}</span>
-                <span className="whitespace-nowrap text-muted-foreground tabular-nums">{changeWhere(each)}</span>
-              </li>
-            ))}
-          </ul>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setReviewing(false)} disabled={saving}>
-              Keep editing
-            </Button>
-            <Button onClick={() => void save()} disabled={saving}>
-              {saving ? 'Saving…' : 'Save'}
-            </Button>
-          </div>
+      {/* Held open while saving, and after, while the outlets change: the map stays still behind it, and the bar beneath can't be tapped. */}
+      <Sheet open={reviewing || after !== null} onOpenChange={(open) => open || closeSheet()}>
+        <SheetContent className="max-h-[85svh]" closable={!saving && !changing}>
+          {after ? (
+            <>
+              <SheetTitle>Saved</SheetTitle>
+              <SheetDescription className="sr-only">The floor map is saved; its outlet changes follow.</SheetDescription>
+              <AfterSave said={after.said} run={changer.run} plugIn={notPluggedIn(after.arriving, changer.run)} onDone={closeSheet} />
+            </>
+          ) : (
+            <>
+              <SheetTitle>
+                Save {pending.length} change{pending.length === 1 ? '' : 's'}?
+              </SheetTitle>
+              <SheetDescription>Everyone’s floor map shows them as soon as they are saved.</SheetDescription>
+              {choosing && questions && strips ? (
+                <ChooseOutlet
+                  game={choosing}
+                  questions={questions}
+                  choices={choices}
+                  strips={strips}
+                  places={draftPlaces}
+                  onChoose={(plugId) => {
+                    setChoices((was) => ({ ...was, [choosing.assetId]: { kind: 'outlet', plugId } }))
+                    setChoosingFor(null)
+                  }}
+                  onBack={() => setChoosingFor(null)}
+                />
+              ) : (
+                <>
+                  <ul className="divide-y">
+                    {pending.map((each) => (
+                      <li key={each.asset_id} className="flex justify-between gap-3 py-2">
+                        <span className="min-w-0 truncate font-medium">{wholeName(each.asset_id)}</span>
+                        <span className="whitespace-nowrap text-muted-foreground tabular-nums">{changeWhere(each)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {stripsRead.isPending && <p className="text-muted-foreground">Reading the outlets…</p>}
+                  {!strips && stripsRead.isError && (
+                    <p className="font-medium">The outlets can’t be read, so none will be changed. Change them from Outlets after saving.</p>
+                  )}
+                  {questions && strips && (
+                    <OutletQuestionsAsked
+                      questions={questions}
+                      choices={choices}
+                      keep={keepOutlets}
+                      strips={strips}
+                      disabled={saving}
+                      onChoose={(assetId, choice) => setChoices((was) => ({ ...was, [assetId]: choice }))}
+                      onKeep={(assetId, kept) =>
+                        setKeepOutlets((was) => {
+                          const next = new Set(was)
+                          if (kept) next.add(assetId)
+                          else next.delete(assetId)
+                          return next
+                        })
+                      }
+                      onAnother={setChoosingFor}
+                    />
+                  )}
+                  <div className="flex justify-end gap-2">
+                    <Button variant="outline" onClick={closeSheet} disabled={saving}>
+                      Keep editing
+                    </Button>
+                    {/* Not until the outlets are read, or known not to be: Review's questions come from them. */}
+                    <Button onClick={() => void save()} disabled={saving || stripsRead.isPending}>
+                      {saving ? 'Saving…' : 'Save'}
+                    </Button>
+                  </div>
+                </>
+              )}
+            </>
+          )}
         </SheetContent>
       </Sheet>
 
       <AlertDialog open={blocker.state === 'blocked'}>
         <AlertDialogContent>
-          <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {pending.length} change{pending.length === 1 ? '' : 's'} to the floor map will be lost.
-          </AlertDialogDescription>
+          {changing ? (
+            <>
+              <AlertDialogTitle>Leave while outlets are changing?</AlertDialogTitle>
+              <AlertDialogDescription>The one changing now finishes, but no more are changed after it.</AlertDialogDescription>
+            </>
+          ) : (
+            <>
+              <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {pending.length} change{pending.length === 1 ? '' : 's'} to the floor map will be lost.
+              </AlertDialogDescription>
+            </>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => blocker.reset?.()}>Keep editing</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
                 // Gone, as the dialog said: not kept in this tab to come back next time.
-                keepDraft(null, actor)
+                if (unsaved) keepDraft(null, actor)
                 blocker.proceed?.()
               }}
             >
@@ -469,8 +608,20 @@ function Editor({ actor }: { actor: string | null }) {
   )
 }
 
-/** Every FlipFix game, to put at an empty spot; one already on the map moves there. */
-function Picker({ spot, games, placed, onChoose }: { spot: Spot; games: EditorGame[]; placed: Placed; onChoose: (game: EditorGame) => void }) {
+/** Every FlipFix game, to put at a spot, or in place of the game `replacing` there; one already on the map moves there. */
+function Picker({
+  spot,
+  replacing,
+  games,
+  placed,
+  onChoose,
+}: {
+  spot: Spot
+  replacing: string | null
+  games: EditorGame[]
+  placed: Placed
+  onChoose: (game: EditorGame) => void
+}) {
   const [query, setQuery] = useState('')
   const wanted = query.trim().toLowerCase()
   const found = games.filter(
@@ -479,8 +630,10 @@ function Picker({ spot, games, placed, onChoose }: { spot: Spot; games: EditorGa
   )
   return (
     <SheetContent className="max-h-[70dvh]">
-      <SheetTitle>Put a game at {spotName(spot)}</SheetTitle>
-      <SheetDescription className="sr-only">Every game in FlipFix. One already on the map moves here.</SheetDescription>
+      <SheetTitle>{replacing ? `Replace ${replacing} with…` : `Put a game at ${spotName(spot)}`}</SheetTitle>
+      <SheetDescription className={replacing ? 'text-sm text-muted-foreground' : 'sr-only'}>
+        {replacing ? `The game chosen goes to ${spotName(spot)}, and ${replacing} comes off the map. One already on the map moves there.` : 'Every game in FlipFix. One already on the map moves here.'}
+      </SheetDescription>
       <input
         type="search"
         aria-label="Find a game"
@@ -515,6 +668,12 @@ function Picker({ spot, games, placed, onChoose }: { spot: Spot; games: EditorGa
       )}
     </SheetContent>
   )
+}
+
+/** A game's whole name in the layout, the asset tag for one FlipFix hasn't named. */
+function gameName(base: FloorMap | undefined, assetId: string): string {
+  const game = base?.places.find((each) => each.asset_id === assetId) ?? base?.unplaced.find((each) => each.asset_id === assetId)
+  return game?.name ?? assetId
 }
 
 function saidSaved(count: number): string {

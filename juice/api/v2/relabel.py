@@ -69,11 +69,21 @@ def _plug_id(request: web.Request) -> tuple[int | None, web.Response | None]:
     return plug_id, None
 
 
+_NOT_REPLACING = object()
+
+
 def _plan_put(
-    state: FloorState, plug_id: int, asset_id: Any
+    state: FloorState, plug_id: int, asset_id: Any, replacing: Any = _NOT_REPLACING
 ) -> tuple[_Plan | None, web.Response | None]:
+    """Putting `asset_id` on `plug_id`. With `replacing`, the game the person
+    meant to replace there: its label is overwritten, and a third game there
+    now is refused rather than overwritten."""
     if not isinstance(asset_id, str) or not asset_id:
         return None, errors.error(400, errors.BAD_REQUEST, "'asset_id' must be a game's asset id")
+    if replacing is not _NOT_REPLACING and (not isinstance(replacing, str) or not replacing):
+        return None, errors.error(
+            400, errors.BAD_REQUEST, "'replacing' must be the asset id of the game on the outlet"
+        )
     info = state.flipfix_machines.get(asset_id)
     if info is None:
         return None, errors.error(
@@ -82,11 +92,18 @@ def _plan_put(
     there = state.assignments.get(plug_id)
     if there is not None and there[1] == asset_id:
         return _Plan("put", asset_id, info["name"], [], False), None
-    if there is not None:
+    if there is not None and replacing is _NOT_REPLACING:
         return None, errors.error(
             409,
             errors.OUTLET_TAKEN,
             f"{there[0]} is on this outlet — take it off first",
+            machine={"asset_id": there[1], "name": there[0]},
+        )
+    if there is not None and there[1] != replacing:
+        return None, errors.error(
+            409,
+            errors.OUTLET_CHANGED,
+            f"{there[0]} is on this outlet now, not {replacing}",
             machine={"asset_id": there[1], "name": there[0]},
         )
     label, shortened = game_label(asset_id, info["name"], info.get("short_name"))
@@ -204,14 +221,20 @@ _ALREADY = {"ok": True, "already": True}
 
 @access(Access.CONTROL)
 async def handle_put_game(request: web.Request) -> web.Response:
-    """PUT /api/v2/outlets/{plug_id}/game — {"asset_id": "M0003"}: put the game
-    on this outlet, moving it from wherever it is."""
+    """PUT /api/v2/outlets/{plug_id}/game — {"asset_id": "M0003"[, "replacing":
+    "M0028"]}: put the game on this outlet, moving it from wherever it is;
+    replacing the game there, when it is the one named."""
     plug_id, bad = _plug_id(request)
     if bad is not None:
         return bad
     assert plug_id is not None
     body = await body_of(request)
-    plan, bad = _plan_put(request.app["floor_state"], plug_id, body.get("asset_id"))
+    plan, bad = _plan_put(
+        request.app["floor_state"],
+        plug_id,
+        body.get("asset_id"),
+        body.get("replacing", _NOT_REPLACING),
+    )
     if bad is not None:
         return bad
     assert plan is not None
@@ -293,7 +316,7 @@ async def handle_label_preview(request: web.Request) -> web.Response:
 
 @access(Access.CONTROL)
 async def handle_preview(request: web.Request) -> web.Response:
-    """GET /api/v2/outlets/{plug_id}/game/preview[?asset_id=M0003]: the writes
+    """GET /api/v2/outlets/{plug_id}/game/preview[?asset_id=M0003[&replacing=M0028]]: the writes
     putting that game here would make, or with no asset id, taking this
     outlet's game off. Refused as the change itself would be; nothing to do
     is no writes."""
@@ -303,7 +326,12 @@ async def handle_preview(request: web.Request) -> web.Response:
     assert plug_id is not None
     state = request.app["floor_state"]
     if "asset_id" in request.query:
-        plan, bad = _plan_put(state, plug_id, request.query["asset_id"])
+        plan, bad = _plan_put(
+            state,
+            plug_id,
+            request.query["asset_id"],
+            request.query.get("replacing", _NOT_REPLACING),
+        )
         if bad is not None:
             return bad
     else:
