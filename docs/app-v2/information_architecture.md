@@ -123,7 +123,8 @@ and the screen the public lands on. Top to bottom, on a phone:
    coloured by status, including the FlipFix games juice doesn't control (in a
    neutral colour). Tapping a tile opens a half-screen sheet with the game's
    status, strip and outlet, and its On, Off and Reboot; the name in the sheet
-   leads to the game's page. Headline counts (on, playing, problems) and a
+   leads to the game's page, and the strip and outlet (signed in) to the
+   strip's page, as they do on the game's page. Headline counts (on, playing, problems) and a
    colour key sit below the map. On the tablet this is the bulk of the screen
    and must be readable from three feet away. The decisions behind it, and the
    room's layout, are in `floor_map.md`.
@@ -187,7 +188,8 @@ here, and the front desk can reboot from it.
 
 1. **Status** in large type, with how long it has been that way, and the
    reason when juice cannot say more ("uncalibrated — play time not
-   measurable").
+   measurable"). For someone signed in, where it is plugged in ("Strip Row 1
+   · outlet 3"), leading to the strip's page.
 2. **Actions:** On, Off, Reboot, and **Lock**. A command in progress shows
    *pending → confirmed / failed*, with the retry count, and disables the
    buttons; a reboot while the game is in play asks first. Lock pins the

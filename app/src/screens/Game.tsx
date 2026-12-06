@@ -8,7 +8,7 @@ import { GameStatus } from '@/components/GameStatus'
 import { RecentEvents } from '@/components/RecentEvents'
 import { useSession } from '@/api/me'
 import { backToGames } from '@/domain/search'
-import { identityText, gameLoadProblem, twoOutletsText, wiringText } from '@/domain/games'
+import { identityText, gameLoadProblem, twoOutletsText, whereItIsPluggedIn } from '@/domain/games'
 import { useConnection, useLastTickWhileDown, useGameNow } from '@/floor/store'
 import { useNow } from '@/lib/useNow'
 
@@ -80,7 +80,7 @@ function Details({ game: read, readAt }: { game: GameData; readAt: number }) {
   const down = useConnection() === 'down'
   const lastTick = useLastTickWhileDown()
   const now = useNow()
-  const wiring = wiringText(game)
+  const wiring = whereItIsPluggedIn(game)
   return (
     <>
       {/* In full, however long: this is the one place the name is never clipped. */}
@@ -93,7 +93,13 @@ function Details({ game: read, readAt }: { game: GameData; readAt: number }) {
       <div className="mt-4">
         <GameStatus game={game} now={now} asOf={down ? Math.max(readAt, lastTick ?? 0) : null} />
       </div>
-      {wiring && <p className="mt-4 text-muted-foreground">{wiring}</p>}
+      {wiring && (
+        <p className="mt-4 text-muted-foreground">
+          <Link to={wiring.path} className="inline-flex min-h-11 items-center underline underline-offset-4">
+            {wiring.text}
+          </Link>
+        </p>
+      )}
       <div className="mt-6 empty:hidden">
         <RecentEvents assetId={game.asset_id} />
       </div>

@@ -16,7 +16,7 @@ import {
   sortLabel,
   sortName,
   statusSinceText,
-  wiringText,
+  whereItIsPluggedIn,
 } from './games'
 
 function game(name: string, asset_id = name): Game {
@@ -157,14 +157,14 @@ describe('identityText', () => {
   })
 })
 
-describe('wiringText', () => {
-  it('names the strip and outlet, for someone signed in', () => {
-    expect(wiringText({ ...game('Comet'), strip: 'Row 1', outlet: 3 })).toBe('Strip Row 1 · outlet 3')
-    expect(wiringText({ ...game('Comet'), strip: 'Row 1', outlet: null })).toBe('Strip Row 1')
+describe('whereItIsPluggedIn', () => {
+  it('names the strip and outlet, for someone signed in, and leads to the strip', () => {
+    expect(whereItIsPluggedIn({ ...game('Comet'), strip: 'Row 1', device_id: 'D1', outlet: 3 })).toEqual({ text: 'Strip Row 1 · outlet 3', path: '/outlets/D1' })
+    expect(whereItIsPluggedIn({ ...game('Comet'), strip: 'Row 1', device_id: 'D1', outlet: null })).toEqual({ text: 'Strip Row 1', path: '/outlets/D1' })
   })
 
   it('is nothing for a visitor, who isn’t sent the wiring', () => {
-    expect(wiringText(game('Comet'))).toBeNull()
+    expect(whereItIsPluggedIn(game('Comet'))).toBeNull()
   })
 })
 

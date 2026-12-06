@@ -54,7 +54,7 @@ const ACCEPTED: CommandAccepted = {
 }
 
 /** What a signed-in person is sent: the same games, with where each is plugged in. */
-const WIRED: Game[] = GAMES.map((m, i) => ({ ...m, strip: 'Strip 4', outlet: i + 1 }))
+const WIRED: Game[] = GAMES.map((m, i) => ({ ...m, strip: 'Row 4', device_id: 'D4', outlet: i + 1 }))
 
 function serve({
   map = async () => json(MAP),
@@ -222,7 +222,7 @@ describe("a game's sheet", () => {
     serve({ me: operator, games: async () => json({ machines: WIRED }) })
     renderAt('/')
     await tap(/^Godzilla/)
-    expect(screen.getByRole('dialog')).toHaveTextContent('Strip 4 · outlet 2')
+    expect(within(screen.getByRole('dialog')).getByRole('link', { name: 'Strip Row 4 · outlet 2' })).toHaveAttribute('href', '/outlets/D4')
   })
 
   it('says when a game is locked', async () => {

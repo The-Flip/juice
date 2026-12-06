@@ -91,7 +91,7 @@ describe('Game', () => {
   it('shows where it is plugged in only when the server sends it, to someone signed in', async () => {
     serve(async () => json({ ...comet, plug_id: 7, device_id: 'd1', strip: 'Row 1', outlet: 3, calibration: { calibrated: true } }))
     renderAt('/m/M0003')
-    expect(await screen.findByText('Strip Row 1 · outlet 3')).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Strip Row 1 · outlet 3' })).toHaveAttribute('href', '/outlets/d1')
   })
 
   it('says there is no such game for an unknown asset tag', async () => {

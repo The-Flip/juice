@@ -350,7 +350,10 @@ test.describe('tapping a game', () => {
     await page.goto('/app/')
     await signIn(page)
     await openSheet(page, 'Comet')
-    await expect(sheet(page, 'Comet')).toContainText(/Strip .+ · outlet \d+/)
+    // Where it is plugged in leads to its strip's page.
+    await sheet(page, 'Comet').getByRole('link', { name: /Strip .+ · outlet \d+/ }).click()
+    await expect(page).toHaveURL(/\/app\/outlets\/E2ESTRIP/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Row 1' })).toBeVisible()
     await expectNoAxeViolations(page)
   })
 
