@@ -410,9 +410,23 @@ Which devices are watched is tap's roster (`TapControl.reported_devices`), plus
 any device holding a machine that is on no outlet tap reports: a strip taken
 out of tap's roster (unplugged, and removed from `deploy/tap/bumper.toml`) is
 forgotten rather than unreachable for good, and so is an old outlet whose
-machine moved on (its assignment is never closed, since tap never reports the
-old outlet again). Until a tap has
+machine moved on. Until a tap has
 sent its roster, every device in the store is watched.
+Once it has, an outlet on a device tap does not report is **retired** when
+it is not the one place its game is: its label names no game, or a game an
+outlet tap reports also names (`_stale_outlets` in the minute's
+reconciliation, once FlipFix has answered). Its assignment closes, juice forgets
+its label (the last one read off a device nobody can reach, and the thing that
+would hand the game back to it once the game leaves its real outlet), and it
+leaves the floor's state. A
+single plug retired before the cutover kept Star Trip on two outlets from May
+to December 2026 that way, failing every All on. Absence alone is not enough:
+tap's roster is every outlet it has *seen in the last week* (`ROSTER_MAX_AGE`
+in `tap/buffer.py`), not its config, so a strip dead for a week leaves it too,
+and its games stay on it, OFFLINE. The decision uses each tap's last roster
+(`TapControl.last_roster`), which survives a reconnect. Rows stay as history,
+and a device back in the roster brings its label in the roster frame and is
+assigned from that.
 The dashboard also shows a banner built from `/api/v2/floor`'s `infrastructure`
 array (`juice/web/infrabanner.js`), and `counts.unreachable` carries the number —
 a dead strip used to read `{powered: 0, problems: 0}`, indistinguishable from a

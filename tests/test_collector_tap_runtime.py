@@ -114,6 +114,172 @@ class TestReconcileFromTheStore:
         assert isinstance(state.plug_objects[plug], TapPlug)
 
 
+RETIRED = "OLDPLUG"
+DEAD = "DEADSTRIP"
+
+
+def _rostered(*device_ids: str) -> TapControl:
+    """A control with one tap connected that has sent its roster."""
+
+    async def send(_frame) -> None:
+        return None
+
+    control = TapControl()
+    control.connect("bumper", send)
+    control.note_devices("bumper", set(device_ids))
+    return control
+
+
+class TestRetiredOutlets:
+    """An outlet tap does not report is dropped when it is not the one place
+    its game is. Star Trip stayed assigned for six months to a single plug
+    retired before tap's cutover as well as to its real outlet: tap never
+    reports the plug, so nothing closed the assignment, the Outlets screen
+    listed the game twice, every All on failed on it, and freeing it failed
+    too, since that writes the label through tap.
+
+    tap's roster is every outlet it has seen in the last week, not its
+    config, so absence alone does not mean retired: a pinned strip dead for
+    a week drops out of it too, and its games must stay on it, OFFLINE."""
+
+    def _seed_retired(self, store: Store) -> tuple[int, int]:
+        live = store.ensure_plug(DEV, f"{DEV}00", "Blackout - M0013", has_emeter=True)
+        old = store.ensure_plug(RETIRED, "", "Blackout - M0013", has_emeter=False)
+        machine_id = store.ensure_machine("M0013", "Blackout")
+        store.update_assignment(old, machine_id, NOW - timedelta(days=180))
+        store.update_assignment(live, machine_id, NOW - timedelta(days=170))
+        return live, old
+
+    def _open(self, store: Store) -> list[int]:
+        return sorted(row[0] for row in store.list_open_assignments())
+
+    def test_a_game_also_on_a_reported_outlet_leaves_the_other(self, store, state) -> None:
+        live, old = self._seed_retired(store)
+        hydrate_assignments(state, store)
+
+        reconcile_from_store(state, store, MACHINES, NOW, control=_rostered(DEV))
+
+        assert self._open(store) == [live]
+        assert old not in state.assignments
+        assert old not in state.plugs
+        assert old not in state.plug_objects
+        assert state.assignments[live][1] == "M0013"
+
+    def test_it_is_not_reassigned_from_its_label_on_the_next_pass(self, store, state) -> None:
+        live, old = self._seed_retired(store)
+        control = _rostered(DEV)
+        reconcile_from_store(state, store, MACHINES, NOW, control=control)
+        reconcile_from_store(state, store, MACHINES, NOW + timedelta(minutes=1), control=control)
+        assert self._open(store) == [live]
+        assert old not in state.plugs
+
+    def test_a_tap_reconnecting_does_not_bring_it_back(self, store, state) -> None:
+        # Railway's edge drops the socket ~50 times a day. Between the drop and
+        # the next roster there is no session, which is not a new roster.
+        live, old = self._seed_retired(store)
+        control = _rostered(DEV)
+        reconcile_from_store(state, store, MACHINES, NOW, control=control)
+        control.disconnect("bumper", control._sessions["bumper"].send)
+
+        reconcile_from_store(state, store, MACHINES, NOW + timedelta(minutes=1), control=control)
+
+        assert self._open(store) == [live]
+        assert old not in state.plugs
+
+    def test_an_outlet_with_no_game_on_its_label_leaves_the_floor(self, store, state) -> None:
+        gone = store.ensure_plug(RETIRED, "", "unused w", has_emeter=False)
+        _seed(store)
+        hydrate_assignments(state, store)
+        reconcile_from_store(state, store, MACHINES, NOW, control=_rostered(DEV))
+        assert gone not in state.plugs
+        assert gone not in state.plug_objects
+
+    def test_a_dead_strip_keeps_games_that_are_nowhere_else(self, store, state) -> None:
+        _seed(store)
+        dead = store.ensure_plug(DEAD, f"{DEAD}00", "Lightning - M0099", has_emeter=True)
+        store.update_assignment(dead, store.ensure_machine("M0099", "Lightning"), NOW)
+        hydrate_assignments(state, store)
+
+        reconcile_from_store(state, store, MACHINES, NOW, control=_rostered(DEV))
+
+        assert dead in self._open(store)
+        assert state.assignments[dead][1] == "M0099"
+        assert dead in state.plugs
+
+    def test_nothing_is_retired_before_tap_has_sent_a_roster(self, store, state) -> None:
+        # No roster heard is not "no strips": at boot every device in the
+        # store stays where it is.
+        live, old = self._seed_retired(store)
+        reconcile_from_store(state, store, MACHINES, NOW, control=TapControl())
+        assert self._open(store) == sorted([live, old])
+        assert old in state.plugs
+
+    def test_a_device_back_in_the_roster_is_assigned_from_its_label(self, store, state) -> None:
+        # A device that comes back arrives in tap's roster frame with the
+        # label it carries, and is assigned from that as any outlet is.
+        _live, old = self._seed_retired(store)
+        control = _rostered(DEV)
+        reconcile_from_store(state, store, MACHINES, NOW, control=control)
+
+        state.flipfix_machines = MACHINES
+        control.note_devices("bumper", {DEV, RETIRED})
+        roster_projection(state, store, control)(
+            [
+                {"device_id": DEV, "child_id": f"{DEV}00", "alias": "Unused"},
+                {"device_id": RETIRED, "child_id": "", "alias": "Blackout - M0013"},
+            ]
+        )
+
+        assert old in state.plugs
+        assert state.assignments[old][1] == "M0013"
+
+    def test_it_stays_retired_when_its_game_leaves_the_reported_outlet(self, store, state) -> None:
+        # Taking the game off its real outlet must not hand it back to the
+        # retired one from the label juice last read there, today or after a
+        # restart.
+        live, old = self._seed_retired(store)
+        control = _rostered(DEV)
+        reconcile_from_store(state, store, MACHINES, NOW, control=control)
+        store.ensure_plug(DEV, f"{DEV}00", "Unused", has_emeter=True)
+
+        reconcile_from_store(state, store, MACHINES, NOW + timedelta(minutes=1), control=control)
+        assert self._open(store) == []
+        assert old not in state.plugs
+
+        restarted = FloorState()
+        hydrate_assignments(restarted, store)
+        reconcile_from_store(
+            restarted, store, MACHINES, NOW + timedelta(minutes=2), control=control
+        )
+        assert self._open(store) == []
+        assert old not in restarted.plugs
+
+    def test_nothing_is_retired_before_flipfix_has_answered(self, store, state) -> None:
+        # The same guard as assignment: with no FlipFix roster, nothing is
+        # taken away.
+        live, old = self._seed_retired(store)
+        gone = store.ensure_plug(RETIRED, "c2", "unused w", has_emeter=False)
+        store.update_assignment(gone, store.ensure_machine("M0099", "Lightning"), NOW)
+
+        reconcile_from_store(state, store, {}, NOW, control=_rostered(DEV))
+
+        assert self._open(store) == sorted([live, old, gone])
+
+    def test_retiring_says_so_on_the_stream(self, store, state) -> None:
+        self._seed_retired(store)
+        hydrate_assignments(state, store)
+        # Settle what hydration cannot know (the year), so the only change the
+        # rostered pass makes is the retirement's own.
+        reconcile_from_store(state, store, MACHINES, NOW, control=TapControl())
+        queue: asyncio.Queue = asyncio.Queue()
+        state.event_subscribers.add(queue)
+
+        reconcile_from_store(state, store, MACHINES, NOW, control=_rostered(DEV))
+
+        frames = [queue.get_nowait() for _ in range(queue.qsize())]
+        assert frames == [{"type": "assignments"}]
+
+
 class TestStartup:
     async def test_it_does_what_record_did_before_the_first_poll(
         self, store, state, monkeypatch
