@@ -115,6 +115,7 @@ class TestReconcileFromTheStore:
 
 
 RETIRED = "OLDPLUG"
+DEAD = "DEADSTRIP"
 
 
 def _rostered(*device_ids: str) -> TapControl:
@@ -129,12 +130,17 @@ def _rostered(*device_ids: str) -> TapControl:
     return control
 
 
-class TestRetiredDevices:
-    """A device tap does not report is not on the floor. Star Trip stayed
-    assigned for six months to a single plug retired before tap's cutover:
-    tap never reports it, so nothing closed the assignment, the Outlets
-    screen listed the game twice, every All on failed on it, and freeing it
-    failed too, since that writes the label through tap."""
+class TestRetiredOutlets:
+    """An outlet tap does not report is dropped when it is not the one place
+    its game is. Star Trip stayed assigned for six months to a single plug
+    retired before tap's cutover as well as to its real outlet: tap never
+    reports the plug, so nothing closed the assignment, the Outlets screen
+    listed the game twice, every All on failed on it, and freeing it failed
+    too, since that writes the label through tap.
+
+    tap's roster is every outlet it has seen in the last week, not its
+    config, so absence alone does not mean retired: a pinned strip dead for
+    a week drops out of it too, and its games must stay on it, OFFLINE."""
 
     def _seed_retired(self, store: Store) -> tuple[int, int]:
         live = store.ensure_plug(DEV, f"{DEV}00", "Blackout - M0013", has_emeter=True)
@@ -144,13 +150,16 @@ class TestRetiredDevices:
         store.update_assignment(live, machine_id, NOW - timedelta(days=170))
         return live, old
 
-    def test_closes_the_assignment_and_drops_the_outlet(self, store, state) -> None:
+    def _open(self, store: Store) -> list[int]:
+        return sorted(row[0] for row in store.list_open_assignments())
+
+    def test_a_game_also_on_a_reported_outlet_leaves_the_other(self, store, state) -> None:
         live, old = self._seed_retired(store)
         hydrate_assignments(state, store)
 
         reconcile_from_store(state, store, MACHINES, NOW, control=_rostered(DEV))
 
-        assert [row[0] for row in store.list_open_assignments()] == [live]
+        assert self._open(store) == [live]
         assert old not in state.assignments
         assert old not in state.plugs
         assert old not in state.plug_objects
@@ -161,15 +170,48 @@ class TestRetiredDevices:
         control = _rostered(DEV)
         reconcile_from_store(state, store, MACHINES, NOW, control=control)
         reconcile_from_store(state, store, MACHINES, NOW + timedelta(minutes=1), control=control)
-        assert [row[0] for row in store.list_open_assignments()] == [live]
+        assert self._open(store) == [live]
         assert old not in state.plugs
 
+    def test_a_tap_reconnecting_does_not_bring_it_back(self, store, state) -> None:
+        # Railway's edge drops the socket ~50 times a day. Between the drop and
+        # the next roster there is no session, which is not a new roster.
+        live, old = self._seed_retired(store)
+        control = _rostered(DEV)
+        reconcile_from_store(state, store, MACHINES, NOW, control=control)
+        control.disconnect("bumper", control._sessions["bumper"].send)
+
+        reconcile_from_store(state, store, MACHINES, NOW + timedelta(minutes=1), control=control)
+
+        assert self._open(store) == [live]
+        assert old not in state.plugs
+
+    def test_an_outlet_with_no_game_on_its_label_leaves_the_floor(self, store, state) -> None:
+        gone = store.ensure_plug(RETIRED, "", "unused w", has_emeter=False)
+        _seed(store)
+        hydrate_assignments(state, store)
+        reconcile_from_store(state, store, MACHINES, NOW, control=_rostered(DEV))
+        assert gone not in state.plugs
+        assert gone not in state.plug_objects
+
+    def test_a_dead_strip_keeps_games_that_are_nowhere_else(self, store, state) -> None:
+        _seed(store)
+        dead = store.ensure_plug(DEAD, f"{DEAD}00", "Lightning - M0099", has_emeter=True)
+        store.update_assignment(dead, store.ensure_machine("M0099", "Lightning"), NOW)
+        hydrate_assignments(state, store)
+
+        reconcile_from_store(state, store, MACHINES, NOW, control=_rostered(DEV))
+
+        assert dead in self._open(store)
+        assert state.assignments[dead][1] == "M0099"
+        assert dead in state.plugs
+
     def test_nothing_is_retired_before_tap_has_sent_a_roster(self, store, state) -> None:
-        # No roster heard is not "no strips": at boot, or with tap away,
-        # every device in the store stays where it is.
+        # No roster heard is not "no strips": at boot every device in the
+        # store stays where it is.
         live, old = self._seed_retired(store)
         reconcile_from_store(state, store, MACHINES, NOW, control=TapControl())
-        assert sorted(row[0] for row in store.list_open_assignments()) == sorted([live, old])
+        assert self._open(store) == sorted([live, old])
         assert old in state.plugs
 
     def test_a_device_back_in_the_roster_is_assigned_from_its_label(self, store, state) -> None:
@@ -180,15 +222,18 @@ class TestRetiredDevices:
         assert state.assignments[old][1] == "M0013"
 
     def test_retiring_says_so_on_the_stream(self, store, state) -> None:
-        _live, old = self._seed_retired(store)
+        self._seed_retired(store)
         hydrate_assignments(state, store)
+        # Settle what hydration cannot know (the year), so the only change the
+        # rostered pass makes is the retirement's own.
+        reconcile_from_store(state, store, MACHINES, NOW, control=TapControl())
         queue: asyncio.Queue = asyncio.Queue()
         state.event_subscribers.add(queue)
 
         reconcile_from_store(state, store, MACHINES, NOW, control=_rostered(DEV))
 
         frames = [queue.get_nowait() for _ in range(queue.qsize())]
-        assert {"type": "assignments"} in frames
+        assert frames == [{"type": "assignments"}]
 
 
 class TestStartup:

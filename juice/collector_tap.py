@@ -994,6 +994,8 @@ class TapControl:
         self._now = now or (lambda: datetime.now(UTC))
         self._result_timeout = result_timeout
         self._sessions: dict[str, _Session] = {}
+        # Each tap's last roster, kept when its socket drops (`last_roster`).
+        self._rosters: dict[str, set[str]] = {}
         self._pending: dict[str, _Pending] = {}
         self.commands_sent = 0
         self.commands_ok = 0
@@ -1071,6 +1073,7 @@ class TapControl:
     def note_devices(self, tap_id: str, device_ids: set[str]) -> None:
         """The frame is the full roster, so this replaces: a strip that moved
         to another tap must stop being routed to the one that lost it."""
+        self._rosters[tap_id] = set(device_ids)
         session = self._sessions.get(tap_id)
         if session is not None:
             session.devices = set(device_ids)
@@ -1081,6 +1084,14 @@ class TapControl:
         sent its roster: nothing heard is not the same as no strips."""
         rosters = [session.devices for session in self._sessions.values() if session.rostered]
         return set().union(*rosters) if rosters else None
+
+    def last_roster(self) -> set[str] | None:
+        """Every device in the last roster each tap sent, connected or not;
+        None until one has sent any. Unlike `reported_devices`, which routes
+        commands and so must forget a socket that is gone, this survives the
+        ~50 Railway-edge reconnects a day: a dropped socket is not a new
+        roster, and what was retired on the last one must stay retired."""
+        return set().union(*self._rosters.values()) if self._rosters else None
 
     def resolve(self, result: tuple[str, str, str | None]) -> None:
         command_id, status, error = result
@@ -1317,54 +1328,65 @@ def reconcile_from_store(
     added in FlipFix would otherwise sit unassigned until someone relabelled a
     plug. Same guard as the frame path: an empty roster assigns nothing away.
 
-    Once a tap has sent its roster, an outlet on a device it does not report is
-    retired (`retire_unreported`) rather than assigned from a label nobody can
-    rewrite any more.
+    Once a tap has sent its roster, an outlet on a device it does not report
+    is retired when it is not the one place its game is (`_stale_outlets`).
     """
-    reported = control.reported_devices()
+    plugs = store.list_plugs()
+    roster = control.last_roster()
+    stale = set() if roster is None else _stale_outlets(plugs, roster)
     entries = [
         {"device_id": device_id, "child_id": child_id, "alias": alias, "has_emeter": has_emeter}
-        for _plug_id, device_id, child_id, alias, has_emeter in store.list_plugs()
-        if reported is None or device_id in reported
+        for plug_id, device_id, child_id, alias, has_emeter in plugs
+        if plug_id not in stale
     ]
     apply_devices(state, store, entries, machines, ts, control=control)
-    if reported is not None:
-        retire_unreported(state, store, reported, ts)
+    if stale:
+        retire_outlets(state, store, stale, ts)
 
 
-def retire_unreported(state: FloorState, store: Store, reported: set[str], ts: datetime) -> None:
-    """Take every outlet on a device tap does not report off the floor.
+def _stale_outlets(plugs: list[tuple], roster: set[str]) -> set[int]:
+    """Outlets on a device tap does not report whose label names no game, or
+    a game an outlet tap does report also names.
 
-    tap's roster is its config: a device missing from it was taken out of
-    service, and no command, reading or label write can reach it. Its last
-    label stays in the store and nothing would ever rewrite it, so left alone
-    its game stayed assigned to it for good: Star Trip sat on a single plug
-    retired before the cutover from May to December 2026, listed twice on the
-    Outlets screen, failing every All on, and impossible to free (freeing
-    writes the label through tap). So its assignment closes, as any move's
-    does, and the outlet leaves the floor's state. Its rows stay as history,
-    and a device put back in tap's roster is assigned from its label again.
-
-    The same rule the live projection already uses for offline watching (see
-    `LiveProjector`'s `reported`): with more than one tap, a tap that has
-    disconnected stops reporting its devices. There is one tap.
+    Absence from the roster alone is not enough. tap's roster is every outlet
+    it has seen in the last week (`ROSTER_MAX_AGE` in `tap/buffer.py`), not its
+    config, so a pinned strip dead for a week leaves it too; its games are on
+    no other outlet and stay on it, OFFLINE, as before. What does go is an
+    outlet nothing could ever free: Star Trip sat on a single plug retired
+    before the cutover from May to December 2026 as well as on its real
+    outlet, listed twice on the Outlets screen, failing every All on, and
+    impossible to free (freeing writes the label through tap).
     """
+    reported_tags = {
+        extract_asset_tag(alias) for _p, device_id, _c, alias, _e in plugs if device_id in roster
+    }
+    return {
+        plug_id
+        for plug_id, device_id, _c, alias, _e in plugs
+        if device_id not in roster
+        and ((tag := extract_asset_tag(alias)) is None or tag in reported_tags)
+    }
+
+
+def retire_outlets(state: FloorState, store: Store, plug_ids: set[int], ts: datetime) -> None:
+    """Close the outlets' assignments, as any move does, and take them out of
+    the floor's state. Their rows stay as history; one that is back in tap's
+    roster is assigned from its label again."""
     before = dict(state.assignments)
     for plug_id, device_id, _child, alias, _emeter, asset_id, name in store.list_open_assignments():
-        if device_id in reported:
+        if plug_id not in plug_ids:
             continue
         _unassign(state, store, plug_id, ts)
         log.warning(
-            "tap roster: %s (%s) taken off outlet %d %r: device %s is not in tap's roster",
+            "tap roster: %s (%s) taken off outlet %d %r: device %s is not in tap's roster "
+            "and the game is on an outlet that is",
             name,
             asset_id,
             plug_id,
             alias,
             device_id,
         )
-    for plug_id, (device_id, _child, _alias) in list(state.plugs.items()):
-        if device_id in reported:
-            continue
+    for plug_id in plug_ids:
         state.assignments.pop(plug_id, None)
         for table in (
             state.plugs,
