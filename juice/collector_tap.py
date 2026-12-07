@@ -1316,12 +1316,68 @@ def reconcile_from_store(
     re-sends a roster only when an *outlet* changes -- so a machine renamed or
     added in FlipFix would otherwise sit unassigned until someone relabelled a
     plug. Same guard as the frame path: an empty roster assigns nothing away.
+
+    Once a tap has sent its roster, an outlet on a device it does not report is
+    retired (`retire_unreported`) rather than assigned from a label nobody can
+    rewrite any more.
     """
+    reported = control.reported_devices()
     entries = [
         {"device_id": device_id, "child_id": child_id, "alias": alias, "has_emeter": has_emeter}
         for _plug_id, device_id, child_id, alias, has_emeter in store.list_plugs()
+        if reported is None or device_id in reported
     ]
     apply_devices(state, store, entries, machines, ts, control=control)
+    if reported is not None:
+        retire_unreported(state, store, reported, ts)
+
+
+def retire_unreported(state: FloorState, store: Store, reported: set[str], ts: datetime) -> None:
+    """Take every outlet on a device tap does not report off the floor.
+
+    tap's roster is its config: a device missing from it was taken out of
+    service, and no command, reading or label write can reach it. Its last
+    label stays in the store and nothing would ever rewrite it, so left alone
+    its game stayed assigned to it for good: Star Trip sat on a single plug
+    retired before the cutover from May to December 2026, listed twice on the
+    Outlets screen, failing every All on, and impossible to free (freeing
+    writes the label through tap). So its assignment closes, as any move's
+    does, and the outlet leaves the floor's state. Its rows stay as history,
+    and a device put back in tap's roster is assigned from its label again.
+
+    The same rule the live projection already uses for offline watching (see
+    `LiveProjector`'s `reported`): with more than one tap, a tap that has
+    disconnected stops reporting its devices. There is one tap.
+    """
+    before = dict(state.assignments)
+    for plug_id, device_id, _child, alias, _emeter, asset_id, name in store.list_open_assignments():
+        if device_id in reported:
+            continue
+        _unassign(state, store, plug_id, ts)
+        log.warning(
+            "tap roster: %s (%s) taken off outlet %d %r: device %s is not in tap's roster",
+            name,
+            asset_id,
+            plug_id,
+            alias,
+            device_id,
+        )
+    for plug_id, (device_id, _child, _alias) in list(state.plugs.items()):
+        if device_id in reported:
+            continue
+        state.assignments.pop(plug_id, None)
+        for table in (
+            state.plugs,
+            state.plug_objects,
+            state.plug_has_emeter,
+            state.plug_readings,
+            state.plug_reading_ts,
+            state.status_since,
+            state.watt_buffers,
+        ):
+            table.pop(plug_id, None)
+    if state.assignments != before:
+        publish(state, {"type": "assignments"})
 
 
 def roster_projection(

@@ -410,9 +410,17 @@ Which devices are watched is tap's roster (`TapControl.reported_devices`), plus
 any device holding a machine that is on no outlet tap reports: a strip taken
 out of tap's roster (unplugged, and removed from `deploy/tap/bumper.toml`) is
 forgotten rather than unreachable for good, and so is an old outlet whose
-machine moved on (its assignment is never closed, since tap never reports the
-old outlet again). Until a tap has
+machine moved on. Until a tap has
 sent its roster, every device in the store is watched.
+Once it has, an outlet on a device tap does not report is **retired**
+(`retire_unreported`, from the minute's reconciliation): its assignment closes
+and it leaves the floor's state, since nothing can reach it, switch it or
+rewrite its label. A single plug retired before the cutover kept Star Trip on
+two outlets from May to December 2026 that way, failing every All on. Its rows
+stay as history, and a device put back in tap's roster is assigned from its
+label again. Every strip is pinned in `bumper.toml` so that a dead one stays in
+the roster as OFFLINE; a discovered, unpinned device that goes dark leaves the
+roster after three rounds and its games come off until it is back.
 The dashboard also shows a banner built from `/api/v2/floor`'s `infrastructure`
 array (`juice/web/infrabanner.js`), and `counts.unreachable` carries the number —
 a dead strip used to read `{powered: 0, problems: 0}`, indistinguishable from a
