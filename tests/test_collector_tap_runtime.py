@@ -391,6 +391,43 @@ class TestHousekeeping:
         assert a in state.assignments
         assert any("keeping the last roster" in r.getMessage() for r in caplog.records)
 
+    async def test_a_pass_discards_forgotten_calibration_sessions_and_copies_kept_ones(
+        self, store, state
+    ) -> None:
+        """docs/app-v2/calibration.md: the minute's housekeeping is what ends a
+        forgotten session and copies a kept one's readings out of `readings`."""
+        from juice import calibration_labels as labels
+
+        a, _ = _seed(store)
+        reconcile_from_store(state, store, MACHINES, NOW, control=TapControl())
+        kept_at = NOW - labels.MAX_SESSION - timedelta(minutes=30)
+        labels.start(
+            state, store, asset_id="M0013", plug_id=a, name="Blackout", label="attract",
+            actor="dev@localhost", now=kept_at,
+        )  # fmt: skip
+        labels.start(
+            state, store, asset_id="M0013", plug_id=a, name="Blackout", label="playing",
+            actor="dev@localhost", now=kept_at + timedelta(seconds=30),
+        )  # fmt: skip
+        store.insert_readings(
+            [
+                ((kept_at + timedelta(seconds=i)).replace(tzinfo=None), a, 90.0, 120.0, 0.8, 1.0)
+                for i in range(40)
+            ]
+        )
+
+        await housekeeping_pass(
+            state, store, flipfix_url=None, flipfix_key=None, control=TapControl(), now=NOW
+        )
+
+        assert labels.open_session(store, "M0013") is None, "the playing session was forgotten"
+        assert labels.seconds_by_machine(store)["M0013"] == {
+            "attract": 30,
+            "playing": 0,
+            "abandoned": 0,
+        }
+        assert labels.sample_count(store, "M0013") == 30
+
     async def test_without_flipfix_the_pass_still_refreshes_operator_state(
         self, store, state
     ) -> None:

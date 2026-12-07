@@ -441,6 +441,14 @@ class AssignmentsFrame(Wire, tag_field="type", tag="assignments"):
     seq: int
 
 
+class CalibrationFrame(Wire, tag_field="type", tag="calibration"):
+    """A game's calibration session started, switched, stopped, was cancelled
+    or discarded: read its calibration again. Signed in only, as calibration is."""
+
+    seq: int
+    asset_id: str
+
+
 StreamFrame = (
     StreamHello
     | ReadingTick
@@ -453,6 +461,7 @@ StreamFrame = (
     | StripFrame
     | AssignmentsFrame
     | RelabelFrame
+    | CalibrationFrame
 )
 
 
@@ -657,6 +666,90 @@ class PowerEventList(Wire):
     next_before: int | None
 
 
+# --- Calibration labelling (docs/app-v2/calibration.md) ---------------------
+
+CalibrationLabel = Literal["attract", "playing", "abandoned"]
+
+
+class LabelSeconds(Wire):
+    """Seconds of kept labelled data, per label: drawing readings once a
+    segment's are copied, its wall-clock length until then."""
+
+    attract: int
+    playing: int
+    abandoned: int
+
+
+class CalibrationSession(Wire):
+    """The session running on a game: juice's clock started it."""
+
+    segment_id: int
+    label: CalibrationLabel
+    started_at: str
+    started_by: str
+
+
+class CalibrationSegment(Wire):
+    segment_id: int
+    label: CalibrationLabel
+    started_at: str
+    # Null while it runs.
+    ended_at: str | None
+    started_by: str
+    # As `LabelSeconds` counts them; 0 while it runs.
+    seconds: int
+    # True once its readings are copied and `seconds` counts drawing readings.
+    measured: bool
+    # Why it counts for nothing, or null for a kept segment.
+    discarded: Literal["cancelled", "forgotten", "moved"] | None
+
+
+class CalibrationThresholds(Wire):
+    """The game's calibration today: two cut-offs on how much its draw wobbles
+    (RSD, %). Below the first it is abandoned (null: never); above the second,
+    playing."""
+
+    abandoned_max_rsd: float | None
+    playing_min_rsd: float
+
+
+class CalibrationRow(Wire):
+    """One game on the floor, in `GET /api/v2/calibration`."""
+
+    asset_id: str
+    name: str
+    # False: no energy meter, so nothing to label.
+    metered: bool
+    calibrated: bool
+    seconds: LabelSeconds
+    session: CalibrationSession | None
+
+
+class CalibrationList(Wire):
+    machines: list[CalibrationRow]
+
+
+class CalibrationDetail(Wire):
+    """`GET /api/v2/machines/{asset_id}/calibration`, and every session write's 200."""
+
+    asset_id: str
+    name: str
+    metered: bool
+    calibrated: bool
+    # Null when uncalibrated.
+    thresholds: CalibrationThresholds | None
+    seconds: LabelSeconds
+    session: CalibrationSession | None
+    # The most recent, newest first.
+    segments: list[CalibrationSegment]
+
+
+class CalibrationEdit(Wire):
+    """`PUT …/calibration/session`'s body."""
+
+    label: CalibrationLabel
+
+
 # Every top-level shape the schema covers, in the order the schema lists them.
 # The generated schema and the response-shape tests both read this. A union
 # (the stream's frames) has no name of its own, so UNION_NAMES gives it one.
@@ -694,6 +787,12 @@ RESPONSES: dict[str, Any] = {
     # 202, with the operation it started.
     "POST /api/v2/operations": CurrentOperation,
     "POST /api/v2/operations/{operation_id}/cancel": CurrentOperation,
+    "GET /api/v2/calibration": CalibrationList,
+    "GET /api/v2/machines/{asset_id}/calibration": CalibrationDetail,
+    # 200, the game's calibration as it now stands.
+    "PUT /api/v2/machines/{asset_id}/calibration/session": CalibrationDetail,
+    "POST /api/v2/machines/{asset_id}/calibration/session/stop": CalibrationDetail,
+    "DELETE /api/v2/machines/{asset_id}/calibration/session": CalibrationDetail,
 }
 UNION_NAMES: dict[str, str] = {"GET /api/v2/stream": "StreamFrame"}
 
@@ -707,4 +806,5 @@ SHARED: list[Any] = [
     StripNameEdit,
     OutletGameEdit,
     OutletLabelEdit,
+    CalibrationEdit,
 ]

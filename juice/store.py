@@ -24,7 +24,7 @@ from juice.floor_layout import (
     in_reading_order,
 )
 from juice.locks import LockNote
-from juice.state import Activity, Calibration, classify
+from juice.state import OFF_WATTS, Activity, Calibration, classify
 
 log = logging.getLogger(__name__)
 
@@ -290,6 +290,34 @@ CREATE TABLE IF NOT EXISTS floor_places (
     row_no    SMALLINT NOT NULL,
     UNIQUE (column_no, row_no)
 );
+
+-- Labelled calibration data (juice/calibration_labels.py): someone said "this
+-- game is in attract / being played / abandoned" from `started_at` to
+-- `ended_at`. Open while `ended_at` is NULL, one per machine at most. A
+-- discarded segment (cancelled, forgotten, or its game moved) is kept, never
+-- deleted, and counts for nothing.
+CREATE SEQUENCE IF NOT EXISTS calibration_segment_id_seq START 1;
+
+CREATE TABLE IF NOT EXISTS calibration_segments (
+    segment_id     INTEGER   PRIMARY KEY,
+    machine_id     SMALLINT  NOT NULL,
+    plug_id        SMALLINT  NOT NULL,
+    label          VARCHAR   NOT NULL,
+    started_at     TIMESTAMP NOT NULL,
+    ended_at       TIMESTAMP,
+    started_by     VARCHAR   NOT NULL,
+    discarded_at   TIMESTAMP,
+    discard_reason VARCHAR,
+    samples_copied BOOLEAN   NOT NULL DEFAULT FALSE
+);
+
+-- A kept segment's readings, copied out of `readings`, which retention prunes.
+CREATE TABLE IF NOT EXISTS calibration_samples (
+    segment_id INTEGER   NOT NULL,
+    ts         TIMESTAMP NOT NULL,
+    watts      FLOAT,
+    relay_on   BOOLEAN
+);
 """
 
 # Hardcoded to the museum's timezone. Day buckets on the play-hours chart
@@ -446,6 +474,26 @@ def _migrate(conn: duckdb.DuckDBPyConnection) -> None:
     for col in ("watts", "voltage", "amps", "total_kwh"):
         if notnull_by_name.get(col):
             conn.execute(f"ALTER TABLE readings ALTER COLUMN {col} DROP NOT NULL")
+
+
+@dataclass(frozen=True, slots=True)
+class LabelledSegment:
+    """One `calibration_segments` row, as `juice.calibration_labels` uses it.
+
+    `seconds`: drawing readings once `measured` (copied), the wall-clock length
+    until then, 0 while open. `discarded`: why, or None for a kept segment.
+    """
+
+    segment_id: int
+    asset_id: str
+    plug_id: int
+    label: str
+    started_at: datetime
+    ended_at: datetime | None
+    started_by: str
+    discarded: str | None
+    measured: bool
+    seconds: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -1888,6 +1936,167 @@ class Store:
             ).fetchone()
             if row:
                 self.set_calibration(row[0], cal)
+
+    # --- labelled calibration data (juice/calibration_labels.py) -------------
+
+    _SEGMENT_COLUMNS = """
+        s.segment_id, m.asset_id, s.plug_id, s.label, s.started_at, s.ended_at,
+        s.started_by, s.discard_reason, s.samples_copied,
+        CASE
+            WHEN s.samples_copied THEN (
+                SELECT count(*) FROM calibration_samples c
+                WHERE c.segment_id = s.segment_id AND c.watts >= ?
+            )
+            WHEN s.ended_at IS NOT NULL
+                THEN CAST(round(epoch(s.ended_at) - epoch(s.started_at)) AS INTEGER)
+            ELSE 0
+        END
+    """
+
+    @staticmethod
+    def _segment(row: tuple) -> LabelledSegment:
+        def aware(ts: datetime | None) -> datetime | None:
+            return ts.replace(tzinfo=UTC) if ts is not None else None
+
+        return LabelledSegment(
+            segment_id=row[0],
+            asset_id=row[1],
+            plug_id=row[2],
+            label=row[3],
+            started_at=aware(row[4]),
+            ended_at=aware(row[5]),
+            started_by=row[6],
+            discarded=row[7],
+            measured=bool(row[8]),
+            seconds=int(row[9]),
+        )
+
+    def labelled_segments(
+        self, *, asset_id: str | None = None, open_only: bool = False, limit: int | None = None
+    ) -> list[LabelledSegment]:
+        """Segments, newest first: one machine's, or every machine's open ones."""
+        where, params = ["TRUE"], [OFF_WATTS]
+        if asset_id is not None:
+            where.append("m.asset_id = ?")
+            params.append(asset_id)
+        if open_only:
+            where.append("s.ended_at IS NULL")
+        sql = f"""
+            SELECT {self._SEGMENT_COLUMNS}
+            FROM calibration_segments s JOIN machines m USING (machine_id)
+            WHERE {" AND ".join(where)}
+            ORDER BY s.started_at DESC, s.segment_id DESC
+        """  # noqa: S608 - interpolates only constant SQL fragments, never input
+        if limit is not None:
+            sql += f" LIMIT {int(limit)}"
+        return [self._segment(r) for r in self._conn.execute(sql, params).fetchall()]
+
+    def start_labelled_segment(
+        self, *, machine_id: int, plug_id: int, label: str, actor: str, now: datetime
+    ) -> None:
+        """Close the machine's open segment, kept, and open one for `label`, as
+        one change: a switch never leaves a moment with both or neither."""
+        ts = now.astimezone(UTC).replace(tzinfo=None)
+        with self._tx(self._conn):
+            self._conn.execute(
+                "UPDATE calibration_segments SET ended_at = ? "
+                "WHERE machine_id = ? AND ended_at IS NULL",
+                [ts, machine_id],
+            )
+            self._conn.execute(
+                """
+                INSERT INTO calibration_segments
+                    (segment_id, machine_id, plug_id, label, started_at, started_by)
+                VALUES (nextval('calibration_segment_id_seq'), ?, ?, ?, ?, ?)
+                """,
+                [machine_id, plug_id, label, ts, actor],
+            )
+
+    def end_labelled_segment(
+        self, segment_id: int, *, now: datetime, discard_reason: str | None = None
+    ) -> None:
+        """Close an open segment: kept, or discarded with a reason."""
+        ts = now.astimezone(UTC).replace(tzinfo=None)
+        self._conn.execute(
+            """
+            UPDATE calibration_segments
+            SET ended_at = ?, discarded_at = ?, discard_reason = ?
+            WHERE segment_id = ? AND ended_at IS NULL
+            """,
+            [ts, ts if discard_reason else None, discard_reason, segment_id],
+        )
+
+    def labelled_seconds(self) -> dict[str, dict[str, int]]:
+        """Seconds of kept data per machine and label: drawing readings once a
+        segment's are copied, its wall-clock length until then."""
+        rows = self._conn.execute(
+            f"""
+            SELECT asset_id, label, sum(seconds) FROM (
+                SELECT {self._SEGMENT_COLUMNS} AS seconds
+                FROM calibration_segments s JOIN machines m USING (machine_id)
+                WHERE s.ended_at IS NOT NULL AND s.discarded_at IS NULL
+            )
+            GROUP BY asset_id, label
+            """,  # noqa: S608 - interpolates only a constant SQL fragment
+            [OFF_WATTS],
+        ).fetchall()
+        out: dict[str, dict[str, int]] = {}
+        for asset_id, label, seconds in rows:
+            out.setdefault(asset_id, {})[label] = int(seconds)
+        return out
+
+    def copy_labelled_samples(self, *, now: datetime, give_up: timedelta) -> int:
+        """Copy each kept, closed segment's readings into `calibration_samples`.
+
+        Waits until a reading at or after the segment's end has arrived for its
+        outlet -- readings come on their own channel and can lag, or land in a
+        backfill after a tap outage -- or until `give_up` has passed since the
+        end, when what arrived is all there will be. Returns segments copied.
+        """
+        cutoff = (now - give_up).astimezone(UTC).replace(tzinfo=None)
+        ready = self._conn.execute(
+            """
+            SELECT s.segment_id, s.plug_id, s.started_at, s.ended_at
+            FROM calibration_segments s
+            WHERE s.ended_at IS NOT NULL AND s.discarded_at IS NULL
+              AND NOT s.samples_copied
+              AND (
+                s.ended_at < ?
+                OR EXISTS (
+                    SELECT 1 FROM readings r
+                    WHERE r.plug_id = s.plug_id AND r.ts >= s.ended_at
+                )
+              )
+            """,
+            [cutoff],
+        ).fetchall()
+        for segment_id, plug_id, started_at, ended_at in ready:
+            with self._tx(self._conn):
+                self._conn.execute(
+                    """
+                    INSERT INTO calibration_samples (segment_id, ts, watts, relay_on)
+                    SELECT ?, ts, watts, relay_on FROM readings
+                    WHERE plug_id = ? AND ts >= ? AND ts < ?
+                    """,
+                    [segment_id, plug_id, started_at, ended_at],
+                )
+                self._conn.execute(
+                    "UPDATE calibration_segments SET samples_copied = TRUE WHERE segment_id = ?",
+                    [segment_id],
+                )
+        return len(ready)
+
+    def labelled_sample_count(self, asset_id: str) -> int:
+        row = self._conn.execute(
+            """
+            SELECT count(*) FROM calibration_samples c
+            JOIN calibration_segments s USING (segment_id)
+            JOIN machines m USING (machine_id)
+            WHERE m.asset_id = ?
+            """,
+            [asset_id],
+        ).fetchall()
+        return int(row[0][0])
 
     def refresh_power_baselines(
         self,

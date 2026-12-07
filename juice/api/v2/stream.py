@@ -49,6 +49,7 @@ V2_EVENT_TYPES = frozenset(
         "strip",
         "assignments",
         "relabel",
+        "calibration",
     }
 )
 
