@@ -104,6 +104,59 @@ class TestSnapshotTo:
             ts = datetime(2026, 5, 25, 14, 0, 0, tzinfo=UTC)
             snap.record_power_event(ts, new_plug, "turn_on", "individual", "tester", "ok")
 
+    def test_readings_since_keeps_only_recent_readings(self, tmp_path) -> None:
+        # A diagnostic copy needs the roster, not months of 1 Hz readings:
+        # every other table is copied whole, readings only from `since`.
+        dest = str(tmp_path / "snap.duckdb")
+        with Store(str(tmp_path / "src.duckdb")) as src:
+            plug_id = self._seed(src)  # one reading at 12:00
+            late = datetime(2026, 5, 26, 12, 0, 0, tzinfo=UTC)
+            src.insert_readings([(late, plug_id, 90.0, 120.0, 0.8, 0.0)])
+            src.snapshot_to(dest, readings_since=datetime(2026, 5, 26, tzinfo=UTC))
+        with Store(dest) as snap:
+            rows = snap._conn.execute("SELECT watts FROM readings").fetchall()
+            assert rows == [(90.0,)]
+            assert snap._conn.execute("SELECT count(*) FROM assignments").fetchone()[0] == 1
+            # Sequences carry over, so the copy can still record.
+            assert snap.ensure_plug("d2", "c02", "Star Trip - M0009") > plug_id
+
+    def test_readings_since_records_the_cut_as_a_prune_mark(self, tmp_path) -> None:
+        # Readings before the cut are gone from the copy, exactly as after a
+        # prune, so the rebuild paths must not treat that history as
+        # recomputable and wipe the rollups that still cover it.
+        dest = str(tmp_path / "snap.duckdb")
+        since = datetime(2026, 5, 26, tzinfo=UTC)
+        with Store(str(tmp_path / "src.duckdb")) as src:
+            self._seed(src)
+            src.snapshot_to(dest, readings_since=since)
+        with Store(dest) as snap:
+            rows = snap._conn.execute("SELECT pruned_before FROM raw_prune_mark").fetchall()
+            assert rows == [(since.replace(tzinfo=None),)]
+
+    def test_readings_since_keeps_a_later_prune_mark(self, tmp_path) -> None:
+        dest = str(tmp_path / "snap.duckdb")
+        later = datetime(2026, 5, 27)
+        with Store(str(tmp_path / "src.duckdb")) as src:
+            self._seed(src)
+            src._conn.execute("INSERT INTO raw_prune_mark VALUES (1, ?)", [later])
+            src.snapshot_to(dest, readings_since=datetime(2026, 5, 26, tzinfo=UTC))
+        with Store(dest) as snap:
+            rows = snap._conn.execute("SELECT pruned_before FROM raw_prune_mark").fetchall()
+            assert rows == [(later,)]
+
+    def test_snapshot_from_another_thread(self, tmp_path) -> None:
+        # The server runs the copy off the event loop, on its own connection.
+        import threading
+
+        dest = str(tmp_path / "snap.duckdb")
+        with Store(str(tmp_path / "src.duckdb")) as src:
+            self._seed(src)
+            t = threading.Thread(target=src.snapshot_to, args=(dest,))
+            t.start()
+            t.join()
+        with Store(dest) as snap:
+            assert snap._conn.execute("SELECT count(*) FROM readings").fetchone()[0] == 1
+
 
 class TestPowerEvents:
     def test_record_and_recent_roundtrip(self, store: Store) -> None:
@@ -2437,3 +2490,38 @@ class TestSettle:
             store.settle(conn)  # twice in a row: nothing left to drain
         finally:
             conn.close()
+
+
+class TestUpdateAssignmentAtomic:
+    def test_close_and_open_are_one_change(self, store: Store) -> None:
+        # The backup copies on its own connection now, so a copy taken between
+        # closing the old assignment and opening the new one would show the
+        # outlet with no game. One transaction: both happen or neither does.
+        plug_id = store.ensure_plug("d1", "c01", "Blackout - M0013")
+        old = store.ensure_machine("M0013", "Blackout")
+        new = store.ensure_machine("M0009", "Star Trip")
+        ts = datetime(2026, 5, 25, 12, 0, 0, tzinfo=UTC)
+        store.update_assignment(plug_id, old, ts)
+
+        real = store._conn
+
+        class FailingInsert:
+            def __getattr__(self, name):
+                return getattr(real, name)
+
+            def execute(self, sql, *args):
+                if sql.lstrip().startswith("INSERT INTO assignments"):
+                    raise duckdb.Error("boom")
+                return real.execute(sql, *args)
+
+        store._conn = FailingInsert()  # type: ignore[assignment]
+        try:
+            with pytest.raises(duckdb.Error):
+                store.update_assignment(plug_id, new, ts + timedelta(hours=1))
+        finally:
+            store._conn = real
+        rows = real.execute(
+            "SELECT machine_id FROM assignments WHERE plug_id = ? AND assigned_until IS NULL",
+            [plug_id],
+        ).fetchall()
+        assert rows == [(old,)]

@@ -9,7 +9,9 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
+import time
 import uuid
 from collections import deque
 from collections.abc import Awaitable, Callable
@@ -2539,6 +2541,17 @@ def _bearer_token(request: web.Request) -> str | None:
     return None
 
 
+# Far past any retention (JUICE_RAW_RETENTION_DAYS defaults to 90), and well
+# inside what `timedelta` and `datetime` can represent.
+BACKUP_MAX_READINGS_DAYS = 3650
+
+
+def _remove_snapshot(path: str) -> None:
+    for p in (path, f"{path}.wal"):
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(p)
+
+
 async def handle_backup(request: web.Request) -> web.StreamResponse:
     """Stream a consistent point-in-time copy of the DuckDB database.
 
@@ -2552,16 +2565,80 @@ async def handle_backup(request: web.Request) -> web.StreamResponse:
 
     store: Store = request.app["store"]
 
+    # ?readings_days=N copies raw readings from the last N days and every other
+    # table whole: enough to diagnose the roster without the multi-GB history.
+    readings_since: datetime | None = None
+    days_arg = request.query.get("readings_days")
+    if days_arg is not None:
+        try:
+            days = int(days_arg)
+        except ValueError:
+            days = 0
+        if not 1 <= days <= BACKUP_MAX_READINGS_DAYS:
+            return web.json_response(
+                {
+                    "error": "readings_days must be a whole number of days, "
+                    f"from 1 to {BACKUP_MAX_READINGS_DAYS}"
+                },
+                status=400,
+            )
+        readings_since = datetime.now(UTC) - timedelta(days=days)
+
+    # One at a time, held until the copy has been streamed: each is staged on
+    # the volume the server writes to, and the room check below cannot see a
+    # copy another request is still writing or sending.
+    lock: asyncio.Lock = request.app["backup_lock"]
+    if lock.locked():
+        return web.json_response({"error": "a backup is already running"}, status=409)
+    async with lock:
+        return await _send_backup(request, store, readings_since)
+
+
+async def _send_backup(
+    request: web.Request, store: Store, readings_since: datetime | None
+) -> web.StreamResponse:
+
     # Snapshot to a fresh temp file ON THE SAME FILESYSTEM AS THE DB (COPY
     # needs a non-existent dest), then stream it. Staging beside the DB
     # matters in prod: the DB lives on a mounted volume while /tmp may be a
     # small tmpfs that a full-size copy would overflow. Unlink right after
     # opening so the temp is cleaned up even if the client disconnects.
     db_dir = os.path.dirname(store.path) or None  # None → system temp (in-memory/bare path)
+    if readings_since is None and os.path.exists(store.path):
+        # A full copy is about the size of the DB. Filling the volume would
+        # break the very server being copied, so refuse what cannot fit.
+        need = os.path.getsize(store.path)
+        free = shutil.disk_usage(db_dir or tempfile.gettempdir()).free
+        if free < need:
+            return web.json_response(
+                {
+                    "error": f"no room for a full copy ({need / 1e9:.1f} GB needed, "
+                    f"{free / 1e9:.1f} GB free); ask for ?readings_days=N"
+                },
+                status=507,
+            )
     fd, tmp_path = tempfile.mkstemp(suffix=".duckdb", dir=db_dir)
     os.close(fd)
     os.unlink(tmp_path)  # snapshot_to needs the path absent
-    store.snapshot_to(tmp_path)
+    # On a thread with its own connection: a copy of many GB held the event
+    # loop for 80-100 s on 2026-12-02 and Railway answered 502.
+    started = time.monotonic()
+    copy = asyncio.ensure_future(asyncio.to_thread(store.snapshot_to, tmp_path, readings_since))
+    try:
+        # Shielded: a cancelled request cannot stop the thread, so the partial
+        # copy is removed when the thread is done with it, not under it.
+        await asyncio.shield(copy)
+    except BaseException:
+        copy.add_done_callback(lambda _: _remove_snapshot(tmp_path))
+        raise
+    log.info(
+        "backup: %.1f MB in %.1f s (%s)",
+        os.path.getsize(tmp_path) / 1e6,
+        time.monotonic() - started,
+        "all readings"
+        if readings_since is None
+        else f"readings since {readings_since:%Y-%m-%d %H:%M}Z",
+    )
 
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     response = web.StreamResponse(
@@ -3301,6 +3378,7 @@ def create_app(
     # it. The handler does its own constant-time token check.
     if backup_token:
         app["backup_token"] = backup_token
+        app["backup_lock"] = asyncio.Lock()
         app.router.add_get("/api/backup", handle_backup)
 
     # The v2 web app, when it has been built (`juice/app_files.py`). Last.

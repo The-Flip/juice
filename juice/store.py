@@ -6,6 +6,7 @@ import contextlib
 import logging
 import os
 import tempfile
+import uuid
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -706,27 +707,83 @@ class Store:
     def __exit__(self, *exc: object) -> None:
         self.close()
 
-    def snapshot_to(self, dest_path: str) -> None:
+    def snapshot_to(self, dest_path: str, readings_since: datetime | None = None) -> None:
         """Write a consistent point-in-time copy of the DB to dest_path.
 
-        Uses DuckDB's transactional `COPY FROM DATABASE`, so it's safe while
-        the collector keeps writing — no need to stop the server or quiesce
-        the WAL. The destination is a clean standalone .duckdb (no WAL
-        sidecar). dest_path must NOT already exist (COPY into a populated DB
-        errors); callers pass a fresh temp path. Runs inline on the shared
-        connection — a brief (~0.1s) blocking copy; the asyncio loop
-        serialises it against the live projection so there's no concurrent use.
+        Runs on a connection of its own (`new_connection`), so it is safe to
+        call from a worker thread while the collector keeps writing, and the
+        server must: under tap the database is many GB, and the copy once held
+        the event loop for 80-100 s until Railway answered 502 (2026-12-02).
+        One read transaction covers the whole copy, so every table is from the
+        same instant. The destination is a clean standalone .duckdb (no WAL
+        sidecar) and must NOT already exist; callers pass a fresh temp path.
+
+        `readings_since` copies raw readings from that instant on and every
+        other table whole: the schema (sequences at their current values, so
+        the copy can keep recording) and the roster without months of 1 Hz
+        rows. Readings are nearly all of the bytes.
         """
-        name = self._conn.execute("SELECT current_database()").fetchone()[0]
-        # ATTACH/COPY take literal SQL (no bind params). dest_path is caller-
-        # generated, but escape defensively; quote the catalog identifier.
-        dest_lit = dest_path.replace("'", "''")
-        name_ident = name.replace('"', '""')
-        self._conn.execute(f"ATTACH '{dest_lit}' AS _backup")
+        conn = self.new_connection()
         try:
-            self._conn.execute(f'COPY FROM DATABASE "{name_ident}" TO _backup')
+            name = conn.execute("SELECT current_database()").fetchone()[0]
+            # ATTACH/COPY take literal SQL (no bind params). dest_path is caller-
+            # generated, but escape defensively; quote the catalog identifier.
+            # The alias is per call: an ATTACH is visible to every connection.
+            dest_lit = dest_path.replace("'", "''")
+            name_ident = name.replace('"', '""')
+            alias = f"_backup_{uuid.uuid4().hex}"
+            conn.execute(f"ATTACH '{dest_lit}' AS {alias}")
+            try:
+                if readings_since is None:
+                    conn.execute(f'COPY FROM DATABASE "{name_ident}" TO {alias}')
+                else:
+                    self._copy_since(conn, name, alias, readings_since)
+            finally:
+                conn.execute(f"DETACH {alias}")
         finally:
-            self._conn.execute("DETACH _backup")
+            conn.close()
+
+    @staticmethod
+    def _copy_since(
+        conn: duckdb.DuckDBPyConnection, name: str, alias: str, since: datetime
+    ) -> None:
+        tables = [
+            t
+            for (t,) in conn.execute(
+                "SELECT table_name FROM duckdb_tables() "
+                "WHERE database_name = ? AND schema_name = 'main' ORDER BY table_name",
+                [name],
+            ).fetchall()
+        ]
+        name_ident = name.replace('"', '""')
+        cutoff = since.astimezone(UTC).replace(tzinfo=None)
+        conn.execute("BEGIN")
+        try:
+            conn.execute(f'COPY FROM DATABASE "{name_ident}" TO {alias} (SCHEMA)')
+            for t in tables:
+                src = f'"{name_ident}".main."{t}"'
+                dst = f'{alias}.main."{t}"'
+                if t == "readings":
+                    conn.execute(
+                        f"INSERT INTO {dst} SELECT * FROM {src} WHERE ts >= ?",  # noqa: S608
+                        [cutoff],
+                    )
+                else:
+                    conn.execute(f"INSERT INTO {dst} SELECT * FROM {src}")  # noqa: S608
+            # The copy has lost the readings before the cut exactly as a prune
+            # loses them, so say so: without the mark the rebuild paths treat
+            # every hour as recomputable from raw and wipe the rollups that
+            # still cover the missing ones. A later mark already says more.
+            conn.execute(
+                f"INSERT INTO {alias}.main.raw_prune_mark (id, pruned_before) VALUES (1, ?) "  # noqa: S608
+                "ON CONFLICT (id) DO UPDATE SET "
+                "pruned_before = greatest(pruned_before, excluded.pruned_before)",
+                [cutoff],
+            )
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
 
     def floor_layout(self) -> FloorLayout:
         """The room and where every game stands in it."""
@@ -1781,18 +1838,23 @@ class Store:
         current = self._assignment_cache.get(plug_id)
         if current == machine_id:
             return
-        # Close any open assignment for this plug
-        if current is not None:
-            self._conn.execute(
-                "UPDATE assignments SET assigned_until = ? WHERE plug_id = ? AND assigned_until IS NULL",
-                [ts, plug_id],
-            )
-        # Open new assignment
-        if machine_id is not None:
-            self._conn.execute(
-                "INSERT INTO assignments (plug_id, machine_id, assigned_from) VALUES (?, ?, ?)",
-                [plug_id, machine_id, ts],
-            )
+        # One change, so a backup copying on its own connection never sees the
+        # outlet between its old game and its new one.
+        c = self._require_conn(None)
+        with self._tx(c):
+            # Close any open assignment for this plug
+            if current is not None:
+                c.execute(
+                    "UPDATE assignments SET assigned_until = ? "
+                    "WHERE plug_id = ? AND assigned_until IS NULL",
+                    [ts, plug_id],
+                )
+            # Open new assignment
+            if machine_id is not None:
+                c.execute(
+                    "INSERT INTO assignments (plug_id, machine_id, assigned_from) VALUES (?, ?, ?)",
+                    [plug_id, machine_id, ts],
+                )
         self._assignment_cache[plug_id] = machine_id
 
     def get_calibration(self, machine_id: int) -> Calibration | None:
