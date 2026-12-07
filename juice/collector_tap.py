@@ -1330,10 +1330,11 @@ def reconcile_from_store(
 
     Once a tap has sent its roster, an outlet on a device it does not report
     is retired when it is not the one place its game is (`_stale_outlets`).
+    Not before FlipFix has answered either, for the same reason as above.
     """
     plugs = store.list_plugs()
     roster = control.last_roster()
-    stale = set() if roster is None else _stale_outlets(plugs, roster)
+    stale = set() if roster is None or not machines else _stale_outlets(plugs, roster)
     entries = [
         {"device_id": device_id, "child_id": child_id, "alias": alias, "has_emeter": has_emeter}
         for plug_id, device_id, child_id, alias, has_emeter in plugs
@@ -1341,7 +1342,7 @@ def reconcile_from_store(
     ]
     apply_devices(state, store, entries, machines, ts, control=control)
     if stale:
-        retire_outlets(state, store, stale, ts)
+        retire_outlets(state, store, [p for p in plugs if p[0] in stale], ts)
 
 
 def _stale_outlets(plugs: list[tuple], roster: set[str]) -> set[int]:
@@ -1368,24 +1369,34 @@ def _stale_outlets(plugs: list[tuple], roster: set[str]) -> set[int]:
     }
 
 
-def retire_outlets(state: FloorState, store: Store, plug_ids: set[int], ts: datetime) -> None:
-    """Close the outlets' assignments, as any move does, and take them out of
-    the floor's state. Their rows stay as history; one that is back in tap's
-    roster is assigned from its label again."""
+def retire_outlets(state: FloorState, store: Store, plugs: list[tuple], ts: datetime) -> None:
+    """Close the outlets' assignments, as any move does, forget their labels,
+    and take them out of the floor's state.
+
+    The label goes because it is what would assign the game again: it is the
+    last thing juice read off a device nobody can reach, and once the game
+    leaves its real outlet the retired one would be the only outlet naming it.
+    Forgetting it is what keeps the retirement across a restart. A device
+    that comes back brings its label in tap's roster and is assigned from
+    that. The plug's row and its history stay.
+    """
+    plug_ids = {plug_id for plug_id, *_rest in plugs}
     before = dict(state.assignments)
     for plug_id, device_id, _child, alias, _emeter, asset_id, name in store.list_open_assignments():
         if plug_id not in plug_ids:
             continue
         _unassign(state, store, plug_id, ts)
         log.warning(
-            "tap roster: %s (%s) taken off outlet %d %r: device %s is not in tap's roster "
-            "and the game is on an outlet that is",
+            "tap roster: %s (%s) taken off outlet %d %r: device %s is not in tap's roster",
             name,
             asset_id,
             plug_id,
             alias,
             device_id,
         )
+    for _plug_id, device_id, child_id, alias, has_emeter in plugs:
+        if extract_asset_tag(alias):
+            store.ensure_plug(device_id, child_id, "", has_emeter=has_emeter)
     for plug_id in plug_ids:
         state.assignments.pop(plug_id, None)
         for table in (

@@ -215,11 +215,55 @@ class TestRetiredOutlets:
         assert old in state.plugs
 
     def test_a_device_back_in_the_roster_is_assigned_from_its_label(self, store, state) -> None:
+        # A device that comes back arrives in tap's roster frame with the
+        # label it carries, and is assigned from that as any outlet is.
         _live, old = self._seed_retired(store)
-        reconcile_from_store(state, store, MACHINES, NOW, control=_rostered(DEV))
-        reconcile_from_store(state, store, MACHINES, NOW, control=_rostered(DEV, RETIRED))
+        control = _rostered(DEV)
+        reconcile_from_store(state, store, MACHINES, NOW, control=control)
+
+        state.flipfix_machines = MACHINES
+        control.note_devices("bumper", {DEV, RETIRED})
+        roster_projection(state, store, control)(
+            [
+                {"device_id": DEV, "child_id": f"{DEV}00", "alias": "Unused"},
+                {"device_id": RETIRED, "child_id": "", "alias": "Blackout - M0013"},
+            ]
+        )
+
         assert old in state.plugs
         assert state.assignments[old][1] == "M0013"
+
+    def test_it_stays_retired_when_its_game_leaves_the_reported_outlet(self, store, state) -> None:
+        # Taking the game off its real outlet must not hand it back to the
+        # retired one from the label juice last read there, today or after a
+        # restart.
+        live, old = self._seed_retired(store)
+        control = _rostered(DEV)
+        reconcile_from_store(state, store, MACHINES, NOW, control=control)
+        store.ensure_plug(DEV, f"{DEV}00", "Unused", has_emeter=True)
+
+        reconcile_from_store(state, store, MACHINES, NOW + timedelta(minutes=1), control=control)
+        assert self._open(store) == []
+        assert old not in state.plugs
+
+        restarted = FloorState()
+        hydrate_assignments(restarted, store)
+        reconcile_from_store(
+            restarted, store, MACHINES, NOW + timedelta(minutes=2), control=control
+        )
+        assert self._open(store) == []
+        assert old not in restarted.plugs
+
+    def test_nothing_is_retired_before_flipfix_has_answered(self, store, state) -> None:
+        # The same guard as assignment: with no FlipFix roster, nothing is
+        # taken away.
+        live, old = self._seed_retired(store)
+        gone = store.ensure_plug(RETIRED, "c2", "unused w", has_emeter=False)
+        store.update_assignment(gone, store.ensure_machine("M0099", "Lightning"), NOW)
+
+        reconcile_from_store(state, store, {}, NOW, control=_rostered(DEV))
+
+        assert self._open(store) == sorted([live, old, gone])
 
     def test_retiring_says_so_on_the_stream(self, store, state) -> None:
         self._seed_retired(store)
