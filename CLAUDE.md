@@ -462,9 +462,11 @@ downloaded file is a clean standalone `.duckdb` with no WAL. It once ran inline
 on the shared connection, which was ~0.1 s on September's 1 GB and held the
 event loop for 80–100 s in December until Railway answered 502. It is staged
 beside the DB on the volume, so a full copy the volume has no room for is
-refused with 507. `?readings_days=N` (`make backup DAYS=N`) copies raw readings
+refused with 507, and one backup runs at a time (409 while another is copying
+or streaming). `?readings_days=N` (`make backup DAYS=N`) copies raw readings
 from the last N days only and every other table whole — the right size for
-diagnosing the roster or assignments.
+diagnosing the roster or assignments; the copy records the cut in
+`raw_prune_mark`, as a prune would, so its rebuilds leave older rollups alone.
 
 Auth is a **bearer token**, separate from OAuth so scripts/cron can pull:
 send `Authorization: Bearer $JUICE_BACKUP_TOKEN`. The endpoint is registered

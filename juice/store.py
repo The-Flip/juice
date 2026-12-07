@@ -770,6 +770,16 @@ class Store:
                     )
                 else:
                     conn.execute(f"INSERT INTO {dst} SELECT * FROM {src}")  # noqa: S608
+            # The copy has lost the readings before the cut exactly as a prune
+            # loses them, so say so: without the mark the rebuild paths treat
+            # every hour as recomputable from raw and wipe the rollups that
+            # still cover the missing ones. A later mark already says more.
+            conn.execute(
+                f"INSERT INTO {alias}.main.raw_prune_mark (id, pruned_before) VALUES (1, ?) "  # noqa: S608
+                "ON CONFLICT (id) DO UPDATE SET "
+                "pruned_before = greatest(pruned_before, excluded.pruned_before)",
+                [cutoff],
+            )
             conn.execute("COMMIT")
         except BaseException:
             conn.execute("ROLLBACK")
@@ -1828,18 +1838,23 @@ class Store:
         current = self._assignment_cache.get(plug_id)
         if current == machine_id:
             return
-        # Close any open assignment for this plug
-        if current is not None:
-            self._conn.execute(
-                "UPDATE assignments SET assigned_until = ? WHERE plug_id = ? AND assigned_until IS NULL",
-                [ts, plug_id],
-            )
-        # Open new assignment
-        if machine_id is not None:
-            self._conn.execute(
-                "INSERT INTO assignments (plug_id, machine_id, assigned_from) VALUES (?, ?, ?)",
-                [plug_id, machine_id, ts],
-            )
+        # One change, so a backup copying on its own connection never sees the
+        # outlet between its old game and its new one.
+        c = self._require_conn(None)
+        with self._tx(c):
+            # Close any open assignment for this plug
+            if current is not None:
+                c.execute(
+                    "UPDATE assignments SET assigned_until = ? "
+                    "WHERE plug_id = ? AND assigned_until IS NULL",
+                    [ts, plug_id],
+                )
+            # Open new assignment
+            if machine_id is not None:
+                c.execute(
+                    "INSERT INTO assignments (plug_id, machine_id, assigned_from) VALUES (?, ?, ?)",
+                    [plug_id, machine_id, ts],
+                )
         self._assignment_cache[plug_id] = machine_id
 
     def get_calibration(self, machine_id: int) -> Calibration | None:

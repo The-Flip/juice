@@ -2541,6 +2541,11 @@ def _bearer_token(request: web.Request) -> str | None:
     return None
 
 
+# Far past any retention (JUICE_RAW_RETENTION_DAYS defaults to 90), and well
+# inside what `timedelta` and `datetime` can represent.
+BACKUP_MAX_READINGS_DAYS = 3650
+
+
 def _remove_snapshot(path: str) -> None:
     for p in (path, f"{path}.wal"):
         with contextlib.suppress(FileNotFoundError):
@@ -2569,12 +2574,29 @@ async def handle_backup(request: web.Request) -> web.StreamResponse:
             days = int(days_arg)
         except ValueError:
             days = 0
-        if days < 1:
+        if not 1 <= days <= BACKUP_MAX_READINGS_DAYS:
             return web.json_response(
-                {"error": "readings_days must be a whole number of days, at least 1"},
+                {
+                    "error": "readings_days must be a whole number of days, "
+                    f"from 1 to {BACKUP_MAX_READINGS_DAYS}"
+                },
                 status=400,
             )
         readings_since = datetime.now(UTC) - timedelta(days=days)
+
+    # One at a time, held until the copy has been streamed: each is staged on
+    # the volume the server writes to, and the room check below cannot see a
+    # copy another request is still writing or sending.
+    lock: asyncio.Lock = request.app["backup_lock"]
+    if lock.locked():
+        return web.json_response({"error": "a backup is already running"}, status=409)
+    async with lock:
+        return await _send_backup(request, store, readings_since)
+
+
+async def _send_backup(
+    request: web.Request, store: Store, readings_since: datetime | None
+) -> web.StreamResponse:
 
     # Snapshot to a fresh temp file ON THE SAME FILESYSTEM AS THE DB (COPY
     # needs a non-existent dest), then stream it. Staging beside the DB
@@ -3356,6 +3378,7 @@ def create_app(
     # it. The handler does its own constant-time token check.
     if backup_token:
         app["backup_token"] = backup_token
+        app["backup_lock"] = asyncio.Lock()
         app.router.add_get("/api/backup", handle_backup)
 
     # The v2 web app, when it has been built (`juice/app_files.py`). Last.

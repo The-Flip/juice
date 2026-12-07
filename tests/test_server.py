@@ -4395,6 +4395,57 @@ class TestBackupEndpoint:
             assert snap._conn.execute("SELECT watts FROM readings").fetchall() == [(50.0,)]
 
     @pytest.mark.asyncio
+    async def test_readings_days_beyond_any_history_is_refused(self, store: Store) -> None:
+        # Enormous values overflow timedelta; anything past the cap is a 400,
+        # not a 500.
+        from aiohttp.test_utils import TestClient, TestServer
+
+        import juice.server as server
+
+        app = create_app(FloorState(), store, backup_token=self._TOKEN)
+        async with TestClient(TestServer(app)) as client:
+            for bad in (str(server.BACKUP_MAX_READINGS_DAYS + 1), "1000000000"):
+                resp = await client.get(
+                    f"/api/backup?readings_days={bad}",
+                    headers={"Authorization": f"Bearer {self._TOKEN}"},
+                )
+                assert resp.status == 400, bad
+
+    @pytest.mark.asyncio
+    async def test_one_backup_at_a_time(self, store: Store, monkeypatch) -> None:
+        # Each copy is staged on the volume the server writes to, and the
+        # room check cannot see a copy still being written or streamed.
+        import threading
+
+        from aiohttp.test_utils import TestClient, TestServer
+
+        self._seed(store)
+        started, release = threading.Event(), threading.Event()
+        real = store.snapshot_to
+
+        def slow(*args, **kwargs):
+            started.set()
+            release.wait(5)
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(store, "snapshot_to", slow)
+        app = create_app(FloorState(), store, backup_token=self._TOKEN)
+        headers = {"Authorization": f"Bearer {self._TOKEN}"}
+        async with TestClient(TestServer(app)) as client:
+            first = asyncio.ensure_future(client.get("/api/backup", headers=headers))
+            await asyncio.to_thread(started.wait, 5)
+            second = await client.get("/api/backup?readings_days=1", headers=headers)
+            assert second.status == 409
+            release.set()
+            resp = await first
+            assert resp.status == 200
+            await resp.read()
+            # Free again once the first has been streamed.
+            resp = await client.get("/api/backup", headers=headers)
+            assert resp.status == 200
+            await resp.read()
+
+    @pytest.mark.asyncio
     async def test_full_copy_refused_without_room_for_it(self, tmp_path, monkeypatch) -> None:
         # The copy is staged beside the DB. Filling the volume would break the
         # server it is copying, so refuse a full copy that cannot fit.
