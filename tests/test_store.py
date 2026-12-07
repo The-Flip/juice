@@ -104,6 +104,35 @@ class TestSnapshotTo:
             ts = datetime(2026, 5, 25, 14, 0, 0, tzinfo=UTC)
             snap.record_power_event(ts, new_plug, "turn_on", "individual", "tester", "ok")
 
+    def test_readings_since_keeps_only_recent_readings(self, tmp_path) -> None:
+        # A diagnostic copy needs the roster, not months of 1 Hz readings:
+        # every other table is copied whole, readings only from `since`.
+        dest = str(tmp_path / "snap.duckdb")
+        with Store(str(tmp_path / "src.duckdb")) as src:
+            plug_id = self._seed(src)  # one reading at 12:00
+            late = datetime(2026, 5, 26, 12, 0, 0, tzinfo=UTC)
+            src.insert_readings([(late, plug_id, 90.0, 120.0, 0.8, 0.0)])
+            src.snapshot_to(dest, readings_since=datetime(2026, 5, 26, tzinfo=UTC))
+        with Store(dest) as snap:
+            rows = snap._conn.execute("SELECT watts FROM readings").fetchall()
+            assert rows == [(90.0,)]
+            assert snap._conn.execute("SELECT count(*) FROM assignments").fetchone()[0] == 1
+            # Sequences carry over, so the copy can still record.
+            assert snap.ensure_plug("d2", "c02", "Star Trip - M0009") > plug_id
+
+    def test_snapshot_from_another_thread(self, tmp_path) -> None:
+        # The server runs the copy off the event loop, on its own connection.
+        import threading
+
+        dest = str(tmp_path / "snap.duckdb")
+        with Store(str(tmp_path / "src.duckdb")) as src:
+            self._seed(src)
+            t = threading.Thread(target=src.snapshot_to, args=(dest,))
+            t.start()
+            t.join()
+        with Store(dest) as snap:
+            assert snap._conn.execute("SELECT count(*) FROM readings").fetchone()[0] == 1
+
 
 class TestPowerEvents:
     def test_record_and_recent_roundtrip(self, store: Store) -> None:

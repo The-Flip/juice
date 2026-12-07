@@ -4344,6 +4344,80 @@ class TestBackupEndpoint:
         assert seen_dirs == [str(tmp_path)]
 
     @pytest.mark.asyncio
+    async def test_snapshot_runs_off_the_event_loop(self, store: Store, monkeypatch) -> None:
+        # A multi-GB copy on the loop froze prod until Railway answered 502.
+        import threading
+
+        from aiohttp.test_utils import TestClient, TestServer
+
+        self._seed(store)
+        threads: list[threading.Thread] = []
+        real = store.snapshot_to
+
+        def spy(*args, **kwargs):
+            threads.append(threading.current_thread())
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(store, "snapshot_to", spy)
+        app = create_app(FloorState(), store, backup_token=self._TOKEN)
+        async with TestClient(TestServer(app)) as client:
+            resp = await client.get(
+                "/api/backup", headers={"Authorization": f"Bearer {self._TOKEN}"}
+            )
+            assert resp.status == 200
+            await resp.read()
+        assert threads and threads[0] is not threading.main_thread()
+
+    @pytest.mark.asyncio
+    async def test_readings_days_limits_the_readings(self, store: Store, tmp_path) -> None:
+        from aiohttp.test_utils import TestClient, TestServer
+
+        self._seed(store)  # a reading from May 2026: older than a day
+        pid = store.ensure_plug("d1", "c01", "Blackout - M0013")
+        store.insert_readings([(datetime.now(UTC), pid, 50.0, 120.0, 0.4, 0.0)])
+        app = create_app(FloorState(), store, backup_token=self._TOKEN)
+        async with TestClient(TestServer(app)) as client:
+            resp = await client.get(
+                "/api/backup?readings_days=1",
+                headers={"Authorization": f"Bearer {self._TOKEN}"},
+            )
+            assert resp.status == 200
+            data = await resp.read()
+            for bad in ("0", "-1", "x"):
+                resp = await client.get(
+                    f"/api/backup?readings_days={bad}",
+                    headers={"Authorization": f"Bearer {self._TOKEN}"},
+                )
+                assert resp.status == 400, bad
+        out = tmp_path / "pulled.duckdb"
+        out.write_bytes(data)
+        with Store(str(out)) as snap:
+            assert snap._conn.execute("SELECT watts FROM readings").fetchall() == [(50.0,)]
+
+    @pytest.mark.asyncio
+    async def test_full_copy_refused_without_room_for_it(self, tmp_path, monkeypatch) -> None:
+        # The copy is staged beside the DB. Filling the volume would break the
+        # server it is copying, so refuse a full copy that cannot fit.
+        from collections import namedtuple
+
+        from aiohttp.test_utils import TestClient, TestServer
+
+        import juice.server as server
+
+        usage = namedtuple("usage", "total used free")
+        monkeypatch.setattr(server.shutil, "disk_usage", lambda _p: usage(10, 10, 0))
+        with Store(str(tmp_path / "prod.duckdb")) as fstore:
+            self._seed(fstore)
+            app = create_app(FloorState(), fstore, backup_token=self._TOKEN)
+            async with TestClient(TestServer(app)) as client:
+                resp = await client.get(
+                    "/api/backup", headers={"Authorization": f"Bearer {self._TOKEN}"}
+                )
+                assert resp.status == 507
+                assert "readings_days" in (await resp.json())["error"]
+        assert list(tmp_path.iterdir()) == [tmp_path / "prod.duckdb"]
+
+    @pytest.mark.asyncio
     async def test_401_missing_and_bad_token_not_redirect(self, store: Store) -> None:
         from aiohttp.test_utils import TestClient, TestServer
 

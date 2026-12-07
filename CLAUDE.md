@@ -456,9 +456,15 @@ see the `juice-ops` skill.
 
 The running server exposes `GET /api/backup`, which produces a **consistent
 point-in-time snapshot** of the live DuckDB (via `Store.snapshot_to`, a
-transactional `COPY FROM DATABASE`) and streams it. No downtime —
-the copy runs inline on the shared connection in ~0.1s and the server keeps
-recording; the downloaded file is a clean standalone `.duckdb` with no WAL.
+transactional `COPY FROM DATABASE`) and streams it. The copy runs on a
+**worker thread with its own connection** and the server keeps recording; the
+downloaded file is a clean standalone `.duckdb` with no WAL. It once ran inline
+on the shared connection, which was ~0.1 s on September's 1 GB and held the
+event loop for 80–100 s in December until Railway answered 502. It is staged
+beside the DB on the volume, so a full copy the volume has no room for is
+refused with 507. `?readings_days=N` (`make backup DAYS=N`) copies raw readings
+from the last N days only and every other table whole — the right size for
+diagnosing the roster or assignments.
 
 Auth is a **bearer token**, separate from OAuth so scripts/cron can pull:
 send `Authorization: Bearer $JUICE_BACKUP_TOKEN`. The endpoint is registered

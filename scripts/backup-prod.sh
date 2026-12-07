@@ -4,6 +4,9 @@
 # Reads JUICE_PROD_URL (e.g. https://juice.theflip.museum) and
 # JUICE_BACKUP_TOKEN. Both can live in .env, which is sourced if present.
 # The token is sent as an Authorization: Bearer header (never in the URL).
+#
+# Usage: backup-prod.sh [DAYS]. With DAYS, raw readings are only the last
+# DAYS days (every other table is whole): small and quick, for diagnosis.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -14,13 +17,19 @@ cd "$(dirname "$0")/.."
 : "${JUICE_PROD_URL:?set JUICE_PROD_URL (e.g. https://juice.theflip.museum)}"
 : "${JUICE_BACKUP_TOKEN:?set JUICE_BACKUP_TOKEN (the production backup secret)}"
 
+days="${1:-}"
+query=""
+if [ -n "$days" ]; then
+  query="?readings_days=${days}"
+fi
+
 mkdir -p data/backups
 out="data/backups/juice-$(date -u +%Y%m%dT%H%M%SZ).duckdb"
 
-echo "Pulling backup from ${JUICE_PROD_URL}/api/backup ..."
+echo "Pulling backup from ${JUICE_PROD_URL}/api/backup${query} ..."
 curl -fSL \
   -H "Authorization: Bearer ${JUICE_BACKUP_TOKEN}" \
-  "${JUICE_PROD_URL%/}/api/backup" \
+  "${JUICE_PROD_URL%/}/api/backup${query}" \
   -o "$out"
 
 # Verify it opens and has data before trusting it.

@@ -18,7 +18,7 @@ help:
 	@echo "  make quality    - Format, lint, and typecheck"
 	@echo "  make precommit  - Run pre-commit hooks"
 	@echo "  make serve      - Start the juice server"
-	@echo "  make backup     - Pull a prod DB backup to data/backups/"
+	@echo "  make backup     - Pull a prod DB backup to data/backups/ (DAYS=N: last N days of readings)"
 	@echo "  make pull-prod  - Refresh the local dev DB from production"
 	@echo "  make deploy-tap - Install/update tap on a museum box (HOST=bumper ACTION=install)"
 	@echo ""
@@ -58,7 +58,7 @@ serve:
 	uv run juice serve
 
 backup:
-	./scripts/backup-prod.sh
+	./scripts/backup-prod.sh $(DAYS)
 
 pull-prod:
 	./scripts/sync-prod-to-dev.sh

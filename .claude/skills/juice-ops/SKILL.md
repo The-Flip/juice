@@ -80,7 +80,9 @@ Both scripts read `JUICE_PROD_URL` (e.g. `https://juice.theflip.museum`) and
 why the token is a credential.
 
 - `make backup` → `scripts/backup-prod.sh`: pulls a timestamped snapshot to
-  `data/backups/` and verifies it opens.
+  `data/backups/` and verifies it opens. `make backup DAYS=2` keeps only the
+  last two days of raw readings (everything else whole): use it to diagnose
+  assignments or the roster, since a full copy is many GB.
 - `make pull-prod` → `scripts/sync-prod-to-dev.sh`: pulls and replaces the
   local dev `juice.duckdb` (keeping `juice.duckdb.bak`). Refuses to overwrite
   a DB held open by a local `juice serve` unless `--force`.
