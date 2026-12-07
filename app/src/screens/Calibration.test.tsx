@@ -93,10 +93,11 @@ describe('Calibration', () => {
       'Attract',
       'Playing',
       'Abandoned',
+      'Open',
     ])
-    expect(cells('Add-A-Ball')).toEqual(['Add-A-Ball', '12', '<1', '0'])
-    expect(cells('Duck Locker')).toEqual(['Duck LockerNo meter', '–', '–', '–'])
-    expect(cells('Lightning')).toEqual(['LightningUncalibrated', '0', '0', '0'])
+    expect(cells('Add-A-Ball')).toEqual(['Add-A-Ball', '12', '<1', '0', ''])
+    expect(cells('Duck Locker')).toEqual(['Duck LockerNo meter', '–', '–', '–', ''])
+    expect(cells('Lightning')).toEqual(['LightningUncalibrated', '0', '0', '0', ''])
   })
 
   it('links each game’s name to its page', async () => {
@@ -104,6 +105,14 @@ describe('Calibration', () => {
     renderAt('/calibration')
     const table = await screen.findByRole('table', { name: 'Calibration data' })
     expect(within(table).getByRole('link', { name: 'Add-A-Ball' })).toHaveAttribute('href', '/m/M-Add-A-Ball')
+  })
+
+  it('opens each metered game’s calibration from its row; a game with no meter has nothing to open', async () => {
+    serve(operator)
+    renderAt('/calibration')
+    const table = await screen.findByRole('table', { name: 'Calibration data' })
+    expect(within(table).getByRole('link', { name: 'Calibrate Add-A-Ball' })).toHaveAttribute('href', '/calibration/M-Add-A-Ball')
+    expect(within(table).queryByRole('link', { name: 'Calibrate Duck Locker' })).not.toBeInTheDocument()
   })
 
   it('ticks a running session’s clock every second', async () => {

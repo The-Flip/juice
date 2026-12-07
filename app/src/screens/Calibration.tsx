@@ -1,11 +1,10 @@
-import { Link, useLocation } from 'react-router'
+import { ChevronRight } from 'lucide-react'
+import { Link } from 'react-router'
 import { useCalibrationList } from '@/api/calibration'
-import { useSession } from '@/api/me'
 import type { CalibrationRow, CalibrationSession } from '@/api/schema'
 import { LoadError } from '@/components/LoadError'
-import { Button } from '@/components/ui/button'
+import { CalibrationGate } from '@/components/CalibrationGate'
 import { CALIBRATION_LABELS, minutesCell, restingNote, sessionNote } from '@/domain/calibration'
-import { signInHref, type Session } from '@/domain/session'
 import { statusLabel } from '@/domain/status'
 import { useNow } from '@/lib/useNow'
 
@@ -15,39 +14,14 @@ import { useNow } from '@/lib/useNow'
  * minutes of labelled power data juice holds for it, by label.
  */
 export function Calibration() {
-  const session = useSession()
   return (
     <main className="mx-auto w-full max-w-2xl py-3 md:px-4">
       <h1 className="mb-3 px-4 text-xl font-semibold md:px-0">Calibration</h1>
-      {session.data && <ForWhoIsLooking session={session.data} />}
+      <CalibrationGate>
+        <TheGames />
+      </CalibrationGate>
     </main>
   )
-}
-
-function ForWhoIsLooking({ session }: { session: Session }) {
-  const here = useLocation()
-  switch (session.kind) {
-    case 'signed_in':
-      return session.canControlPower ? (
-        <TheGames />
-      ) : (
-        <p className="px-4 md:px-0">Calibration is for those who can control power.</p>
-      )
-    case 'visitor':
-    case 'ended':
-      return (
-        <div className="flex flex-col items-start gap-3 px-4 md:px-0">
-          <p>Sign in to see calibration.</p>
-          <Button asChild>
-            <a href={signInHref(here.pathname)}>Sign in</a>
-          </Button>
-        </div>
-      )
-    default: {
-      const unknown: never = session
-      throw new Error(`unknown session: ${JSON.stringify(unknown)}`)
-    }
-  }
 }
 
 function TheGames() {
@@ -79,10 +53,13 @@ function GameTable({ games }: { games: readonly CalibrationRow[] }) {
             Game
           </th>
           {CALIBRATION_LABELS.map((label) => (
-            <th key={label} scope="col" className="w-0 px-2 py-2 text-right font-medium whitespace-nowrap last:pr-4">
+            <th key={label} scope="col" className="w-0 px-2 py-2 text-right font-medium whitespace-nowrap">
               {statusLabel(label)}
             </th>
           ))}
+          <th scope="col" className="w-0 pr-2">
+            <span className="sr-only">Open</span>
+          </th>
         </tr>
       </thead>
       <tbody className="divide-y border-t">
@@ -101,10 +78,22 @@ function GameTable({ games }: { games: readonly CalibrationRow[] }) {
                 )}
               </td>
               {CALIBRATION_LABELS.map((label) => (
-                <td key={label} className="px-2 py-2 text-right tabular-nums last:pr-4">
+                <td key={label} className="px-2 py-2 text-right tabular-nums">
                   {minutesCell(game, label)}
                 </td>
               ))}
+              <td className="pr-2">
+                {/* The name goes to the game's page, as everywhere; this, to labelling it. Nothing to label without a meter. */}
+                {game.metered && (
+                  <Link
+                    to={`/calibration/${game.asset_id}`}
+                    aria-label={`Calibrate ${game.name}`}
+                    className="flex size-11 items-center justify-center rounded-md hover:bg-muted"
+                  >
+                    <ChevronRight aria-hidden className="size-5" />
+                  </Link>
+                )}
+              </td>
             </tr>
           )
         })}

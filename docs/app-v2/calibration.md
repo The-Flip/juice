@@ -71,8 +71,8 @@ the wire carries seconds.
   minute columns (Attract, Playing, Abandoned); a running session shows its
   label and timer. Unmetered games listed greyed, with a dash for each label
   and the reason ("No meter"). The name links to the game's page, as a name
-  does everywhere; slice 3 adds a control of its own on each row that opens
-  the game's calibration screen.
+  does everywhere; a chevron at the end of each metered row opens the game's
+  calibration screen.
 - **`/calibration/:assetId`**: what juice thinks the game is doing now
   (Attract / Playing / Abandoned / Powered) and whether it is calibrated —
   the check that matters while labelling; three Start buttons; while running,

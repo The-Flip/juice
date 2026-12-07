@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import type { CalibrationRow } from '@/api/schema'
-import { CALIBRATION_LABELS, minutesCell, minutesHeld, restingNote, sessionClock, sessionNote } from './calibration'
+import type { CalibrationSegment } from '@/api/schema'
+import { ApiError } from '@/api/client'
+import {
+  CALIBRATION_LABELS,
+  minutesCell,
+  minutesHeld,
+  notCounting,
+  otherLabels,
+  refusalText,
+  restingNote,
+  segmentLine,
+  sessionClock,
+  sessionNote,
+  thresholdsText,
+} from './calibration'
 
 const T0 = Date.parse('2026-12-07T18:00:00+00:00')
 
@@ -78,5 +92,87 @@ describe('restingNote: what a row with no session says under its name', () => {
 
   it('says nothing of a calibrated game at rest', () => {
     expect(restingNote(row())).toBeNull()
+  })
+})
+
+describe('otherLabels: what a running session can switch to', () => {
+  it('is the other two, in order', () => {
+    expect(otherLabels('playing')).toEqual(['attract', 'abandoned'])
+  })
+})
+
+describe('notCounting: why a running session isn’t collecting, from the game’s status', () => {
+  it('says so for a game drawing no power, or one juice can’t reach', () => {
+    expect(notCounting('off')).toBe('Not counting: it isn’t drawing power.')
+    expect(notCounting('no_draw')).toBe('Not counting: it isn’t drawing power.')
+    expect(notCounting('unreachable')).toBe('Not counting: juice can’t reach it.')
+  })
+
+  it('says nothing of a game drawing power', () => {
+    for (const status of ['powered', 'attract', 'playing', 'abandoned'] as const) expect(notCounting(status)).toBeNull()
+  })
+})
+
+describe('thresholdsText: the game’s calibration today, in plain words', () => {
+  it('says where juice draws its lines', () => {
+    expect(thresholdsText({ abandoned_max_rsd: 2.5, playing_min_rsd: 12 })).toBe(
+      'juice calls it Playing when its draw wobbles by more than 12%, and Abandoned when by less than 2.5%.',
+    )
+  })
+
+  it('says when juice never calls it abandoned', () => {
+    expect(thresholdsText({ abandoned_max_rsd: null, playing_min_rsd: 8 })).toBe(
+      'juice calls it Playing when its draw wobbles by more than 8%, and never calls it Abandoned.',
+    )
+  })
+
+  it('says when it isn’t calibrated', () => {
+    expect(thresholdsText(null)).toBe('Uncalibrated: juice can say it is on, but not whether it is being played.')
+  })
+})
+
+describe('segmentLine: one past session, as Recent lists it', () => {
+  function segment(fields: Partial<CalibrationSegment> = {}): CalibrationSegment {
+    return {
+      segment_id: 1,
+      label: 'attract',
+      started_at: new Date(T0).toISOString(),
+      ended_at: new Date(T0 + 150_000).toISOString(),
+      started_by: 'dana@example.org',
+      seconds: 150,
+      measured: true,
+      discarded: null,
+      ...fields,
+    }
+  }
+  const later = T0 + 12 * 60_000
+
+  it('says the label, how long it counted, when, and that it was kept', () => {
+    expect(segmentLine(segment(), later)).toEqual({ label: 'Attract', length: '2:30', when: '12 min ago', outcome: 'Kept' })
+  })
+
+  it('says why one was thrown away', () => {
+    expect(segmentLine(segment({ discarded: 'cancelled' }), later).outcome).toBe('Cancelled')
+    expect(segmentLine(segment({ discarded: 'forgotten' }), later).outcome).toBe('Discarded: ran over an hour')
+    expect(segmentLine(segment({ discarded: 'moved' }), later).outcome).toBe('Discarded: the game moved outlets')
+  })
+
+  it('says one still running is running, with no length: its clock is above', () => {
+    const line = segmentLine(segment({ ended_at: null, seconds: 0 }), later)
+    expect([line.length, line.outcome]).toEqual(['', 'Running'])
+  })
+})
+
+describe('refusalText: why a start, stop or cancel didn’t happen', () => {
+  it('shows juice’s own reason as it sent it', () => {
+    expect(refusalText(new ApiError(409, 'no_session', 'no calibration session is running'))).toBe(
+      'juice said: no calibration session is running.',
+    )
+  })
+
+  it('says when the session ended, or juice couldn’t be reached', () => {
+    expect(refusalText(new ApiError(401, 'unauthenticated', 'sign in'))).toBe('Your session ended. Sign in again, then try again.')
+    expect(refusalText(new TypeError('fetch failed'))).toBe('Can’t reach juice. Check the connection, then try again.')
+    expect(refusalText(new DOMException('slow', 'TimeoutError'))).toBe('juice didn’t answer in time. Try again.')
   })
 })

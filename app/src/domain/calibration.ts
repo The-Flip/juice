@@ -1,8 +1,10 @@
 // Calibration labelling (docs/app-v2/calibration.md): someone says what a game
 // is doing, and juice keeps the power data that covered it. The labels are
 // three of the statuses, and are called what the statuses are called.
-import type { CalibrationRow, CalibrationSession } from '@/api/schema'
-import { statusLabel } from './status'
+import type { CalibrationRow, CalibrationSegment, CalibrationSession, CalibrationThresholds } from '@/api/schema'
+import { requestProblem } from '@/api/client'
+import { durationText } from './duration'
+import { statusLabel, type Status } from './status'
 
 export type CalibrationLabel = CalibrationSession['label']
 
@@ -26,8 +28,12 @@ export function minutesCell(row: CalibrationRow, label: CalibrationLabel): strin
  * a clock behind juice's is held at 0:00, but one ahead adds its lead.
  */
 export function sessionClock(startedAt: string, now: number): string {
-  const seconds = Math.max(0, Math.floor((now - Date.parse(startedAt)) / 1000))
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  return stopwatch(Math.floor((now - Date.parse(startedAt)) / 1000))
+}
+
+function stopwatch(seconds: number): string {
+  const whole = Math.max(0, seconds)
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
 /** What a game's row says under its name while a session runs: "Playing for 1:05". */
@@ -40,4 +46,94 @@ export function restingNote(row: CalibrationRow): string | null {
   if (!row.metered) return 'No meter'
   if (!row.calibrated) return 'Uncalibrated'
   return null
+}
+
+/** What a running session can switch to: the other two labels, in order. */
+export function otherLabels(label: CalibrationLabel): CalibrationLabel[] {
+  return CALIBRATION_LABELS.filter((each) => each !== label)
+}
+
+/**
+ * Why a running session isn't collecting, if it isn't: only readings of a game
+ * drawing power count (docs/app-v2/calibration.md, Decided 6).
+ */
+export function notCounting(status: Status): string | null {
+  switch (status) {
+    case 'off':
+    case 'no_draw':
+      return 'Not counting: it isn’t drawing power.'
+    case 'unreachable':
+      return 'Not counting: juice can’t reach it.'
+    case 'powered':
+    case 'attract':
+    case 'playing':
+    case 'abandoned':
+      return null
+    default: {
+      const unknown: never = status
+      throw new Error(`unknown status: ${String(unknown)}`)
+    }
+  }
+}
+
+/** The game's calibration today, in plain words: how much its draw wobbles is all juice goes by. */
+export function thresholdsText(thresholds: CalibrationThresholds | null): string {
+  if (thresholds === null) return 'Uncalibrated: juice can say it is on, but not whether it is being played.'
+  const playing = `juice calls it Playing when its draw wobbles by more than ${thresholds.playing_min_rsd}%`
+  if (thresholds.abandoned_max_rsd === null) return `${playing}, and never calls it Abandoned.`
+  return `${playing}, and Abandoned when by less than ${thresholds.abandoned_max_rsd}%.`
+}
+
+export type SegmentLine = { label: string; length: string; when: string; outcome: string }
+
+/** One session, as Recent lists it: what, how long it counted, when, and what became of it. */
+export function segmentLine(segment: CalibrationSegment, now: number): SegmentLine {
+  return {
+    label: statusLabel(segment.label),
+    // A running one's length is its clock, shown above it.
+    length: segment.ended_at === null ? '' : stopwatch(segment.seconds),
+    when: `${durationText(now - Date.parse(segment.started_at))} ago`,
+    outcome: segmentOutcome(segment),
+  }
+}
+
+function segmentOutcome(segment: CalibrationSegment): string {
+  if (segment.ended_at === null) return 'Running'
+  const discarded = segment.discarded
+  switch (discarded) {
+    case null:
+      return 'Kept'
+    case 'cancelled':
+      return 'Cancelled'
+    case 'forgotten':
+      return 'Discarded: ran over an hour'
+    case 'moved':
+      return 'Discarded: the game moved outlets'
+    default: {
+      const unknown: never = discarded
+      throw new Error(`unknown discard: ${String(unknown)}`)
+    }
+  }
+}
+
+/** Why a start, stop or cancel didn't happen: juice's own reason as it sent it, or why there was none. */
+export function refusalText(error: unknown): string {
+  const problem = requestProblem(error)
+  switch (problem.kind) {
+    case 'session_ended':
+      return 'Your session ended. Sign in again, then try again.'
+    case 'not_allowed':
+    case 'answered':
+      return `juice said: ${problem.error.message}.`
+    case 'unreachable':
+      return 'Can’t reach juice. Check the connection, then try again.'
+    case 'no_answer':
+      return 'juice didn’t answer in time. Try again.'
+    case 'unknown':
+      return 'Something went wrong. Try again, and report it if it keeps happening.'
+    default: {
+      const unknown: never = problem
+      throw new Error(`unknown problem: ${JSON.stringify(unknown)}`)
+    }
+  }
 }

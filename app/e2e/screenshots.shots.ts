@@ -22,6 +22,8 @@ const SCREENS = [
   { name: 'strip-unknown', path: '/outlets/NOPE' },
   { name: 'plug-in', path: '/outlets/plug-in/M0025' },
   { name: 'calibration', path: '/calibration' },
+  { name: 'calibrate-game', path: '/calibration/M0042' },
+  { name: 'calibrate-game-no-meter', path: '/calibration/M0037' },
   { name: 'not-found', path: '/no-such-screen' },
   { name: 'states', path: '/_states' },
 ]

@@ -331,7 +331,18 @@ labelled power data juice holds for it under Attract, Playing and Abandoned; a
 dash for a game with no meter, which can never have any. Under a game's name,
 the session running on it and its clock, or why it can't be labelled
 ("No meter") or isn't classified yet ("Uncalibrated"). The name links to the
-game's page.
+game's page; a chevron at the row's end opens its calibration.
+
+### Calibrate a game (`/calibration/:asset_id`)
+
+What juice sees the game doing now (its status, live), and how it tells, in
+plain words behind "How juice tells". Three Start buttons: Attract, Playing,
+Abandoned. While a session runs, its label and a clock ticking each second,
+with Stop, Cancel, and Switch to each other label; and "Not counting" while
+the game draws no power or juice can't reach it. The minutes held for each
+label, and the recent sessions with what became of each (kept, cancelled, or
+discarded and why). A game with no meter says there is nothing to label.
+
 
 ## 5. Tasks, mapped
 

@@ -10,6 +10,7 @@ import { Strip } from '@/screens/Strip'
 import { Outlets } from '@/screens/Outlets'
 import { PlugIn } from '@/screens/PlugIn'
 import { Calibration } from '@/screens/Calibration'
+import { CalibrateGame } from '@/screens/CalibrateGame'
 
 export const routes: RouteObject[] = [
   {
@@ -26,6 +27,7 @@ export const routes: RouteObject[] = [
       { path: 'outlets/plug-in/:assetId', element: <PlugIn /> },
       { path: 'outlets/:deviceId', element: <Strip /> },
       { path: 'calibration', element: <Calibration /> },
+      { path: 'calibration/:assetId', element: <CalibrateGame /> },
       // The states gallery is a development tool, left out of production builds.
       ...(import.meta.env.DEV ? [{ path: '_states', element: <States /> }] : []),
       { path: '*', element: <NotFound /> },
