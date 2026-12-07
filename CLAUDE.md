@@ -10,9 +10,12 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 The e2e harness (`tests/e2e/`) runs the real server against a seeded,
 production-shaped fixture DuckDB (no tap, no devices) and drives it with
-Playwright. `tests/e2e/seed.py` synthesizes data tuned to the live prod profile
-(`make backup` + `tests/e2e/characterize.py`); `tests/e2e/serve.py` is the
-entrypoint. The CI `e2e` job is **advisory** until proven stable.
+Playwright. `tests/e2e/seed.py` has production's floor — its strips, outlet
+labels, games, asset ids and FlipFix roster, copied by hand from a backup — and
+synthesizes the readings, tuned to the live prod profile (`make backup` +
+`tests/e2e/characterize.py`); `tests/e2e/serve.py` is the entrypoint, and its
+`FIXTURE_PROBLEMS` names the games `--with-problems` puts in trouble. The CI
+`e2e` job is **advisory** until proven stable.
 
 ## The `/api/v2` rebuild
 

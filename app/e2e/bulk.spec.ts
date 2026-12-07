@@ -32,7 +32,7 @@ test('a visitor sees no way to switch the whole floor', async ({ page }) => {
 test('Games has no way to switch the whole floor, even signed in', async ({ page }) => {
   await page.goto('/games')
   await signIn(page)
-  await expect(page.getByRole('list', { name: 'Games' }).getByRole('listitem')).toHaveCount(31)
+  await expect(page.getByRole('list', { name: 'Games' }).getByRole('listitem')).toHaveCount(34)
   await expect(openAndClose(page)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Turn all off' })).toHaveCount(0)
 })

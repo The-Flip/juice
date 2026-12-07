@@ -39,6 +39,10 @@ export default defineConfig(({ mode }) => {
       globals: true,
       include: ['src/**/*.test.{ts,tsx}'],
       setupFiles: ['src/test-setup.ts'],
+      // A quarter of the cores locally, not all but one: each worker is a
+      // jsdom, and the machine should stay usable while they run (and the
+      // stop hook runs them often). `--maxWorkers` overrides.
+      maxWorkers: process.env.CI ? undefined : '25%',
     },
   }
 })

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { expectNoAxeViolations, navBar, signIn } from './fixtures.ts'
 
 // The fixture's problems are fixed for the whole run (see games.spec.ts):
-// Blackout drawing nothing, Comet abandoned, The Addams Family's strip
+// Blackout drawing nothing, Comet abandoned, The Getaway's strip
 // unreachable. Every other game's status moves, so "Powered" with its
 // reason is tested in src/screens/Game.test.tsx and shown in /_states.
 
@@ -13,7 +13,7 @@ function statusRegion(page: Page) {
 test('from the list, a game’s page says what it is doing and for how long', async ({ page }) => {
   await page.goto('/games')
   await page.getByRole('link', { name: 'Comet' }).click()
-  await expect(page).toHaveURL(/\/m\/M0003$/)
+  await expect(page).toHaveURL(/\/m\/M0021$/)
 
   await expect(page.getByRole('heading', { level: 1, name: 'Comet' })).toBeVisible()
   await expect(statusRegion(page)).toContainText('Abandoned')
@@ -28,12 +28,12 @@ test('from the list, a game’s page says what it is doing and for how long', as
 })
 
 test('a game drawing nothing, and one juice can’t reach, say so with how long', async ({ page }) => {
-  await page.goto('/m/M0001')
+  await page.goto('/m/M0013')
   await expect(statusRegion(page)).toContainText('No draw')
   await expect(statusRegion(page)).toContainText(/No draw for (under a minute|\d)/)
 
-  await page.goto('/m/M0008')
-  await expect(page.getByRole('heading', { level: 1, name: 'The Addams Family' })).toBeVisible()
+  await page.goto('/m/M0016')
+  await expect(page.getByRole('heading', { level: 1, name: 'The Getaway: High Speed II' })).toBeVisible()
   await expect(statusRegion(page)).toContainText('Unreachable')
   await expect(statusRegion(page)).toContainText(/Not heard from for (under a minute|\d)/)
   await expect(statusRegion(page)).toContainText('Not measured')
@@ -41,7 +41,7 @@ test('a game drawing nothing, and one juice can’t reach, say so with how long'
 })
 
 test('where a game is plugged in is for signed-in people only', async ({ page }) => {
-  await page.goto('/m/M0003')
+  await page.goto('/m/M0021')
   await expect(page.getByRole('heading', { level: 1, name: 'Comet' })).toBeVisible()
   await expect(page.getByText(/outlet \d/)).toHaveCount(0)
 

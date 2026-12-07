@@ -13,6 +13,10 @@ export default defineConfig({
   testMatch: '*.spec.ts',
   testIgnore: 'screenshots.shots.ts',
   fullyParallel: true,
+  // A quarter of the cores locally, not Playwright's half: each worker is a
+  // browser, and half of a workstation's cores leaves it unusable while the
+  // suite runs. `--workers` overrides; CI's runners are small, so its default.
+  workers: process.env.CI ? undefined : '25%',
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   reporter: 'list',

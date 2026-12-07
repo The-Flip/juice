@@ -19,7 +19,7 @@ import asyncio
 import logging
 import tempfile
 from collections import deque
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -30,7 +30,7 @@ from juice.readings import PlugReading
 from juice.server import BUFFER_SIZE, seed_buffers, start_server, track_status
 from juice.state import OFF_WATTS, Calibration
 from juice.store import Store
-from tests.e2e.seed import MACHINE_YEARS, UNMONITORED_GAMES, seed_fixture_db
+from tests.e2e.seed import FLIPFIX_ROSTER, STRIPS, seed_fixture_db, strip_device_id
 
 log = logging.getLogger(__name__)
 
@@ -98,16 +98,39 @@ def _snapshot_plug_readings(state: FloorState, store: Store) -> None:
         )
 
 
-# How many plugs are pushed into a relay-on / no-draw state. Two, so a spec can
-# tell "the Problems section renders a list" from "it renders one thing".
-PROBLEM_PLUG_COUNT = 2
+@dataclass(frozen=True)
+class Problems:
+    """Which games the fixture shows in trouble, by asset id, and which strip
+    it cannot reach, by device id."""
+
+    no_draw: tuple[str, ...]
+    unreachable_device: str
+    abandoned: str
+
+
+def _strip_named(name: str) -> str:
+    index = next((i for i, (n, _k, _o) in enumerate(STRIPS) if n == name), None)
+    if index is None:
+        raise ValueError(f"the fixture has no strip named {name!r} (tests/e2e/seed.py, STRIPS)")
+    return strip_device_id(index)
+
+
+# Two drawing nothing, so a spec can tell "the Problems section renders a list"
+# from "it renders one thing". Lightning draws ~7 W in production as it is;
+# the unreachable strip holds six games, one of them a "The" name on outlet 1;
+# Comet is on outlet 3 of a strip juice can reach.
+FIXTURE_PROBLEMS = Problems(
+    no_draw=("M0013", "M0019"),  # Blackout, Lightning
+    unreachable_device=_strip_named("History of Pinball"),
+    abandoned="M0021",  # Comet
+)
 
 # An abandoned game needs a calibration that admits the possibility: with
 # idle_max_rsd=None the classifier can never return ABANDONED at all.
 _ABANDONED_CALIBRATION = Calibration(idle_max_rsd=5.0, play_min_rsd=50.0)
 
 
-def inject_problem_states(state: FloorState) -> None:
+def inject_problem_states(state: FloorState, problems: Problems = FIXTURE_PROBLEMS) -> None:
     """Push a few machines into the states the Problems section exists to show.
 
     The seeded fixture is uniformly healthy — `_snapshot_plug_readings` proxies
@@ -116,17 +139,15 @@ def inject_problem_states(state: FloorState) -> None:
     status would therefore render an empty panel, and any spec asserting on it
     would pass vacuously.
 
-    Injects, deterministically (lowest plug ids first, so specs can rely on it):
-      * `PROBLEM_PLUG_COUNT` plugs relay-on but drawing ~0 W  -> `no_draw`
-      * one device marked unreachable                          -> `unreachable`
-      * one machine mid-game with an absent player             -> `abandoned`
+    Injects `problems`:
+      * its `no_draw` games relay-on but drawing ~0 W  -> `no_draw`
+      * its device marked unreachable                  -> `unreachable`
+      * its `abandoned` game mid-game, player absent   -> `abandoned`
 
     Idempotent: re-running injects the same set rather than cascading more
-    machines into problem states.
+    machines into problem states. A game not on the floor is skipped.
     """
-    metered = sorted(p for p in state.plugs if state.plug_has_emeter.get(p, True))
-    if not metered:
-        return
+    plug_of = {asset_id: plug_id for plug_id, (_n, asset_id, _y) in state.assignments.items()}
 
     # Backdate the injected states. A problem that just appeared is
     # indistinguishable from a machine still starting up, so a fixture whose
@@ -135,39 +156,30 @@ def inject_problem_states(state: FloorState) -> None:
     started = datetime.now(UTC) - timedelta(minutes=8)
 
     # --- no_draw: relay stays energized, the load disappears -----------------
-    for plug_id in metered[:PROBLEM_PLUG_COUNT]:
-        reading = state.plug_readings.get(plug_id)
-        if reading is None:
+    for asset_id in problems.no_draw:
+        plug_id = plug_of.get(asset_id)
+        reading = state.plug_readings.get(plug_id) if plug_id is not None else None
+        if plug_id is None or reading is None:
             continue
         state.plug_readings[plug_id] = replace(reading, is_on=True, watts=0.0, amps=0.0)
         state.status_since[plug_id] = ("no_draw", started)
 
     # --- unreachable: a whole device stops answering -------------------------
-    # Pick a device that owns none of the no_draw plugs, so the two problem
-    # kinds stay visually distinct instead of collapsing onto one strip.
-    spent = set(metered[:PROBLEM_PLUG_COUNT])
-    for plug_id in metered:
-        device_id = state.plugs[plug_id][0]
-        if plug_id in spent or any(state.plugs[p][0] == device_id for p in spent):
-            continue
-        state.offline_since.setdefault(device_id, started)
-        for pid, info in state.plugs.items():
-            if info[0] == device_id:
-                state.status_since[pid] = ("unreachable", started)
-        break
+    device_plugs = [p for p, info in state.plugs.items() if info[0] == problems.unreachable_device]
+    if device_plugs:
+        state.offline_since.setdefault(problems.unreachable_device, started)
+        for plug_id in device_plugs:
+            state.status_since[plug_id] = ("unreachable", started)
 
     # --- abandoned: a game in progress whose player walked away --------------
     # Ultra-stable draw is the signature: a real game swings as solenoids fire.
-    offline_devices = set(state.offline_since)
-    for plug_id in metered[PROBLEM_PLUG_COUNT:]:
-        if state.plugs[plug_id][0] in offline_devices:
-            continue
+    plug_id = plug_of.get(problems.abandoned)
+    if plug_id is not None:
         state.calibrations[plug_id] = _ABANDONED_CALIBRATION
         state.watt_buffers[plug_id] = deque([220.0] * 120, maxlen=BUFFER_SIZE)
         reading = state.plug_readings.get(plug_id)
         if reading is not None:
             state.plug_readings[plug_id] = replace(reading, is_on=True, watts=220.0)
-        break
 
 
 class _FakePlug:
@@ -267,28 +279,27 @@ def _lay_on_years(state: FloorState) -> None:
     """Each machine's year, as production has it from the FlipFix roster.
     The fixture has no FlipFix, and the store doesn't keep years."""
     for plug_id, (name, asset_id, _year) in list(state.assignments.items()):
-        state.assignments[plug_id] = (name, asset_id, MACHINE_YEARS.get(name))
+        roster = FLIPFIX_ROSTER.get(asset_id)
+        state.assignments[plug_id] = (name, asset_id, roster[1] if roster else None)
 
 
 def _lay_on_flipfix_roster(state: FloorState) -> None:
-    """The FlipFix roster production refreshes every minute: the fixture's
-    machines, and the games on the floor map that juice has no outlet for."""
-    roster = {
-        asset_id: {"name": name, "year": year, "short_name": None}
-        for name, asset_id, year in state.assignments.values()
+    """The FlipFix roster production refreshes every minute: the games on
+    outlets, the games on the floor map juice has no outlet for, and the
+    games in the workshop or storage."""
+    state.flipfix_machines = {  # type: ignore[assignment]
+        asset_id: {"name": name, "year": year, "short_name": short_name}
+        for asset_id, (name, year, short_name) in FLIPFIX_ROSTER.items()
     }
-    for asset_id, (name, short_name) in UNMONITORED_GAMES.items():
-        roster[asset_id] = {"name": name, "year": None, "short_name": short_name}
-    state.flipfix_machines = roster  # type: ignore[assignment]
 
 
 def _lay_on_kasa_names(state: FloorState) -> None:
-    """What the Kasa app calls each strip, as tap's roster would say: the
-    first six strips have one, the last two (and the one-outlet plugs) don't,
-    so a screen shows both cases."""
-    strips = sorted({dev for dev, child, _alias in state.plugs.values() if child})
-    for i, dev in enumerate(strips[:6]):
-        state.strip_aliases[dev] = f"Power Strip_E2E{i + 1}"
+    """What the Kasa app calls each strip, as tap's roster would say: most
+    strips have one, the last two (and the plugs of their own) don't, so a
+    screen shows both cases."""
+    for i, (_name, kasa_name, _outlets) in enumerate(STRIPS):
+        if kasa_name is not None:
+            state.strip_aliases[strip_device_id(i)] = kasa_name
 
 
 async def _readings_ticker(state: FloorState) -> None:

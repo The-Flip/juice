@@ -248,11 +248,10 @@ Decided in December 2026, from a second prototype
    games not on the map (`unplaced`) for the editor to offer.
 6. Unchanged: status, the stream and the commands. A tile on the map is the
    same machine object the app already holds in its floor store.
-7. **The e2e fixture** (`tests/e2e/seed.py`) puts its own games in the
-   production room's 40 spots, in reading order, with nine games it has no
-   outlet for (`UNMONITORED_GAMES`, which `serve.py` adds to its stand-in
-   FlipFix roster). Its asset ids are its own, so the production seed would
-   place the wrong games.
+7. **The e2e fixture** (`tests/e2e/seed.py`) has production's strips,
+   games and asset ids, so it loads this seed as it is: 34 games on outlets
+   and six with none, from FlipFix's roster (`FLIPFIX_ROSTER`, which
+   `serve.py` lays on as its stand-in for FlipFix).
 
 ## The layout as of December 2026
 

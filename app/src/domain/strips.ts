@@ -121,7 +121,7 @@ export function outletTitle(outlet: Outlet): string {
 }
 
 // The labels spare outlets carry in the museum ("Unused", "Unused 9b - 2",
-// "Coin op unused (Plug 5)", "Plug 3"), and the fixture's ("Outlet 5-5"):
+// "Coin op unused (Plug 5)", "Plug 3", "Outlet 5-5"):
 // "Plug" and "Outlet" only as the whole label, so "Outlet lamp" is a name.
 const SPARE = /^\s*$|unused|^\s*(plug|outlet)[\s\d-]*$/i
 

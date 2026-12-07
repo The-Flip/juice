@@ -1,10 +1,11 @@
 """Build a deterministic, production-shaped fixture DuckDB for the e2e harness.
 
-The data is **synthetic** but tuned to the real prod profile (see
-``tests/e2e/characterize.py`` and the plan): ~31 machines across 8 HS300 strips
-(6 outlets each) + 3 single-outlet plugs, watt distributions and a daily on/off/
-play rhythm that mirror production. Synthetic (not a copy of prod) keeps the
-fixture deterministic and small and never ships private data.
+The floor is production's: its 9 HS300 strips (6 outlets each) and 3 plugs of
+their own, their labels, the 34 games on them and FlipFix's roster (see
+`STRIPS`), plus two strips with no game, which production doesn't have. The readings are **synthetic**, shaped by each outlet's real median
+draw and a daily on/off/play rhythm like production's (``characterize.py``
+compares the two), which keeps the fixture deterministic and small and ships
+no readings from the museum.
 
 Volume strategy: the multi-day history is 1 reading/min (plenty for the hourly
 kWh/peak/play rollups that back the charts), plus the last hour at 1 Hz for the
@@ -23,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from juice.floor_layout import DECEMBER_2026, FloorLayout, FloorPlace, in_reading_order
+from juice.floor_layout import DECEMBER_2026
 from juice.state import Calibration
 from juice.store import Store
 
@@ -69,114 +70,228 @@ def _bulk_insert_readings(store: Store, rows: list[tuple]) -> None:
 
 # --- fixed shape (matches the measured prod profile) -------------------------
 SEED = 1729  # deterministic RNG
-STRIPS = 8  # HS300 strips
-OUTLETS_PER_STRIP = 6
 HISTORY_DAYS = 12  # multi-day history at 1/min
 LIVE_SECONDS = 3600  # trailing hour at 1 Hz for sparklines
 PLAY_MIN_RSD = 8.0  # calibration: PLAYING when rolling RSD% exceeds this
 
-# 31 machine names (public pinball / arcade titles) + the strips they live on.
-MACHINE_NAMES = [
-    "Blackout",
-    "Cyclone",
-    "Comet",
-    "Monopoly",
-    "Star Trek",
-    "Revenge From Mars",
-    "The Getaway: High Speed II",
-    "The Addams Family",
-    "Medieval Madness",
-    "Twilight Zone",
-    "Attack From Mars",
-    "Cactus Canyon",
-    "Theatre of Magic",
-    "Tales of the Arabian Nights",
-    "Indiana Jones",
-    "Godzilla",
-    "Stranger Things",
-    "Jurassic Park",
-    "Black Knight",
-    "Funhouse",
-    "Whirlwind",
-    "Tempest (Arcade)",
-    "Centipede (Arcade)",
-    "Ms. Pac-Man (Arcade)",
-    "Galaga (Arcade)",
-    "Defender (Arcade)",
-    "Asteroids (Arcade)",
-    "Pokemon (Premium)",
-    "Scared Stiff",
-    "Junk Yard",
-    "No Good Gofers",
+# --- the museum's floor, from production -------------------------------------
+# The strips, their outlets and labels, the games on them, and the FlipFix
+# roster below are production's as of the 2026-12-07 backup and FlipFix that
+# day, so the fixture has the museum's own games in the museum's own places.
+# What is synthetic: device ids, readings (shaped by each outlet's real median
+# draw), the two circuits (production has none; the circuit pages need some),
+# the strips' Kasa names (the backup doesn't keep them), and the two FlipFix
+# fields noted on Dr. Dude. Refresh from a new backup by hand; `make backup
+# DAYS=1` is enough, since only the roster and the labels are read.
+
+# One outlet: (Kasa label, asset id of the game on it or None, median watts
+# when on). An open outlet draws its watts all day, or nothing at 0.
+Outlet = tuple[str, str | None, float]
+
+# (juice's strip name, the Kasa app's name or None, six outlets). Device ids
+# are E2ESTRIP00… in this order.
+STRIPS: list[tuple[str, str | None, list[Outlet]]] = [
+    (
+        "Coin-Op/Neon",
+        "Power Strip_E2E1",
+        [
+            ("Pokémon - M0026", "M0026", 75),
+            ("The Addams Family - M0017", "M0017", 145),
+            ("Centipede - M0034", "M0034", 128),
+            ("West Neon", None, 63),
+            ("Coin op unused (Plug 5)", None, 0),
+            ("Coin-op unused (Plug 6)", None, 0),
+        ],
+    ),
+    (
+        "Art row",
+        "Power Strip_E2E2",
+        [
+            ("Blackout - M0013", "M0013", 169),
+            ("Unused 9b - 2", None, 0),
+            ("Unused 9b - 3", None, 0),
+            ("Unused 9b - 4", None, 0),
+            ("Unused 9b - 5 ", None, 0),
+            ("Push-On - M0040", "M0040", 63),
+        ],
+    ),
+    (
+        "History of Pinball",
+        "Power Strip_E2E3",
+        [
+            ("The Getaway - M0016", "M0016", 167),
+            ("Hokus Pokus - M0008", "M0008", 75),
+            ("Fireball - M0048", "M0048", 70),
+            ("Trade Winds - M0003", "M0003", 47),
+            ("Teacher's Pet - M0007", "M0007", 81),
+            ("Derby Day - M0005", "M0005", 45),
+        ],
+    ),
+    (
+        "Fireball/Aztec row",
+        "Power Strip_E2E4",
+        [
+            ("abcdefghijklmnopqrstuvwxyz012345", None, 0),
+            ("Aztec 2", None, 0),
+            ("Fireball (Home Edition) - M0051", "M0051", 77),
+            ("Fireball unused", None, 0),
+            ("Aztec (SS) -  UNUSED", None, 0),
+            ("Aztec (EM) - M0023", "M0023", 107),
+        ],
+    ),
+    (
+        "tile wall row",
+        "Power Strip_E2E5",
+        [
+            ("Star Trip - M0009", "M0009", 57),
+            ("Unused", None, 0),
+            ("Unused ", None, 0),
+            ("Unused", None, 0),
+            ("Unused", None, 224),  # something plugged in under a spare label
+            ("Unused", None, 0),
+        ],
+    ),
+    (
+        "Godzilla Row (Right)",
+        "Power Strip_E2E6",
+        [
+            ("Hyperball - M0014", "M0014", 194),
+            ("Stock Car - M0043", "M0043", 79),
+            ("Revenge From Mars - M0020", "M0020", 196),
+            ("Add-A-Ball - M0041", "M0041", 81),
+            ("Unused", None, 0),
+            ("Unused", None, 0),
+        ],
+    ),
+    (
+        "double row, front half",
+        "Power Strip_E2E7",
+        [
+            ("Twilight Zone - M0029", "M0029", 274),
+            ("Dr. Dude - M0050", "M0050", 207),
+            ("Comet - M0021", "M0021", 184),
+            ("Lightning - M0019", "M0019", 7),
+            ("Roto Pool - M0006", "M0006", 79),
+            ("Cyclone - M0022", "M0022", 177),
+        ],
+    ),
+    (
+        "double row, back half",
+        None,
+        [
+            ("Tempest - M0035", "M0035", 226),
+            ("Star Trek - M0010", "M0010", 114),
+            ("Indiana Jones - M0028", "M0028", 179),
+            ("Monopoly - M0044", "M0044", 101),
+            ("Kicker - M0042", "M0042", 88),
+            ("Ms. Pac-Man - M0036", "M0036", 67),
+        ],
+    ),
+    (
+        "Godzilla Row (Left)",
+        None,
+        [
+            ("Godzilla Display Case", None, 6),
+            ("Godzilla - M0018", "M0018", 68),
+            ("Eight Ball Deluxe - M0015", "M0015", 222),
+            ("Medieval Madness - M0027", "M0027", 199),
+            ("Unused", None, 0),
+            ("Unused", None, 0),
+        ],
+    ),
+    # Not production's: two strips with no game on them, so the Outlets list
+    # has strips with no game on the map, which it lists last, by name.
+    ("Workshop", None, [("Unused", None, 0)] * 6),
+    ("Back office", None, [("Unused", None, 0)] * 6),
 ]
-# The year each was made. juice doesn't store it: production has it from the
-# FlipFix roster, which the fixture has no connection to, so `serve.py` lays
-# these onto the floor instead. One is left unknown, as FlipFix can.
-MACHINE_YEARS: dict[str, int | None] = {
-    "Blackout": 1980,
-    "Cyclone": 1988,
-    "Comet": 1985,
-    "Monopoly": 2001,
-    "Star Trek": 1991,
-    "Revenge From Mars": 1999,
-    "The Getaway: High Speed II": 1992,
-    "The Addams Family": 1992,
-    "Medieval Madness": 1997,
-    "Twilight Zone": 1993,
-    "Attack From Mars": 1995,
-    "Cactus Canyon": 1998,
-    "Theatre of Magic": 1995,
-    "Tales of the Arabian Nights": 1996,
-    "Indiana Jones": 1993,
-    "Godzilla": 2021,
-    "Stranger Things": 2019,
-    "Jurassic Park": 1993,
-    "Black Knight": 1980,
-    "Funhouse": 1990,
-    "Whirlwind": 1990,
-    "Tempest (Arcade)": 1981,
-    "Centipede (Arcade)": 1981,
-    "Ms. Pac-Man (Arcade)": 1982,
-    "Galaga (Arcade)": 1981,
-    "Defender (Arcade)": 1981,
-    "Asteroids (Arcade)": 1979,
-    "Pokemon (Premium)": None,
-    "Scared Stiff": 1996,
-    "Junk Yard": 1996,
-    "No Good Gofers": 1997,
-}
-assert set(MACHINE_YEARS) == set(MACHINE_NAMES)
 
-# 3 of them sit on the single no-emeter plugs (on/off only, like prod EP10s).
-NO_EMETER_NAMES = set(MACHINE_NAMES[-3:])
+# `STRIPS` indexes in the dashboard's order: Workshop, Back office, then the
+# museum's nine backwards.
+DASHBOARD_ORDER = [9, 10, *reversed(range(9))]
 
-# FlipFix games with no juice outlet, placed on the floor map in neutral
-# (docs/app-v2/floor_map.md). asset_id -> (FlipFix name, FlipFix short name).
-# The fixture has no FlipFix; serve.py lays these on as its roster.
-UNMONITORED_GAMES: dict[str, tuple[str, str | None]] = {
-    "M0101": ("The Sports Zone", None),
-    "M0102": ("Fireball (EM)", "Fireball"),
-    "M0103": ("Fireball (Home Edition)", "Fireball (Home)"),
-    "M0104": ("Classic Pin Bagatelle", None),
-    "M0105": ("Ballyhoo", None),
-    "M0106": ("Space Cadet 3D", None),
-    "M0107": ("Roto Pool", None),
-    "M0108": ("High Score", None),
-    "M0109": ("Sankyo Type II Pachinko", "Type II Pachinko"),
+# The plugs of their own: no meter, on/off only. (Kasa label, asset id or None.)
+SINGLES: list[tuple[str, str | None]] = [
+    ("Duck Locker - M0037", "M0037"),
+    ("", None),
+    ("unused w", None),
+]
+
+# FlipFix's roster: asset id -> (name, year, short name). The fixture has no
+# FlipFix, so `serve.py` lays this on as the roster production refreshes
+# every minute; the games on it with no outlet are the floor map's neutral
+# tiles and the editor's unplaced games.
+FLIPFIX_ROSTER: dict[str, tuple[str, int | None, str | None]] = {
+    "M0001": ("Ballyhoo", 1932, None),
+    "M0002": ("Carom", 1937, None),
+    "M0003": ("Trade Winds", 1945, None),
+    "M0004": ("Baseball", 1947, None),
+    "M0005": ("Derby Day", 1956, None),
+    "M0006": ("Roto Pool", 1958, None),
+    "M0007": ("Teacher's Pet", 1965, None),
+    "M0008": ("Hokus Pokus", 1976, None),
+    "M0009": ("Star Trip", 1979, None),
+    "M0010": ("Star Trek", 1979, None),
+    "M0011": ("The Incredible Hulk", 1979, "Hulk"),
+    "M0012": ("Gorgar", 1979, None),
+    "M0013": ("Blackout", 1980, None),
+    "M0014": ("Hyperball", 1981, None),
+    "M0015": ("Eight Ball Deluxe Limited Edition", 1982, "Eight Ball Deluxe"),
+    "M0016": ("The Getaway: High Speed II", 1992, "The Getaway"),
+    "M0017": ("The Addams Family (Coin Op)", 1992, "The Addams Family"),
+    "M0018": ("Godzilla (Premium)", 2021, "Godzilla"),
+    "M0019": ("Lightning", 1934, None),
+    "M0020": ("Revenge From Mars", 1999, None),
+    "M0021": ("Comet", 1985, None),
+    "M0022": ("Cyclone", 1988, None),
+    "M0023": ("Aztec (EM)", 1976, None),
+    "M0024": ("Aztec (Exhibit)", 1976, None),
+    "M0025": ("The Sports Zone", 2003, None),
+    "M0026": ("Pokémon (Premium)", 2026, "Pokémon"),
+    "M0027": ("Medieval Madness", 1997, None),
+    "M0028": ("Indiana Jones: The Pinball Adventure", 1993, "Indiana Jones"),
+    "M0029": ("Twilight Zone", 1993, None),
+    "M0030": ("Hook", 1992, None),
+    "M0031": ("The Addams Family (Museum)", 1992, None),
+    "M0032": ("Aztec (SS)", 1976, None),
+    "M0033": ("High Score", 1932, None),
+    "M0034": ("Centipede (Arcade Game)", 1981, "Centipede"),
+    "M0035": ("Tempest (Arcade Game)", 1981, "Tempest"),
+    "M0036": ("Ms. Pac-Man (Arcade Game)", 1982, "Ms. Pac-Man"),
+    "M0037": ("Duck Locker (Claw Machine)", 2024, "Duck Locker"),
+    "M0038": ("Metal Typer", None, None),
+    "M0039": ("Space Cadet 3D", 1995, "Space Cadet 3D"),
+    "M0040": ("Push-On: The Prophets of the Extra-Life", 1972, "Push-On"),
+    "M0041": ("Add-A-Ball", 1961, None),
+    "M0042": ("Kicker", 1966, None),
+    "M0043": ("Stock Car", 1970, None),
+    "M0044": ("Monopoly", 2001, None),
+    "M0045": ("Classic Pin Bagatelle", 2024, None),
+    "M0046": ("Sankyo Type II Pachinko", 1977, "Type II Pachinko"),
+    "M0047": ("Black Knight", 1980, None),
+    "M0048": ("Fireball (EM)", 1972, "Fireball"),
+    "M0049": ("Sinbad (Playfield)", 1978, None),
+    # Not FlipFix's: it has the year 1990 and the short name "Dr. Dude". Left
+    # off here so one game on the floor has no year (it sorts last by year) and
+    # a name too long for a Kasa label (it is cut at a word when written).
+    "M0050": ("Dr. Dude and His Excellent Ray", None, None),
+    "M0051": ("Fireball (Home Edition)", 1976, "Fireball (Home)"),
+    "M0052": ("Metal Typer (Parts)", None, "Metal Typer (Parts)"),
+    "M0053": ("Pro Tennis", 1973, None),
 }
 
 AIR_SENSORS = [
-    ("E2E:AIR:FLOOR", "Arcade Floor"),
-    ("E2E:AIR:BACK", "Back Room"),
-    ("E2E:AIR:OFFICE", "Office"),
+    ("E2E:AIR:FRONT", "Front"),
+    ("E2E:AIR:BACK", "Back"),
+    ("E2E:AIR:WORKSHOP", "Workshop"),
 ]
 
 
-def _device_id(i: int) -> str:
-    return f"E2ESTRIP{i:02d}" + "0" * 24  # 32-char, stable, prod-like length
+def strip_device_id(i: int) -> str:
+    """The fixture's device id for `STRIPS[i]`: 32 characters, as a real one."""
+    return f"E2ESTRIP{i:02d}" + "0" * 24
 
 
-def _single_device_id(i: int) -> str:
+def single_device_id(i: int) -> str:
     return f"E2ESINGLE{i:02d}" + "0" * 23
 
 
@@ -212,96 +327,68 @@ def seed_fixture_db(path: str) -> None:
 
 
 def _seed_floor_layout(store: Store) -> None:
-    """The production room's shape, with the fixture's games in it.
-
-    The fixture's asset ids are its own (M0001… in roster order), so the
-    production seed would put the wrong games in each spot. Instead every
-    fixture machine takes one of production's spots, in reading order, and the
-    unmonitored games take the rest.
-    """
-    machines = [
-        row[0]
-        for row in store._conn.execute("SELECT asset_id FROM machines ORDER BY asset_id").fetchall()
-    ]
-    games = machines + list(UNMONITORED_GAMES)
-    spots = DECEMBER_2026.places
-    if len(games) > len(spots):
-        raise ValueError(f"{len(games)} fixture games for {len(spots)} spots")
-    store.set_floor_layout(
-        FloorLayout(
-            columns=DECEMBER_2026.columns,
-            rows=DECEMBER_2026.rows,
-            places=in_reading_order(
-                [
-                    FloorPlace(a, spot.column, spot.row)
-                    for a, spot in zip(games, spots, strict=False)
-                ]
-            ),
-        )
-    )
+    """The room as production has it: the fixture's asset ids are FlipFix's."""
+    store.set_floor_layout(DECEMBER_2026)
 
 
 def _seed_topology(store: Store, rng: random.Random, now: datetime) -> tuple[list, list]:
     """Create strips/outlets/machines/circuits. Returns (emeter_plugs, single_plugs).
 
-    Each emeter plug entry: dict(plug_id, machine_id|None, name|None, profile|None).
-    The profile carries per-machine attract/play watt levels for reading synthesis.
+    Each emeter plug entry: dict(plug_id, machine_id|None, name|None, profile|None,
+    draw). The profile carries the game's attract/play watt levels for reading
+    synthesis; an open outlet draws its steady `draw` instead.
     """
     assigned_from = now - timedelta(days=60)
-    # Strip outlets draw from the emeter titles only; the no-emeter names are
-    # reserved for the single-outlet plugs (so no title appears twice).
-    name_iter = iter(n for n in MACHINE_NAMES if n not in NO_EMETER_NAMES)
     emeter: list[dict] = []
 
-    # 2 circuits, 4 strips each (prod has none; seeded for circuit-page coverage).
+    # 2 circuits, the strips split between them (prod has none; seeded for
+    # circuit-page coverage).
     circuits = [
         store.create_circuit("A", "12", "Front room row", 20.0),
         store.create_circuit("A", "14", "Back room row", 20.0),
     ]
 
-    for s in range(STRIPS):
-        dev = _device_id(s)
-        store.set_strip_name(dev, f"Row {s + 1}")
-        store.set_device_circuit(dev, circuits[0] if s < STRIPS // 2 else circuits[1])
-        for o in range(OUTLETS_PER_STRIP):
-            child = f"{dev}{o:02d}"
-            # The first ~28 of 48 strip outlets get a machine; the rest are
-            # unassigned outlets (some draw, like signs/power bars; some idle).
-            name = next(name_iter, None)
-            alias = f"{name} - M{len(emeter) + 1:04d}" if name else f"Outlet {s + 1}-{o + 1}"
-            pid = store.ensure_plug(dev, child, alias, has_emeter=True)
-            entry: dict = {"plug_id": pid, "machine_id": None, "name": name, "profile": None}
-            if name:
-                asset = f"M{len(emeter) + 1:04d}"
-                mid = store.ensure_machine(asset, name)
+    for s, (strip_name, _kasa_name, outlets) in enumerate(STRIPS):
+        dev = strip_device_id(s)
+        store.set_strip_name(dev, strip_name)
+        store.set_device_circuit(dev, circuits[0] if s < len(STRIPS) // 2 else circuits[1])
+        for o, (label, asset_id, watts) in enumerate(outlets):
+            pid = store.ensure_plug(dev, f"{dev}{o:02d}", label, has_emeter=True)
+            entry: dict = {"plug_id": pid, "machine_id": None, "name": None, "profile": None}
+            if asset_id is None:
+                entry["draw"] = float(watts)
+            else:
+                name = FLIPFIX_ROSTER[asset_id][0]
+                mid = store.ensure_machine(asset_id, name)
                 store.update_assignment(pid, mid, assigned_from)
                 store.set_calibration(
                     mid, Calibration(idle_max_rsd=None, play_min_rsd=PLAY_MIN_RSD)
                 )
-                attract = rng.uniform(65, 150)
+                attract = float(watts)
                 entry.update(
                     machine_id=mid,
+                    name=name,
                     profile={"attract": attract, "play": attract * rng.uniform(1.25, 1.7)},
-                )
-            else:
-                # Unassigned outlets are a mix (chosen so the overall off/low/
-                # drawing band shares land near prod): ~37% a powered fixture
-                # (sign/display, drawing), ~26% a low steady draw, ~37% idle.
-                r = rng.random()
-                entry["draw"] = (
-                    rng.uniform(80, 150) if r < 0.37 else rng.uniform(18, 48) if r < 0.63 else 0.0
                 )
             emeter.append(entry)
 
-    # 3 single-outlet no-emeter plugs, each a machine (on/off only).
+    # The dashboard's order, which an operator sets and the server lists strips
+    # in. Production's matches the floor; this one disagrees with every rule
+    # the app sorts by (the floor's order, then the strips with no game on the
+    # map by name), so a test of those can't pass on the server's order.
+    store.set_strip_orders([strip_device_id(s) for s in DASHBOARD_ORDER])
+
+    # The plugs of their own, with no meter (on/off only).
     singles: list[dict] = []
-    for i, name in enumerate(sorted(NO_EMETER_NAMES)):
-        dev = _single_device_id(i)
-        pid = store.ensure_plug(dev, "", name, has_emeter=False)
-        asset = f"S{i + 1:04d}"
-        mid = store.ensure_machine(asset, name)
-        store.update_assignment(pid, mid, assigned_from)
-        singles.append({"plug_id": pid, "machine_id": mid, "name": name})
+    for i, (label, asset_id) in enumerate(SINGLES):
+        pid = store.ensure_plug(single_device_id(i), "", label, has_emeter=False)
+        entry = {"plug_id": pid, "machine_id": None, "name": None}
+        if asset_id is not None:
+            name = FLIPFIX_ROSTER[asset_id][0]
+            mid = store.ensure_machine(asset_id, name)
+            store.update_assignment(pid, mid, assigned_from)
+            entry.update(machine_id=mid, name=name)
+        singles.append(entry)
     return emeter, singles
 
 
@@ -323,10 +410,11 @@ def _watts(rng: random.Random, state: str, profile: dict) -> float:
     if state == "off":
         return 0.0
     if state == "attract":
-        # ~1 in 12 attract minutes is a low-power standby dip (the 5–60 W band);
-        # the rest is steady attract draw with low RSD.
+        # ~1 in 12 attract minutes is a low-power standby dip, scaled to the
+        # game (a fixed band would be a jump for an EM drawing 45 W); the rest
+        # is steady attract draw with low RSD.
         if rng.random() < 0.08:
-            return rng.uniform(20, 48)
+            return max(5.0, profile["attract"] * rng.uniform(0.3, 0.6))
         return max(5.0, profile["attract"] * (1 + rng.gauss(0, 0.03)))  # stable, low RSD
     # PLAY: high variance (solenoid spikes) → high rolling RSD → classified PLAYING.
     # Modest jitter for the bulk, with a rare big spike (flippers/pops) for the
@@ -361,12 +449,17 @@ def _seed_history(store, rng, emeter, singles, start, live_start, now) -> None:
         _bulk_insert_readings(store, rows)
 
     # No-emeter singles: NULL-watt when on, 0 when off (mirrors the recorder).
+    # A game's plug is on for the last hour, as a game on a strip is, so it
+    # starts the run powered whatever the hour the fixture was seeded; a plug
+    # with no game is off throughout.
     for sgl in singles:
         off_block = _off_block(rng)
         rows = []
         t = start
         while t < now:
-            on = not (off_block[0] <= t.hour < off_block[1])
+            on = sgl["machine_id"] is not None and (
+                t >= live_start or not (off_block[0] <= t.hour < off_block[1])
+            )
             rows.append(
                 (t, sgl["plug_id"], None, None, None, None)
                 if on

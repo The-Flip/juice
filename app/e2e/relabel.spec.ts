@@ -3,30 +3,58 @@ import type { FloorMap, StripList } from '../src/api/schema.ts'
 import { expectNoAxeViolations, signIn } from './fixtures.ts'
 
 // Moving, freeing and filling outlets from a strip's page
-// (docs/app-v2/outlet_assignment.md, step 7). The fixture's games fill its
-// strips in order from Row 1, so Row 5 has Pokemon (Premium) on outlet 4 and
-// outlets 5 and 6 open, and Rows 6 to 8 have no game. Row 2 is unreachable
-// (`--with-problems`). `--interactive` takes a label as a strip would, and
-// juice applies it on the strip's ok.
+// (docs/app-v2/outlet_assignment.md, step 7). The fixture has the museum's
+// strips (tests/e2e/seed.py, STRIPS): Coin-Op/Neon has Pokémon (Premium) on
+// outlet 1 and outlets 5 and 6 open, and other strips have open outlets of
+// their own. History of Pinball is unreachable (`--with-problems`).
+// `--interactive` takes a label as a strip would, and juice applies it on
+// the strip's ok.
 //
 // These write the labels every other screen reads, so they run after the
 // rest (playwright.config.ts), one at a time, and put back what they change.
 test.describe.configure({ mode: 'serial' })
 
-const strip = (n: number) => `E2ESTRIP0${n - 1}${'0'.repeat(24)}`
-const stripPage = (n: number) => `/outlets/${strip(n)}`
+// The fixture's strips, in the order of their device ids.
+const STRIPS = [
+  'Coin-Op/Neon',
+  'Art row',
+  'History of Pinball',
+  'Fireball/Aztec row',
+  'tile wall row',
+  'Godzilla Row (Right)',
+  'double row, front half',
+  'double row, back half',
+  'Godzilla Row (Left)',
+  'Workshop',
+  'Back office',
+]
+const strip = (name: string) => `E2ESTRIP${String(STRIPS.indexOf(name)).padStart(2, '0')}${'0'.repeat(24)}`
+const stripPage = (name: string) => `/outlets/${strip(name)}`
 
 function outlets(page: Page) {
   return page.getByRole('list', { name: 'Outlets' })
 }
 
-async function plugOf(request: APIRequestContext, row: number, outlet: number): Promise<number> {
+async function plugOf(request: APIRequestContext, row: string, outlet: number): Promise<number> {
   const read = await request.get('/api/v2/strips')
   expect(read.ok()).toBe(true)
   const { strips } = (await read.json()) as StripList
   const found = strips.find((each) => each.device_id === strip(row))?.outlets.find((each) => each.outlet === outlet)
-  if (!found) throw new Error(`the fixture has no outlet ${outlet} on Row ${row}`)
+  if (!found) throw new Error(`the fixture has no outlet ${outlet} on ${row}`)
   return found.plug_id
+}
+
+/** An outlet's Kasa label as juice holds it, to put back after a test writes another. */
+async function labelOf(request: APIRequestContext, row: string, outlet: number): Promise<string> {
+  // A context of its own, signed in: the strips are for operators, and the
+  // page's own sign-in is part of the test.
+  await request.get('/login')
+  const read = await request.get('/api/v2/strips')
+  expect(read.ok()).toBe(true)
+  const { strips } = (await read.json()) as StripList
+  const found = strips.find((each) => each.device_id === strip(row))?.outlets.find((each) => each.outlet === outlet)
+  if (!found) throw new Error(`the fixture has no outlet ${outlet} on ${row}`)
+  return found.alias
 }
 
 async function readMap(request: APIRequestContext): Promise<FloorMap> {
@@ -36,10 +64,10 @@ async function readMap(request: APIRequestContext): Promise<FloorMap> {
 }
 
 /** Puts a game back on an outlet through the API, waiting for the labels to be written. */
-async function putBack(page: Page, row: number, outlet: number, assetId: string) {
+async function putBack(page: Page, row: string, outlet: number, assetId: string) {
   const plug = await plugOf(page.request, row, outlet)
   const answer = await page.request.put(`/api/v2/outlets/${plug}/game`, { data: { asset_id: assetId } })
-  if (!answer.ok()) console.warn(`could not put ${assetId} back on Row ${row}, outlet ${outlet}: HTTP ${answer.status()}`)
+  if (!answer.ok()) console.warn(`could not put ${assetId} back on ${row}, outlet ${outlet}: HTTP ${answer.status()}`)
   await expect
     .poll(async () => (await (await page.request.get('/api/v2/strips')).json() as StripList).strips
       .find((each) => each.device_id === strip(row))?.outlets.find((each) => each.outlet === outlet)?.machine?.asset_id)
@@ -63,7 +91,7 @@ async function errorCode(answer: Answer): Promise<string | null> {
  */
 async function settleOutlet(
   request: APIRequestContext,
-  row: number,
+  row: string,
   outlet: number,
   what: string,
   steps: { probe: (plug: number) => Promise<Answer>; settled: (outlet: StripOutlet | undefined) => boolean; write: (plug: number) => Promise<Answer> },
@@ -98,8 +126,8 @@ async function settleOutlet(
 }
 
 /** Takes a game off an outlet through the API if it is there, and waits for the outlet to be free of it. */
-async function takeOff(request: APIRequestContext, row: number, outlet: number, assetId: string) {
-  await settleOutlet(request, row, outlet, `take ${assetId} off Row ${row}, outlet ${outlet}`, {
+async function takeOff(request: APIRequestContext, row: string, outlet: number, assetId: string) {
+  await settleOutlet(request, row, outlet, `take ${assetId} off ${row}, outlet ${outlet}`, {
     // A put of it here is refused while any change runs, and otherwise writes nothing harmful: it is only asked.
     probe: (plug) => request.get(`/api/v2/outlets/${plug}/game/preview?asset_id=${assetId}`),
     settled: (there) => there?.machine?.asset_id !== assetId,
@@ -108,65 +136,66 @@ async function takeOff(request: APIRequestContext, row: number, outlet: number, 
 }
 
 test('an operator moves a game to an open outlet, and puts it back from there', async ({ page }) => {
-  await page.goto(stripPage(5))
+  await page.goto(stripPage('Coin-Op/Neon'))
   await signIn(page)
   let moved = false
   try {
-    await outlets(page).getByRole('button', { name: /^Outlet 4: Pokemon/ }).click()
+    await outlets(page).getByRole('button', { name: /^Outlet 1: Pokémon/ }).click()
     const sheet = page.getByRole('dialog')
     const here = sheet.getByRole('region', { name: 'This outlet' })
     // The seeded label, or the one juice wrote on an earlier try: a retry starts from either.
-    await expect(here).toContainText(/Pokemon( \(Premium\))? - M0028/)
+    await expect(here).toContainText(/Pokémon( \(Premium\))? - M0026/)
     await here.getByRole('button', { name: /^Move to another outlet/ }).click()
 
-    // Every open outlet juice can reach, by strip: Row 5's own two, then Row 6's.
-    await expect(sheet.getByRole('heading', { name: 'Move Pokemon (Premium) to…' })).toBeVisible()
+    // Every open outlet juice can reach, by strip: Coin-Op/Neon's own two first.
+    // (History of Pinball, which it can't, has no open outlet to leave out.)
+    await expect(sheet.getByRole('heading', { name: 'Move Pokémon (Premium) to…' })).toBeVisible()
     const choices = sheet.getByRole('region', { name: 'Open outlets' })
-    await expect(choices.getByRole('group', { name: 'Row 2' })).toHaveCount(0)
     await expectNoAxeViolations(page)
-    await choices.getByRole('group', { name: 'Row 6' }).getByRole('button', { name: /^Outlet 1/ }).click()
+    await choices.getByRole('group', { name: 'Godzilla Row (Right)' }).getByRole('button', { name: /^Outlet 5/ }).click()
 
     // What it will write, before anything is sent.
-    await expect(sheet.getByRole('heading', { name: 'Move Pokemon (Premium) to Row 6, outlet 1?' })).toBeVisible()
+    await expect(sheet.getByRole('heading', { name: 'Move Pokémon (Premium) to Godzilla Row (Right), outlet 5?' })).toBeVisible()
     const writes = sheet.getByRole('list', { name: 'Kasa labels' }).getByRole('listitem')
     await expect(writes).toHaveCount(2)
-    await expect(writes.nth(0)).toContainText('Row 5, outlet 4')
-    await expect(writes.nth(0)).toContainText(/Pokemon( \(Premium\))? - M0028/)
+    await expect(writes.nth(0)).toContainText('Coin-Op/Neon, outlet 1')
+    await expect(writes.nth(0)).toContainText(/Pokémon( \(Premium\))? - M0026/)
     await expect(writes.nth(0)).toContainText('Unused')
-    await expect(writes.nth(1)).toContainText('Row 6, outlet 1')
-    await expect(writes.nth(1)).toContainText('Pokemon - M0028')
+    await expect(writes.nth(1)).toContainText('Godzilla Row (Right), outlet 5')
+    await expect(writes.nth(1)).toContainText('Pokémon - M0026')
     await expect(sheet).toContainText('Plug it into the new outlet as well')
     await expectNoAxeViolations(page)
     await sheet.getByRole('button', { name: 'Move', exact: true }).click()
     moved = true
 
-    await expect(sheet.getByRole('status')).toHaveText('Moved Pokemon (Premium) to Row 6, outlet 1.')
+    await expect(sheet.getByRole('status')).toHaveText('Moved Pokémon (Premium) to Godzilla Row (Right), outlet 5.')
     await expect(writes.nth(1)).toContainText('Done')
     await expectNoAxeViolations(page)
     await page.keyboard.press('Escape')
-    await expect(outlets(page).getByRole('button', { name: /^Outlet 4: Open/ })).toBeVisible()
+    await expect(outlets(page).getByRole('button', { name: /^Outlet 1: Open/ })).toBeVisible()
 
     // Back again, from the open outlet: choosing a game on an outlet moves it here.
-    await outlets(page).getByRole('button', { name: /^Outlet 4: Open/ }).click()
+    await outlets(page).getByRole('button', { name: /^Outlet 1: Open/ }).click()
     await sheet.getByRole('button', { name: 'Put a game on this outlet' }).click()
     await sheet.getByRole('searchbox', { name: 'Find a game' }).fill('pokemon')
     const onOne = sheet.getByRole('group', { name: /^On an outlet/ })
-    await expect(onOne).toContainText('Row 6, outlet 1')
-    await onOne.getByRole('button', { name: /^Pokemon \(Premium\)/ }).click()
-    await expect(sheet.getByRole('heading', { name: 'Move Pokemon (Premium) to Row 5, outlet 4?' })).toBeVisible()
+    await expect(onOne).toContainText('Godzilla Row (Right), outlet 5')
+    await onOne.getByRole('button', { name: /^Pokémon \(Premium\)/ }).click()
+    await expect(sheet.getByRole('heading', { name: 'Move Pokémon (Premium) to Coin-Op/Neon, outlet 1?' })).toBeVisible()
     await sheet.getByRole('button', { name: 'Move', exact: true }).click()
-    await expect(sheet.getByRole('status')).toHaveText('Moved Pokemon (Premium) to Row 5, outlet 4.')
+    await expect(sheet.getByRole('status')).toHaveText('Moved Pokémon (Premium) to Coin-Op/Neon, outlet 1.')
     moved = false
     await page.keyboard.press('Escape')
-    await expect(outlets(page).getByRole('button', { name: /^Outlet 4: Pokemon/ })).toBeVisible()
+    await expect(outlets(page).getByRole('button', { name: /^Outlet 1: Pokémon/ })).toBeVisible()
   } finally {
-    if (moved) await putBack(page, 5, 4, 'M0028')
+    if (moved) await putBack(page, 'Coin-Op/Neon', 1, 'M0026')
   }
 })
 
-test('an operator puts a game that is on no outlet on one, and takes it off again, leaving the map', async ({ page }) => {
+test('an operator puts a game that is on no outlet on one, and takes it off again, leaving the map', async ({ page, request }) => {
   const map = await readMap(page.request)
-  await page.goto(stripPage(6))
+  const label = await labelOf(request, 'Art row', 2)
+  await page.goto(stripPage('Art row'))
   await signIn(page)
   try {
     const sheet = page.getByRole('dialog')
@@ -175,10 +204,10 @@ test('an operator puts a game that is on no outlet on one, and takes it off agai
     await sheet.getByRole('searchbox', { name: 'Find a game' }).fill('sports')
     await sheet.getByRole('group', { name: 'On no outlet' }).getByRole('button', { name: /^The Sports Zone/ }).click()
 
-    await expect(sheet.getByRole('heading', { name: 'Put The Sports Zone on Row 6, outlet 2?' })).toBeVisible()
-    await expect(sheet.getByRole('list', { name: 'Kasa labels' })).toContainText('Sports Zone - M0101')
+    await expect(sheet.getByRole('heading', { name: 'Put The Sports Zone on Art row, outlet 2?' })).toBeVisible()
+    await expect(sheet.getByRole('list', { name: 'Kasa labels' })).toContainText('Sports Zone - M0025')
     await sheet.getByRole('button', { name: 'Put it here' }).click()
-    await expect(sheet.getByRole('status')).toHaveText('Put The Sports Zone on Row 6, outlet 2.')
+    await expect(sheet.getByRole('status')).toHaveText('Put The Sports Zone on Art row, outlet 2.')
     await page.keyboard.press('Escape')
 
     await outlets(page).getByRole('button', { name: /^Outlet 2: The Sports Zone/ }).click()
@@ -194,7 +223,9 @@ test('an operator puts a game that is on no outlet on one, and takes it off agai
     await expect(outlets(page).getByRole('button', { name: /^Outlet 2: Open/ })).toBeVisible()
   } finally {
     // Off again if the test failed with it on: a retry looks for it on no outlet.
-    await takeOff(page.request, 6, 2, 'M0101')
+    await takeOff(page.request, 'Art row', 2, 'M0025')
+    // Its own spare label ("Unused 9b - 2"), not the Unused taking it off wrote.
+    await nameBack(page.request, 'Art row', 2, label)
   }
   // Left on the map, as asked.
   expect((await readMap(page.request)).version).toBe(map.version)
@@ -202,21 +233,21 @@ test('an operator puts a game that is on no outlet on one, and takes it off agai
 
 test('taking a game off the floor takes it off the floor map too, unless asked not to', async ({ page }) => {
   const before = await readMap(page.request)
-  await page.goto(stripPage(5))
+  await page.goto(stripPage('Coin-Op/Neon'))
   await signIn(page)
   try {
     const sheet = page.getByRole('dialog')
-    await outlets(page).getByRole('button', { name: /^Outlet 4: Pokemon/ }).click()
+    await outlets(page).getByRole('button', { name: /^Outlet 1: Pokémon/ }).click()
     await sheet.getByRole('region', { name: 'This outlet' }).getByRole('button', { name: /^Take off the floor/ }).click()
     await expect(sheet).toContainText('Unplug it when you move it')
     await sheet.getByRole('button', { name: 'Take off the floor', exact: true }).click()
-    await expect(sheet.getByRole('status')).toHaveText('Took Pokemon (Premium) off the floor.')
+    await expect(sheet.getByRole('status')).toHaveText('Took Pokémon (Premium) off the floor.')
     await expect(sheet).toContainText('Taken off the floor map.')
     const after = await readMap(page.request)
-    expect(after.places.map((place) => place.asset_id)).not.toContain('M0028')
-    expect(after.unplaced.map((game) => game.asset_id)).toContain('M0028')
+    expect(after.places.map((place) => place.asset_id)).not.toContain('M0026')
+    expect(after.unplaced.map((game) => game.asset_id)).toContain('M0026')
   } finally {
-    await putBack(page, 5, 4, 'M0028')
+    await putBack(page, 'Coin-Op/Neon', 1, 'M0026')
     const now = await readMap(page.request)
     const restored = await page.request.put('/api/v2/floor-map', {
       data: { version: now.version, places: before.places.map(({ asset_id, column, row }) => ({ asset_id, column, row })) },
@@ -226,13 +257,13 @@ test('taking a game off the floor takes it off the floor map too, unless asked n
 })
 
 test('a long name is shortened in its label, and the confirmation says so', async ({ page }) => {
-  await page.goto(stripPage(3))
+  await page.goto(stripPage('double row, front half'))
   await signIn(page)
   const sheet = page.getByRole('dialog')
-  await outlets(page).getByRole('button', { name: /^Outlet 2: Tales of the Arabian Nights/ }).click()
+  await outlets(page).getByRole('button', { name: /^Outlet 2: Dr\. Dude and His Excellent Ray/ }).click()
   await sheet.getByRole('button', { name: /^Move to another outlet/ }).click()
-  await sheet.getByRole('group', { name: 'Row 7' }).getByRole('button', { name: /^Outlet 1/ }).click()
-  await expect(sheet.getByRole('list', { name: 'Kasa labels' })).toContainText('Tales of the Arabian - M0014')
+  await sheet.getByRole('group', { name: 'Godzilla Row (Right)' }).getByRole('button', { name: /^Outlet 6/ }).click()
+  await expect(sheet.getByRole('list', { name: 'Kasa labels' })).toContainText('Dr. Dude and His - M0050')
   await expect(sheet).toContainText('shortened')
   // Nothing sent.
   await sheet.getByRole('button', { name: 'Cancel' }).click()
@@ -240,7 +271,7 @@ test('a long name is shortened in its label, and the confirmation says so', asyn
 })
 
 test('a game on a strip juice can’t reach can’t be moved or taken off', async ({ page }) => {
-  await page.goto(stripPage(2))
+  await page.goto(stripPage('History of Pinball'))
   await signIn(page)
   const sheet = page.getByRole('dialog')
   await outlets(page).getByRole('button', { name: /^Outlet 1:/ }).click()
@@ -251,13 +282,13 @@ test('a game on a strip juice can’t reach can’t be moved or taken off', asyn
 })
 
 test('an operator names an outlet with no game, marks it unused, and a name with an asset id is refused', async ({ page }) => {
-  await page.goto(stripPage(6))
+  await page.goto(stripPage('tile wall row'))
   await signIn(page)
   const sheet = page.getByRole('dialog')
   try {
-    await outlets(page).getByRole('button', { name: /^Outlet 3: Open/ }).click()
+    await outlets(page).getByRole('button', { name: /^Outlet 4: Open/ }).click()
     await sheet.getByRole('region', { name: 'This outlet' }).getByRole('button', { name: 'Name this outlet' }).click()
-    // The fixture's spare label means nothing: the field starts empty.
+    // A spare's label ("Unused") means nothing: the field starts empty.
     const field = sheet.getByRole('textbox', { name: 'Name' })
     await expect(field).toHaveValue('')
     await field.fill('M0042 sign')
@@ -271,31 +302,31 @@ test('an operator names an outlet with no game, marks it unused, and a name with
     // Enter goes on, as Next does: not Back, the button before it.
     await sheet.getByRole('textbox', { name: 'Name' }).fill('East Neon')
     await sheet.getByRole('textbox', { name: 'Name' }).press('Enter')
-    await expect(sheet.getByRole('heading', { name: 'Name Row 6, outlet 3 “East Neon”?' })).toBeVisible()
+    await expect(sheet.getByRole('heading', { name: 'Name tile wall row, outlet 4 “East Neon”?' })).toBeVisible()
     await expect(sheet.getByRole('list', { name: 'Kasa labels' })).toContainText('East Neon')
     await expectNoAxeViolations(page)
     await sheet.getByRole('button', { name: 'Name it' }).click()
-    await expect(sheet.getByRole('status')).toHaveText('Named Row 6, outlet 3 “East Neon”.')
+    await expect(sheet.getByRole('status')).toHaveText('Named tile wall row, outlet 4 “East Neon”.')
     await page.keyboard.press('Escape')
-    await expect(outlets(page).getByRole('button', { name: /^Outlet 3: Open/ })).toContainText('“East Neon”')
+    await expect(outlets(page).getByRole('button', { name: /^Outlet 4: Open/ })).toContainText('“East Neon”')
 
     // Empty marks it unused.
-    await outlets(page).getByRole('button', { name: /^Outlet 3: Open/ }).click()
+    await outlets(page).getByRole('button', { name: /^Outlet 4: Open/ }).click()
     await sheet.getByRole('button', { name: 'Name this outlet' }).click()
     await expect(sheet.getByRole('textbox', { name: 'Name' })).toHaveValue('East Neon')
     await sheet.getByRole('textbox', { name: 'Name' }).fill('')
     await sheet.getByRole('button', { name: 'Next' }).click()
     await sheet.getByRole('button', { name: 'Mark unused' }).click()
-    await expect(sheet.getByRole('status')).toHaveText('Marked Row 6, outlet 3 unused.')
+    await expect(sheet.getByRole('status')).toHaveText('Marked tile wall row, outlet 4 unused.')
   } finally {
     // The fixture's own label back.
-    await nameBack(page.request, 6, 3, 'Outlet 6-3')
+    await nameBack(page.request, 'tile wall row', 4, 'Unused')
   }
 })
 
 /** Names an outlet back through the API, and waits for its label to read so. */
-async function nameBack(request: APIRequestContext, row: number, outlet: number, label: string) {
-  await settleOutlet(request, row, outlet, `name Row ${row}, outlet ${outlet} back`, {
+async function nameBack(request: APIRequestContext, row: string, outlet: number, label: string) {
+  await settleOutlet(request, row, outlet, `name ${row}, outlet ${outlet} back`, {
     // Another name here is refused while any change runs, and is only asked.
     probe: (plug) => request.get(`/api/v2/outlets/${plug}/label/preview?label=${encodeURIComponent(`${label} probe`)}`),
     settled: (there) => there?.alias === label,
@@ -303,7 +334,8 @@ async function nameBack(request: APIRequestContext, row: number, outlet: number,
   })
 }
 
-test('an operator plugs in a game juice doesn’t monitor, from its sheet on the hub', async ({ page }) => {
+test('an operator plugs in a game juice doesn’t monitor, from its sheet on the hub', async ({ page, request }) => {
+  const label = await labelOf(request, 'Coin-Op/Neon', 5)
   await page.goto('/')
   await signIn(page)
   try {
@@ -314,25 +346,26 @@ test('an operator plugs in a game juice doesn’t monitor, from its sheet on the
     await expect(page.getByText('Strips whose games stand nearest it come first.')).toBeVisible()
     await expectNoAxeViolations(page)
     const open = page.getByRole('region', { name: 'Open outlets' })
-    await open.getByRole('group', { name: /^Row 6/ }).getByRole('button', { name: /^Outlet 2/ }).click()
+    await open.getByRole('group', { name: /^Coin-Op\/Neon/ }).getByRole('button', { name: /^Outlet 5/ }).click()
     const sheet = page.getByRole('dialog')
-    await expect(sheet.getByRole('heading', { name: 'Put The Sports Zone on Row 6, outlet 2?' })).toBeVisible()
+    await expect(sheet.getByRole('heading', { name: 'Put The Sports Zone on Coin-Op/Neon, outlet 5?' })).toBeVisible()
     await sheet.getByRole('button', { name: 'Put it here' }).click()
-    await expect(sheet.getByRole('status')).toHaveText('Put The Sports Zone on Row 6, outlet 2.')
+    await expect(sheet.getByRole('status')).toHaveText('Put The Sports Zone on Coin-Op/Neon, outlet 5.')
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('link', { name: 'Row 6, outlet 2' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Coin-Op/Neon, outlet 5' })).toBeVisible()
     await expect(open).toHaveCount(0)
   } finally {
-    await takeOff(page.request, 6, 2, 'M0101')
+    await takeOff(page.request, 'Coin-Op/Neon', 5, 'M0025')
+    await nameBack(page.request, 'Coin-Op/Neon', 5, label)
   }
 })
 
 test('replacing a game on the floor map puts the new one on the old one’s outlet, and replacing it back puts that back', async ({ page }) => {
   const before = await readMap(page.request)
   const editor = page.getByRole('list', { name: 'Floor map editor' })
-  const onRow5Outlet4 = async () =>
+  const onPokemonsOutlet = async () =>
     ((await (await page.request.get('/api/v2/strips')).json()) as StripList).strips
-      .find((each) => each.device_id === strip(5))?.outlets.find((each) => each.outlet === 4)?.machine?.asset_id
+      .find((each) => each.device_id === strip('Coin-Op/Neon'))?.outlets.find((each) => each.outlet === 1)?.machine?.asset_id
 
   async function replace(old: RegExp, title: string, assetId: string, outlet: string, change: string, chosen: boolean) {
     await editor.getByRole('button', { name: old }).click()
@@ -355,16 +388,16 @@ test('replacing a game on the floor map puts the new one on the old one’s outl
   await page.goto('/floor-map/edit')
   await signIn(page)
   try {
-    const saved = await replace(/^Pokemon \(Premium\), /, 'Replace Pokemon (Premium) with…', 'M0101', 'Pokemon (Premium)’s outlet, Row 5, outlet 4', 'Row 5, outlet 4: Pokemon (Premium) → The Sports Zone', false)
+    const saved = await replace(/^Pokémon \(Premium\), /, 'Replace Pokémon (Premium) with…', 'M0025', 'Pokémon (Premium)’s outlet, Coin-Op/Neon, outlet 1', 'Coin-Op/Neon, outlet 1: Pokémon (Premium) → The Sports Zone', false)
     await expectNoAxeViolations(page)
     await saved.getByRole('button', { name: 'Done' }).click()
-    expect(await onRow5Outlet4()).toBe('M0101')
+    expect(await onPokemonsOutlet()).toBe('M0025')
 
-    // And back: Pokemon, off the map and on no outlet now, takes The Sports Zone's.
-    await replace(/^The Sports Zone, /, 'Replace The Sports Zone with…', 'M0028', 'The Sports Zone’s outlet, Row 5, outlet 4', 'Row 5, outlet 4: The Sports Zone → Pokemon (Premium)', true)
-    expect(await onRow5Outlet4()).toBe('M0028')
+    // And back: Pokémon, off the map and on no outlet now, takes The Sports Zone's.
+    await replace(/^The Sports Zone, /, 'Replace The Sports Zone with…', 'M0026', 'The Sports Zone’s outlet, Coin-Op/Neon, outlet 1', 'Coin-Op/Neon, outlet 1: The Sports Zone → Pokémon (Premium)', true)
+    expect(await onPokemonsOutlet()).toBe('M0026')
   } finally {
-    if ((await onRow5Outlet4()) !== 'M0028') await putBack(page, 5, 4, 'M0028')
+    if ((await onPokemonsOutlet()) !== 'M0026') await putBack(page, 'Coin-Op/Neon', 1, 'M0026')
     const now = await readMap(page.request)
     const same = JSON.stringify(now.places.map(({ asset_id, column, row }) => [asset_id, column, row]).sort()) === JSON.stringify(before.places.map(({ asset_id, column, row }) => [asset_id, column, row]).sort())
     if (!same) {

@@ -8,6 +8,9 @@ import { signIn } from './fixtures.ts'
 // entry (the states gallery has one of each).
 const THE_SERVERS = [/machine is shutdown-locked/g, /machine was locked during reboot/g]
 
+// A game's own name, as FlipFix has it: the museum calls Duck Locker a claw machine.
+const GAME_NAMES = [/Claw Machine/g]
+
 /** Everything on the page a person can read or a screen reader can say. */
 async function wordsOn(page: Page): Promise<string> {
   const words = await page.evaluate(() => {
@@ -17,7 +20,7 @@ async function wordsOn(page: Page): Promise<string> {
     )
     return [document.title, document.body.innerText, ...attributes].join('\n')
   })
-  return THE_SERVERS.reduce((text, quoted) => text.replace(quoted, ''), words)
+  return [...THE_SERVERS, ...GAME_NAMES].reduce((text, quoted) => text.replace(quoted, ''), words)
 }
 
 async function expectNoMachines(page: Page, what: string) {
@@ -26,7 +29,7 @@ async function expectNoMachines(page: Page, what: string) {
 }
 
 test('no screen says machine, signed in or not', async ({ page, context }) => {
-  const SCREENS = ['/', '/?game=M0003', '/?game=M0101', '/games', '/games?q=xyzzy', '/m/M0003', '/m/M0008', '/m/NOPE', '/outlets', `/outlets/E2ESTRIP00${'0'.repeat(24)}`, '/outlets/NOPE', '/no-such-screen', '/_states']
+  const SCREENS = ['/', '/?game=M0021', '/?game=M0025', '/games', '/games?q=xyzzy', '/m/M0021', '/m/M0016', '/m/NOPE', '/outlets', `/outlets/E2ESTRIP06${'0'.repeat(24)}`, '/outlets/NOPE', '/no-such-screen', '/_states']
   const visit = async (path: string) => {
     await page.goto(path)
     // Settled: the page's own heading is up, and nothing is still loading
@@ -70,8 +73,8 @@ test('no screen says machine, signed in or not', async ({ page, context }) => {
 test('an old /machines address lands on Games, with its search and sort, and Back gets past it', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
-  await page.goto('/machines?q=mars&sort=year')
-  await expect(page).toHaveURL(/\/games\?q=mars&sort=year$/)
+  await page.goto('/machines?q=star&sort=year')
+  await expect(page).toHaveURL(/\/games\?q=star&sort=year$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Games' })).toBeVisible()
   // The old address took no place in history of its own: Back leaves Games.
   await page.goBack()

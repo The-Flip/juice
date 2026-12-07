@@ -12,17 +12,16 @@ gets its own plan before it is built (`app/CLAUDE.md` §1).
 3. ~~Prototype an editor for the home screen, so that machines can be moved visually.~~
    Decisions in `floor_map.md` § "Editing the map".
 4. ~~Build that editor, making it available under the gear menu.~~ #143 (server), #145 (screen).
-   Still to do: try it on a real phone (the 0.3 s hold, dragging past the
-   screen's edge, swiping over tiles).
-5. Add a way to manage game/plug assignments:
+   Tried on a real phone.
+5. ~~Add a way to manage game/plug assignments:~~ #146–#154.
    * move a machine from one plug to another
    * remove a machine from the museum floor
    * add a machine to an open plug
    Decided and prototyped in `outlet_assignment.md`: strips first, then the
    assignment actions on a strip's page.
-6. The tests.e2e.serve data is confusingly different from production in terms
+6. ~~The tests.e2e.serve data is confusingly different from production in terms
    of machines and locations. Let's get a fresh backup of production and sync
-   things up, while keeping all the useful test case distinctions.
+   things up, while keeping all the useful test case distinctions.~~
 7. Soon I want to improve machine state detection. For that we'll need good labeled
    data for a bunch of machines. I'd like to add something in the gear menu on a
    machine page. It will bring up a calibration interface showing the details of
@@ -31,7 +30,13 @@ gets its own plan before it is built (`app/CLAUDE.md` §1).
    a different mode, the calibration data is recorded.
 
 ## Later
-- **Fix the flaky tests** - see "Junk Yard in app/e2e/actions.spec.ts"
+- **Fix the flaky tests** - see "Junk Yard in app/e2e/actions.spec.ts". Junk
+  Yard's tests are Duck Locker's now. One cause is gone: the seed switched
+  plugs of their own off for a random six hours, so the first test failed when
+  the fixture was seeded in that window. Watch whether they still flake.
+- **A plug with no Kasa label is "Device E2ESINGL…" on Outlets.** The server
+  falls back to the device id (`named: false`), and the app shows it as the
+  name; production has one such plug. "Device" is a word the app avoids.
 - **"Turned off by juice" in Needs attention** (IA §3 item 2): overload
   shutdowns, kept until someone acknowledges them. Needs the server first:
   `/api/v2` has no list of shutdowns to acknowledge.
