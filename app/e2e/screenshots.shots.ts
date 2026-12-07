@@ -21,6 +21,7 @@ const SCREENS = [
   { name: 'strip-unreachable', path: `/outlets/E2ESTRIP02${'0'.repeat(24)}` },
   { name: 'strip-unknown', path: '/outlets/NOPE' },
   { name: 'plug-in', path: '/outlets/plug-in/M0025' },
+  { name: 'calibration', path: '/calibration' },
   { name: 'not-found', path: '/no-such-screen' },
   { name: 'states', path: '/_states' },
 ]

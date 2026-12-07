@@ -94,8 +94,8 @@ and the screen the public lands on. Top to bottom, on a phone:
 
 1. **Header.** "juice", a search field, and the sign-in state: **Sign in** for
    a visitor; once signed in, a gear button opening a menu with the person's
-   name at the top, **Edit floor map** for someone who can control power,
-   **Old Juice version** (a plain link to v1 at `/old/`, which still has usage, air
+   name at the top, **Edit floor map** and **Calibration** for someone who
+   can control power, **Old Juice version** (a plain link to v1 at `/old/`, which still has usage, air
    and the event log until the app does), and **Sign out** as its last item.
    A session that has *ended* (as opposed to a visitor who never signed in) gets a banner
    with a one-tap "Sign in again", because a silently expired session looks
@@ -322,6 +322,16 @@ and the banner to sign in again; the draft is kept in the tab for after
 (or the screen says this browser won't keep it).
 
 ---
+
+### Calibration (`/calibration`) — labelling data for state detection
+
+From the gear menu, for someone who can control power
+(`docs/app-v2/calibration.md`). Every game on the floor with the minutes of
+labelled power data juice holds for it under Attract, Playing and Abandoned; a
+dash for a game with no meter, which can never have any. Under a game's name,
+the session running on it and its clock, or why it can't be labelled
+("No meter") or isn't classified yet ("Uncalibrated"). The name links to the
+game's page.
 
 ## 5. Tasks, mapped
 

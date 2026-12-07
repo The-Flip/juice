@@ -1,5 +1,6 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
+import { calibrationMayHaveChanged } from '@/api/calibration'
 import { getJson, isJuiceAnswer } from '@/api/client'
 import { EVENTS_KEY, gameEventsKey } from '@/api/events'
 import { FLOOR_MAP_KEY } from '@/api/floorMap'
@@ -29,6 +30,7 @@ export function useFloorStream() {
             .then((read) => useFloor.getState().takeUnreachableRead(read.infrastructure, heardBefore))
             .catch((error: unknown) => console.error('juice: re-reading what juice can’t reach failed', error))
           stripsMayHaveChanged(queryClient)
+          calibrationMayHaveChanged(queryClient)
           return queryClient.refetchQueries(
             { queryKey: ['games'], type: 'active', predicate: (query) => !isJuiceAnswer(query.state.error) },
             { throwOnError: true },
@@ -57,6 +59,8 @@ export function useFloorStream() {
         () => stripsMayHaveChanged(queryClient),
         // An outlet with no game switched: its status is in the strips' read.
         () => stripsMayHaveChanged(queryClient),
+        // A game's calibration session changed.
+        () => calibrationMayHaveChanged(queryClient),
       ),
     [queryClient],
   )

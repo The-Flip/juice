@@ -39,6 +39,7 @@ export function startFloorStream(
   floorMapMayHaveChanged: (version: string | null) => void,
   wiringChanged: () => void,
   outletCommandEnded: () => void,
+  calibrationChanged: () => void,
 ): () => void {
   const stop = new AbortController()
   const floor = useFloor.getState()
@@ -125,6 +126,7 @@ export function startFloorStream(
       wiringChanged()
       requestResync()
     }
+    if (frame.type === 'calibration') calibrationChanged()
     if (frame.type === 'floor_map') floorMapMayHaveChanged(frame.version)
     else if (step.resync || frame.type === 'hello') floorMapMayHaveChanged(null)
     // Frames were missed, among them perhaps how a change ended: until word
