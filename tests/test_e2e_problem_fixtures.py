@@ -14,14 +14,15 @@ from __future__ import annotations
 from juice.floor_state import FloorState
 from juice.server import _power_status
 from juice.state import Activity, classify
-from tests.e2e.serve import PROBLEM_PLUG_COUNT, inject_problem_states
+from tests.e2e.seed import FLIPFIX_ROSTER, SINGLES, STRIPS, strip_device_id
+from tests.e2e.serve import FIXTURE_PROBLEMS, Problems, inject_problem_states
 
 
 def _state_with_plugs(n: int = 24, devices: int = 6) -> FloorState:
     """A hydrated-looking state shaped like the real fixture.
 
-    Plug count and device spread matter: the seeded fixture is ~31 machines over
-    8 strips, so one unreachable device removes a small minority. A toy state
+    Plug count and device spread matter: the seeded fixture is 34 games over
+    9 strips, so one unreachable device removes a small minority. A toy state
     with two devices would have one offline device knock out half the floor and
     make the "most machines stay healthy" assertion meaningless.
     """
@@ -47,19 +48,23 @@ def _state_with_plugs(n: int = 24, devices: int = 6) -> FloorState:
     return state
 
 
+# For the toy state: plugs 1–4 are DEV_0, 5–8 DEV_1, 9–12 DEV_2.
+TOY_PROBLEMS = Problems(no_draw=("M0001", "M0002"), unreachable_device="DEV_2", abandoned="M0005")
+
+
 class TestInjectProblemStates:
     def test_creates_no_draw_plugs(self) -> None:
         """Relay on, drawing nothing — someone switched the machine off at the
         machine, or it's faulted. The most operationally useful signal juice has."""
         state = _state_with_plugs()
-        inject_problem_states(state)
+        inject_problem_states(state, TOY_PROBLEMS)
 
         no_draw = [
             plug_id
             for plug_id in state.plugs
             if _power_status(state.plug_readings.get(plug_id), True, False) == "no_draw"
         ]
-        assert len(no_draw) == PROBLEM_PLUG_COUNT
+        assert sorted(no_draw) == [1, 2]
         for plug_id in no_draw:
             reading = state.plug_readings[plug_id]
             assert reading.is_on is True  # relay energized...
@@ -67,7 +72,7 @@ class TestInjectProblemStates:
 
     def test_marks_a_device_offline(self) -> None:
         state = _state_with_plugs()
-        inject_problem_states(state)
+        inject_problem_states(state, TOY_PROBLEMS)
 
         assert len(state.offline_since) == 1
         offline_device = next(iter(state.offline_since))
@@ -78,7 +83,7 @@ class TestInjectProblemStates:
         """Ultra-stable draw with idle_max_rsd set — a game in progress whose
         player walked away. Needs a calibration, or it isn't measurable at all."""
         state = _state_with_plugs()
-        inject_problem_states(state)
+        inject_problem_states(state, TOY_PROBLEMS)
 
         abandoned = []
         for plug_id, buf in state.watt_buffers.items():
@@ -88,12 +93,12 @@ class TestInjectProblemStates:
             classified = classify(list(buf), cal)
             if classified and classified[-1] is Activity.ABANDONED:
                 abandoned.append(plug_id)
-        assert abandoned, "fixture has no abandoned game for the Problems section"
+        assert abandoned == [5], "fixture has no abandoned game for the Problems section"
 
     def test_leaves_most_machines_healthy(self) -> None:
         """A fixture that is all problems is as useless as one with none."""
         state = _state_with_plugs()
-        inject_problem_states(state)
+        inject_problem_states(state, TOY_PROBLEMS)
 
         healthy = [
             p
@@ -107,7 +112,7 @@ class TestInjectProblemStates:
         """The harness may hydrate more than once; injecting twice must not
         cascade more machines into problem states."""
         state = _state_with_plugs()
-        inject_problem_states(state)
+        inject_problem_states(state, TOY_PROBLEMS)
         offline_once = dict(state.offline_since)
         no_draw_once = {
             p
@@ -115,7 +120,7 @@ class TestInjectProblemStates:
             if _power_status(state.plug_readings.get(p), True, False) == "no_draw"
         }
 
-        inject_problem_states(state)
+        inject_problem_states(state, TOY_PROBLEMS)
 
         assert dict(state.offline_since) == offline_once
         no_draw_twice = {
@@ -125,9 +130,29 @@ class TestInjectProblemStates:
         }
         assert no_draw_twice == no_draw_once
 
+    def test_fixture_problems_name_the_fixture_floor(self) -> None:
+        """The fixture's problems are named by asset id and device: a game the
+        seed no longer has would quietly leave the Problems section short."""
+        device_of = {
+            asset: strip_device_id(i)
+            for i, (_n, _k, outlets) in enumerate(STRIPS)
+            for _l, asset, _w in outlets
+            if asset
+        }
+        # Metered games: a game on a plug of its own has no draw to lose.
+        assert set(FIXTURE_PROBLEMS.no_draw) <= set(device_of)
+        assert FIXTURE_PROBLEMS.abandoned in device_of
+        assert len(FIXTURE_PROBLEMS.no_draw) == 2  # a list, not one thing
+        assert FIXTURE_PROBLEMS.unreachable_device in set(device_of.values())
+        # Not on the unreachable strip, where they would read Unreachable instead.
+        for asset in (*FIXTURE_PROBLEMS.no_draw, FIXTURE_PROBLEMS.abandoned):
+            assert device_of[asset] != FIXTURE_PROBLEMS.unreachable_device, asset
+        on_floor = set(device_of) | {asset for _l, asset in SINGLES if asset}
+        assert on_floor <= set(FLIPFIX_ROSTER)
+
     def test_no_op_on_an_empty_state(self) -> None:
         state = FloorState()
-        inject_problem_states(state)  # must not raise
+        inject_problem_states(state, TOY_PROBLEMS)  # must not raise
         assert state.offline_since == {}
 
 

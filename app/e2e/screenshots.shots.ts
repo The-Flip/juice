@@ -5,22 +5,22 @@ import { signIn } from './fixtures.ts'
 
 const SCREENS = [
   { name: 'hub', path: '/' },
-  { name: 'hub-game-open', path: '/?game=M0003' },
-  { name: 'hub-not-monitored-open', path: '/?game=M0101' },
+  { name: 'hub-game-open', path: '/?game=M0021' },
+  { name: 'hub-not-monitored-open', path: '/?game=M0025' },
   { name: 'games', path: '/games' },
-  { name: 'games-search', path: '/games?q=mars' },
+  { name: 'games-search', path: '/games?q=star' },
   { name: 'games-no-match', path: '/games?q=xyzzy' },
-  { name: 'game-abandoned', path: '/m/M0003' },
-  { name: 'game-unreachable', path: '/m/M0008' },
+  { name: 'game-abandoned', path: '/m/M0021' },
+  { name: 'game-unreachable', path: '/m/M0016' },
   { name: 'game-unknown', path: '/m/NOPE' },
   { name: 'floor-map-edit', path: '/floor-map/edit' },
   { name: 'outlets', path: '/outlets' },
-  // Row 1: Blackout No draw and Comet Abandoned (`--with-problems`).
-  { name: 'strip', path: `/outlets/E2ESTRIP00${'0'.repeat(24)}` },
-  // Row 2: unreachable (`--with-problems`).
-  { name: 'strip-unreachable', path: `/outlets/E2ESTRIP01${'0'.repeat(24)}` },
+  // double row, front half: Lightning No draw and Comet Abandoned (`--with-problems`).
+  { name: 'strip', path: `/outlets/E2ESTRIP06${'0'.repeat(24)}` },
+  // History of Pinball: unreachable (`--with-problems`).
+  { name: 'strip-unreachable', path: `/outlets/E2ESTRIP02${'0'.repeat(24)}` },
   { name: 'strip-unknown', path: '/outlets/NOPE' },
-  { name: 'plug-in', path: '/outlets/plug-in/M0101' },
+  { name: 'plug-in', path: '/outlets/plug-in/M0025' },
   { name: 'not-found', path: '/no-such-screen' },
   { name: 'states', path: '/_states' },
 ]

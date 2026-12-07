@@ -9,6 +9,9 @@ const baseURL = `http://127.0.0.1:${PORT}`;
 export default defineConfig({
   testDir: './specs',
   fullyParallel: true,
+  // A quarter of the cores locally, as app/playwright.config.ts: each worker
+  // is a browser. `--workers` overrides; CI keeps Playwright's default.
+  workers: process.env.CI ? undefined : '25%',
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [['html', { open: 'never' }], ['list']] : 'list',

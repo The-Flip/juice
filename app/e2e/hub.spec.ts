@@ -1,15 +1,15 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { expectNoAxeViolations, signIn } from './fixtures.ts'
 
-// The hub's floor map (docs/app-v2/floor_map.md). The fixture puts its 31
-// games in the production room's spots, and nine games juice has no outlet
-// for after them (tests/e2e/seed.py, UNMONITORED_GAMES): 40 tiles.
-// `--with-problems` makes Blackout No draw, Comet Abandoned and The Addams
-// Family Unreachable for the whole run.
+// The hub's floor map (docs/app-v2/floor_map.md). The fixture is the
+// museum's room as production has it (tests/e2e/seed.py): 34 games on
+// outlets and six juice has no outlet for, 40 tiles. `--with-problems` makes
+// Blackout and Lightning No draw, Comet Abandoned and the History of Pinball
+// strip, The Getaway's, Unreachable for the whole run.
 
-// Jurassic Park (M0018) is this file's game: nothing else switches it, and
+// Medieval Madness (M0027) is this file's game: nothing else switches it, and
 // it isn't on the strip `--with-problems` makes unreachable.
-const JURASSIC_PARK = 'M0018'
+const MEDIEVAL_MADNESS = 'M0027'
 
 function floorMap(page: Page) {
   return page.getByRole('list', { name: 'Floor map' })
@@ -36,25 +36,28 @@ async function expectShown(page: Page, spoken: string, name: string) {
 
 async function power(request: APIRequestContext, on: boolean) {
   await request.get('/login')
-  const response = await request.post(`/api/v2/machines/${JURASSIC_PARK}/power`, { data: { on } })
+  const response = await request.post(`/api/v2/machines/${MEDIEVAL_MADNESS}/power`, { data: { on } })
   expect(response.status()).toBe(202)
 }
 
 async function expectTheMap(page: Page) {
   await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
-  // Read in the room's order: by row, then column. Blackout stands top left.
-  await expect(floorMap(page).getByRole('listitem').first()).toContainText('Blackout')
+  // Read in the room's order: by row, then column. Duck Locker stands top left.
+  await expect(floorMap(page).getByRole('listitem').first()).toContainText('Duck Locker')
   await expect(tile(page, 'Blackout')).toContainText('No draw')
   await expect(tile(page, 'Comet')).toContainText('Abandoned')
-  await expect(tile(page, 'Addams Family')).toContainText('Unreachable')
+  await expect(tile(page, 'Getaway')).toContainText('Unreachable')
   // A tile drops a leading "The" and what's in brackets; a screen reader
   // hears the game's whole name, as its sheet and page say it.
-  await expectShown(page, 'The Addams Family', 'Addams Family')
-  await expectShown(page, 'Centipede (Arcade)', 'Centipede')
+  await expectShown(page, 'The Addams Family (Coin Op)', 'Addams Family')
+  await expectShown(page, 'Centipede (Arcade Game)', 'Centipede')
+  await expectShown(page, 'Aztec (EM)', 'Aztec')
   // A game juice has no outlet for: on the map, with no status.
   await expectShown(page, 'The Sports Zone', 'Sports Zone')
   // FlipFix's short name, when it has one.
-  await expect(tile(page, 'Fireball (Home)')).toBeVisible()
+  await expectShown(page, 'Sankyo Type II Pachinko', 'Type II Pachinko')
+  // Two that would both read "Fireball" keep what tells them apart.
+  await expectShown(page, 'Fireball (Home Edition)', 'Fireball (Home)')
   // Every game is a button that opens its sheet.
   await expect(floorMap(page).getByRole('button')).toHaveCount(40)
 }
@@ -111,7 +114,7 @@ test('on a phone a name too long for its tile is shown whole in smaller text, no
   // word wider than the tile ("Centipede", "Bagatelle"), or three words
   // that need three lines.
   for (const [spoken, name] of [
-    ['Centipede (Arcade)', 'Centipede'],
+    ['Centipede (Arcade Game)', 'Centipede'],
     ['Classic Pin Bagatelle', 'Classic Pin Bagatelle'],
     ['Revenge From Mars', 'Revenge From Mars'],
   ]) {
@@ -171,10 +174,17 @@ test.describe('on the front-desk tablet', () => {
   test('names on the map are shown whole, on two lines where they need it, the longest in smaller text', async ({ page }) => {
     await page.goto('/')
     await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
-    // Each shown whole. "Tales of the Arabian Nights" is too long for two
+    // Each shown whole. "Dr. Dude and His Excellent Ray" is too long for two
     // lines at the map's size, and whole in smaller text.
-    for (const name of ['Blackout', 'Revenge From Mars', 'Attack From Mars', 'Black Knight', 'Stranger Things', 'Tales of the Arabian Nights']) {
-      await expectShown(page, name, name)
+    for (const [spoken, name] of [
+      ['Blackout', 'Blackout'],
+      ['Revenge From Mars', 'Revenge From Mars'],
+      ['Medieval Madness', 'Medieval Madness'],
+      ['Twilight Zone', 'Twilight Zone'],
+      ['Eight Ball Deluxe Limited Edition', 'Eight Ball Deluxe'],
+      ['Dr. Dude and His Excellent Ray', 'Dr. Dude and His Excellent Ray'],
+    ]) {
+      await expectShown(page, spoken, name)
     }
     const size = await tile(page, 'Blackout')
       .getByRole('button')
@@ -230,8 +240,8 @@ for (const viewport of [
 
     test('a game’s sheet opens under the map, not across the screen from it', async ({ page }) => {
       await page.goto('/')
-      await tile(page, 'Funhouse').getByRole('button').click()
-      const open = await page.getByRole('dialog', { name: 'Funhouse' }).boundingBox()
+      await tile(page, 'Monopoly').getByRole('button').click()
+      const open = await page.getByRole('dialog', { name: 'Monopoly' }).boundingBox()
       const map = await floorMap(page).boundingBox()
       if (!open || !map) throw new Error('the sheet or the map is not on screen')
       expect(open.width).toBeLessThanOrEqual(map.width)
@@ -317,7 +327,7 @@ test.describe('counts and key', () => {
     await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
     const counts = page.getByRole('list', { name: 'Counts' })
     await expect(counts.getByRole('listitem').first()).toHaveText(/^\d+ on$/)
-    // Playing, counted from the tiles' own names ("Jurassic Park, Playing"):
+    // Playing, counted from the tiles' own names ("Medieval Madness, Playing"):
     // the same, since the fixture has every juice game on the map.
     const playing = await floorMap(page).getByRole('button', { name: /, Playing$/ }).count()
     await expect(counts.getByRole('listitem').nth(1)).toHaveText(`${playing} playing`)
@@ -353,7 +363,7 @@ test.describe('tapping a game', () => {
     // Where it is plugged in leads to its strip's page.
     await sheet(page, 'Comet').getByRole('link', { name: /Strip .+ · outlet \d+/ }).click()
     await expect(page).toHaveURL(/\/outlets\/E2ESTRIP/)
-    await expect(page.getByRole('heading', { level: 1, name: 'Row 1' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'double row, front half' })).toBeVisible()
     await expectNoAxeViolations(page)
   })
 
@@ -380,9 +390,9 @@ test.describe('tapping a game', () => {
     await page.goto('/')
     await openSheet(page, 'Comet')
     await expect(sheet(page, 'Comet')).toBeVisible()
-    // Blackout stands top left, above the sheet.
-    await openSheet(page, 'Blackout')
-    await expect(sheet(page, 'Blackout')).toBeVisible()
+    // Duck Locker stands top left, above the sheet.
+    await openSheet(page, 'Duck Locker')
+    await expect(sheet(page, 'Duck Locker')).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(1)
     await page.goBack()
     await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -392,22 +402,22 @@ test.describe('tapping a game', () => {
   test('a game in the last row opens above the sheet, and the bottom bar stays in reach', async ({ page }) => {
     await page.goto('/')
     await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
-    // High Score stands in the room's last row. Put it just above the bottom
+    // Pachinko stands in the room's last row. Put it just above the bottom
     // bar, where the sheet will open over it, as a thumb scrolling down would.
-    const highScore = tile(page, 'High Score').getByRole('button')
-    await highScore.evaluate((element) => {
+    const pachinko = tile(page, 'Type II Pachinko').getByRole('button')
+    await pachinko.evaluate((element) => {
       if (!(element instanceof HTMLElement)) return
       element.style.scrollMarginBottom = 'calc(var(--nav-bar) + 4px)'
       element.scrollIntoView({ block: 'end' })
       element.style.scrollMarginBottom = ''
     })
     const before = await page.evaluate(() => window.scrollY)
-    await highScore.click()
+    await pachinko.click()
     // Measured once the sheet has slid in and the page has scrolled the game
     // clear of it, and no further than that.
     await expect(async () => {
-      const open = await sheet(page, 'High Score').boundingBox()
-      const game = await tile(page, 'High Score').boundingBox()
+      const open = await sheet(page, 'Type II Pachinko').boundingBox()
+      const game = await tile(page, 'Type II Pachinko').boundingBox()
       const bar = await page.getByRole('navigation', { name: 'Main' }).boundingBox()
       if (!open || !game || !bar) throw new Error('the sheet, the tile or the bar is not on screen')
       expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(before)
@@ -419,7 +429,7 @@ test.describe('tapping a game', () => {
     // under the map ends just above the sheet, with no empty space between.
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
     await expect(async () => {
-      const open = await sheet(page, 'High Score').boundingBox()
+      const open = await sheet(page, 'Type II Pachinko').boundingBox()
       const end = await page.getByRole('list', { name: 'Key' }).boundingBox()
       if (!open || !end) throw new Error('the sheet or the key is not on screen')
       expect(end.y + end.height).toBeLessThanOrEqual(open.y)
@@ -429,12 +439,12 @@ test.describe('tapping a game', () => {
 
   test('closing the sheet leaves the page where it is, scrolled to the end', async ({ page }) => {
     await page.goto('/')
-    await openSheet(page, 'High Score')
-    await expect(sheet(page, 'High Score')).toBeVisible()
+    await openSheet(page, 'Type II Pachinko')
+    await expect(sheet(page, 'Type II Pachinko')).toBeVisible()
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
     const before = await page.evaluate(() => window.scrollY)
-    await sheet(page, 'High Score').getByRole('button', { name: 'Close' }).click()
-    await expect(sheet(page, 'High Score')).toBeHidden()
+    await sheet(page, 'Type II Pachinko').getByRole('button', { name: 'Close' }).click()
+    await expect(sheet(page, 'Type II Pachinko')).toBeHidden()
     await page.waitForTimeout(300)
     expect(await page.evaluate(() => window.scrollY)).toBe(before)
   })
@@ -468,15 +478,15 @@ test.describe('tapping a game', () => {
     await page.goto('/')
     await expect(floorMap(page).getByRole('listitem')).toHaveCount(40)
     await page.evaluate(() => window.scrollTo(0, 300))
-    await openSheet(page, 'Funhouse')
-    await expect(sheet(page, 'Funhouse')).toBeVisible()
+    await openSheet(page, 'Monopoly')
+    await expect(sheet(page, 'Monopoly')).toBeVisible()
     const before = await page.evaluate(() => window.scrollY)
     expect(before).toBeGreaterThan(0)
-    await sheet(page, 'Funhouse').getByRole('link', { name: 'Funhouse' }).click()
+    await sheet(page, 'Monopoly').getByRole('link', { name: 'Monopoly' }).click()
     await expect(page).toHaveURL(/\/m\//)
     await page.evaluate(() => window.scrollTo(0, 0))
     await page.goBack()
-    await expect(sheet(page, 'Funhouse')).toBeVisible()
+    await expect(sheet(page, 'Monopoly')).toBeVisible()
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before)
   })
 
@@ -517,7 +527,7 @@ test.describe('tapping a game', () => {
   })
 })
 
-test.describe('switching Jurassic Park', () => {
+test.describe('switching Medieval Madness', () => {
   // Every test here switches the same game: one at a time.
   test.describe.configure({ mode: 'serial' })
   test.afterEach(async ({ request }) => {
@@ -528,47 +538,47 @@ test.describe('switching Jurassic Park', () => {
     // The seeded readings can leave any game off: start from on.
     await power(request, true)
     await page.goto('/')
-    const jurassic = tile(page, 'Jurassic Park')
-    await expect(jurassic).not.toContainText('Off')
+    const madness = tile(page, 'Medieval Madness')
+    await expect(madness).not.toContainText('Off')
     await power(request, false)
-    await expect(jurassic).toContainText('Off')
+    await expect(madness).toContainText('Off')
     await power(request, true)
-    await expect(jurassic).not.toContainText('Off')
+    await expect(madness).not.toContainText('Off')
   })
 
   test('an open sheet follows the game live', async ({ page, request }) => {
     await power(request, true)
     await page.goto('/')
-    await openSheet(page, 'Jurassic Park')
-    const jurassic = sheet(page, 'Jurassic Park')
-    await expect(jurassic).not.toContainText('Off')
+    await openSheet(page, 'Medieval Madness')
+    const madness = sheet(page, 'Medieval Madness')
+    await expect(madness).not.toContainText('Off')
     await power(request, false)
-    await expect(jurassic).toContainText('Off')
+    await expect(madness).toContainText('Off')
   })
 
   test('signed in, a game is switched off and on from its sheet, and its tile follows', async ({ page, request }) => {
     await power(request, true)
     await page.goto('/')
     await signIn(page)
-    await openSheet(page, 'Jurassic Park')
-    const actions = sheet(page, 'Jurassic Park').getByRole('region', { name: 'Actions' })
+    await openSheet(page, 'Medieval Madness')
+    const actions = sheet(page, 'Medieval Madness').getByRole('region', { name: 'Actions' })
     await expect(actions.getByRole('button', { name: 'On' })).toBeDisabled()
     await press(page, actions, 'Off')
     await expect(actions.getByRole('status')).toHaveText('Turned off')
-    await expect(tile(page, 'Jurassic Park')).toContainText('Off')
+    await expect(tile(page, 'Medieval Madness')).toContainText('Off')
     await expect(actions.getByRole('button', { name: 'Off' })).toBeDisabled()
     await expectNoAxeViolations(page)
     await actions.getByRole('button', { name: 'On' }).click()
     await expect(actions.getByRole('status')).toHaveText('Turned on')
-    await expect(tile(page, 'Jurassic Park')).not.toContainText('Off')
+    await expect(tile(page, 'Medieval Madness')).not.toContainText('Off')
   })
 
   test('a reboot from the sheet goes off and comes back on', async ({ page, request }) => {
     await power(request, true)
     await page.goto('/')
     await signIn(page)
-    await openSheet(page, 'Jurassic Park')
-    const actions = sheet(page, 'Jurassic Park').getByRole('region', { name: 'Actions' })
+    await openSheet(page, 'Medieval Madness')
+    const actions = sheet(page, 'Medieval Madness').getByRole('region', { name: 'Actions' })
     await press(page, actions, 'Reboot')
     await expect(actions.getByRole('status')).toContainText('Rebooting…')
     await expect(actions.getByRole('status')).toHaveText('Rebooted', { timeout: 15_000 })
@@ -576,17 +586,17 @@ test.describe('switching Jurassic Park', () => {
 
   test('a visitor has no way to switch a game from its sheet', async ({ page }) => {
     await page.goto('/')
-    await openSheet(page, 'Jurassic Park')
-    await expect(sheet(page, 'Jurassic Park')).toBeVisible()
-    await expect(sheet(page, 'Jurassic Park').getByRole('region', { name: 'Actions' })).toHaveCount(0)
+    await openSheet(page, 'Medieval Madness')
+    await expect(sheet(page, 'Medieval Madness')).toBeVisible()
+    await expect(sheet(page, 'Medieval Madness').getByRole('region', { name: 'Actions' })).toHaveCount(0)
   })
 
   test('the whole sheet fits on the smallest phone, signed in', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 })
     await page.goto('/')
     await signIn(page)
-    await openSheet(page, 'Jurassic Park')
-    const open = sheet(page, 'Jurassic Park')
+    await openSheet(page, 'Medieval Madness')
+    const open = sheet(page, 'Medieval Madness')
     await expect(open.getByRole('button', { name: 'Reboot' })).toBeVisible()
     // Nothing to scroll inside it.
     expect(await open.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(true)
@@ -596,8 +606,8 @@ test.describe('switching Jurassic Park', () => {
     await page.setViewportSize({ width: 360, height: 740 })
     await page.goto('/')
     await signIn(page)
-    await openSheet(page, 'Jurassic Park')
-    const buttons = sheet(page, 'Jurassic Park').getByRole('region', { name: 'Actions' }).getByRole('button')
+    await openSheet(page, 'Medieval Madness')
+    const buttons = sheet(page, 'Medieval Madness').getByRole('region', { name: 'Actions' }).getByRole('button')
     await expect(buttons).toHaveCount(4)
     const clipped = await buttons.evaluateAll((all) =>
       all.filter((button) => button.scrollWidth > button.clientWidth).map((button) => button.textContent),

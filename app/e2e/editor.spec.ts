@@ -11,9 +11,9 @@ import { expectNoAxeViolations, navBar, signIn } from './fixtures.ts'
 // are games juice has no outlet for, so nothing else in the run switches them.
 test.describe.configure({ mode: 'serial' })
 
-const BAGATELLE = { asset_id: 'M0104', name: 'Classic Pin Bagatelle' }
-const BALLYHOO = { asset_id: 'M0105', name: 'Ballyhoo' }
-const ROTO_POOL = { asset_id: 'M0107', name: 'Roto Pool' }
+const BAGATELLE = { asset_id: 'M0045', name: 'Classic Pin Bagatelle' }
+const BALLYHOO = { asset_id: 'M0001', name: 'Ballyhoo' }
+const SPACE_CADET = { asset_id: 'M0039', name: 'Space Cadet 3D' }
 
 type Place = { asset_id: string; column: number; row: number }
 type FloorMap = { columns: number; rows: number; places: Place[]; version: string }
@@ -193,7 +193,7 @@ test('a visitor is asked to sign in, and has no editor in reach', async ({ page 
 })
 
 test('dragging a game onto another pushes the line in front of it, then saves', async ({ page, browser, request }) => {
-  await save(request, layoutWith({ [BAGATELLE.asset_id]: 'B2', [BALLYHOO.asset_id]: 'B3', [ROTO_POOL.asset_id]: 'B4' }))
+  await save(request, layoutWith({ [BAGATELLE.asset_id]: 'B2', [BALLYHOO.asset_id]: 'B3', [SPACE_CADET.asset_id]: 'B4' }))
   // The hub is open elsewhere, as on the front-desk tablet, and must follow the save.
   const tablet = await browser.newPage({ viewport: { width: 1180, height: 820 } })
   await tablet.goto('/')
@@ -207,7 +207,7 @@ test('dragging a game onto another pushes the line in front of it, then saves', 
   await mouseDrag(page, game(page, BAGATELLE.name), game(page, BALLYHOO.name))
   await expectAt(page, BAGATELLE.name, 'B3, changed')
   await expectAt(page, BALLYHOO.name, 'B4, changed')
-  await expectAt(page, ROTO_POOL.name, 'B5, changed')
+  await expectAt(page, SPACE_CADET.name, 'B5, changed')
   await expect(spot(page, 'B2')).toBeVisible()
   await expect(page.getByRole('status', { name: 'Draft' })).toContainText('3 changes, not saved')
 
@@ -216,7 +216,7 @@ test('dragging a game onto another pushes the line in front of it, then saves', 
   await expect(review.getByRole('listitem')).toHaveText([
     /Classic Pin Bagatelle\s*B2 → B3/,
     /Ballyhoo\s*B3 → B4/,
-    /Roto Pool\s*B4 → B5/,
+    /Space Cadet 3D\s*B4 → B5/,
   ])
   await review.getByRole('button', { name: 'Save' }).click()
   // The review becomes the saved sheet: no outlet changed, as none was asked for.
@@ -229,23 +229,23 @@ test('dragging a game onto another pushes the line in front of it, then saves', 
 
   // Saved: the tablet's map moves without a reload, and a reload of the editor keeps it.
   await expect(
-    tabletMap.getByRole('listitem').filter({ hasText: 'Roto Pool' }),
+    tabletMap.getByRole('listitem').filter({ hasText: 'Space Cadet 3D' }),
   ).toHaveCSS('grid-row-start', '5')
   await page.reload()
-  await expectAt(page, ROTO_POOL.name, 'B5')
+  await expectAt(page, SPACE_CADET.name, 'B5')
   await tablet.close()
 })
 
 test('a push that would reach the wall is refused, and says so before the pointer lets go', async ({ page, request }) => {
   await save(
     request,
-    layoutWith({ [BAGATELLE.asset_id]: 'B15', [BALLYHOO.asset_id]: 'B16', [ROTO_POOL.asset_id]: 'B17' }),
+    layoutWith({ [BAGATELLE.asset_id]: 'B15', [BALLYHOO.asset_id]: 'B16', [SPACE_CADET.asset_id]: 'B17' }),
   )
   await openEditor(page)
-  // B18 empty: one down pushes Ballyhoo and Roto Pool down one each. Fill it
-  // first, by dragging Roto Pool there, so the line meets the wall.
-  await mouseDrag(page, game(page, ROTO_POOL.name), spot(page, 'B18'))
-  await expectAt(page, ROTO_POOL.name, 'B18, changed')
+  // B18 empty: one down pushes Ballyhoo and Space Cadet 3D down one each. Fill it
+  // first, by dragging Space Cadet 3D there, so the line meets the wall.
+  await mouseDrag(page, game(page, SPACE_CADET.name), spot(page, 'B18'))
+  await expectAt(page, SPACE_CADET.name, 'B18, changed')
   await mouseDrag(page, game(page, BALLYHOO.name), spot(page, 'B17'))
   await expectAt(page, BALLYHOO.name, 'B17, changed')
   // Now B15, B17, B18, with B16 empty: drag Bagatelle onto Ballyhoo, and hold it there.
@@ -256,7 +256,7 @@ test('a push that would reach the wall is refused, and says so before the pointe
   await page.mouse.down()
   await page.mouse.move(onto.x, onto.y, { steps: 5 })
   // Said while still held: the refusal is the preview's, not the drop's.
-  await expect(page.getByRole('status', { name: 'Draft' })).toContainText('Can’t move Roto Pool: it is against the wall.')
+  await expect(page.getByRole('status', { name: 'Draft' })).toContainText('Can’t move Space Cadet 3D: it is against the wall.')
   await page.mouse.up()
   await expectAt(page, BAGATELLE.name, 'B15')
   await expectAt(page, BALLYHOO.name, 'B17, changed')
