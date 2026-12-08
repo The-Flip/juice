@@ -22,8 +22,8 @@ gets its own plan before it is built (`app/CLAUDE.md` §1).
 6. ~~The tests.e2e.serve data is confusingly different from production in terms
    of machines and locations. Let's get a fresh backup of production and sync
    things up, while keeping all the useful test case distinctions.~~
-7. Soon I want to improve machine state detection. For that we'll need good labeled
-   data for a bunch of machines. Planned in `calibration.md`.
+7. ~~Soon I want to improve machine state detection. For that we'll need good labeled
+   data for a bunch of machines.~~ #159. Planned in `calibration.md`.
    * I'd like to add a calibration item to the gear  menu.
    * It will list machines on the floor with 3 columns, each of which indicates
       the number of minutes of calibration data collected for one kind of
