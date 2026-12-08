@@ -211,6 +211,23 @@ class TestForgotten:
         (segment,) = labels.segments(store, "M0001")
         assert segment.discarded == "moved"
 
+    def test_a_game_whose_strips_are_all_offline_keeps_its_session(self, state, store) -> None:
+        """Moved to outlet 3, its old outlet 1 keeping the label offline; then
+        outlet 3's strip goes offline too. With no outlet reachable, which one
+        the floor falls back to says nothing about where the game is."""
+        godzilla = store.ensure_machine("M0001", "Godzilla")
+        store.update_assignment(3, godzilla, T0 - timedelta(days=1))
+        state.assignments[3] = ("Godzilla", "M0001", 2021)
+        state.offline_since[DEV] = T0 - timedelta(days=1)
+        assert labels.start(
+            state, store, asset_id="M0001", plug_id=3, name="Godzilla", label="attract",
+            actor="dev@localhost", now=T0,
+        )  # fmt: skip
+        state.offline_since[OTHER_DEV] = T0 + timedelta(minutes=1)
+
+        assert labels.expire(state, store, now=T0 + timedelta(minutes=2)) == []
+        assert labels.open_session(store, "M0001") is not None
+
     def test_a_game_labelled_on_two_outlets_keeps_its_session_on_one_of_them(
         self, state, store
     ) -> None:

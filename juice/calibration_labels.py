@@ -176,12 +176,25 @@ def _moved(state: FloorState, store: Store, running: Segment) -> bool:
     if not store.held_since(running.plug_id, running.asset_id, running.started_at):
         return True
     where = resolve_asset(state, running.asset_id)
+    # Its outlet no longer carries its label.
+    if running.plug_id not in where.candidates:
+        return True
     # Two reachable outlets with one tag is a label typo, not a move: the
     # session's is still one of the game's.
     if where.ambiguous:
-        return running.plug_id not in where.candidates
-    # Moved to an outlet juice can reach, the old one keeping its label offline.
-    return where.plug_id != running.plug_id
+        return False
+    # Moved to an outlet juice can reach, the old one keeping its label
+    # offline. With none reachable the floor falls back to the lowest plug id,
+    # which says nothing about where the game is.
+    return where.plug_id != running.plug_id and _reachable(state, where.plug_id)
+
+
+def _reachable(state: FloorState, plug_id: int | None) -> bool:
+    """`resolve_asset`'s rule for an online claimant."""
+    if plug_id is None:
+        return False
+    info = state.plugs.get(plug_id)
+    return info is None or info[0] not in state.offline_since
 
 
 def copy_samples(state: FloorState, store: Store, *, now: datetime) -> list[str]:
