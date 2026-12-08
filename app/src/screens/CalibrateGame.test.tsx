@@ -1,4 +1,5 @@
-import { act, screen, within } from '@testing-library/react'
+import { focusManager } from '@tanstack/react-query'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CalibrationDetail, CalibrationSession } from '@/api/schema'
@@ -48,14 +49,20 @@ type Answer = (url: string, init?: RequestInit) => Promise<Response> | null
 
 /** A server: /me as given, Kicker, and its calibration; `extra` answers first. */
 function serve(me: object, calibration: CalibrationDetail = detail(), game: Game = KICKER, extra: Answer = () => null) {
+  // As juice does, a read after a change answers with what the change made.
+  let current = calibration
   return stubServer(
     vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input)
       const answer = extra(url, init)
-      if (answer) return answer
+      if (answer) {
+        const response = await answer
+        if (url.includes('/calibration/session') && response.ok) current = (await response.clone().json()) as CalibrationDetail
+        return response
+      }
       if (url === '/api/v2/me') return json(me)
       if (url === '/api/v2/machines/M0042') return json(game)
-      if (url === '/api/v2/machines/M0042/calibration') return json(calibration)
+      if (url === '/api/v2/machines/M0042/calibration') return json(current)
       if (url === '/api/v2/calibration') return json({ machines: [] })
       throw new Error(`unexpected fetch: ${url}`)
     }),
@@ -67,6 +74,7 @@ function startButtons() {
 }
 
 afterEach(() => {
+  focusManager.setFocused(undefined)
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -219,6 +227,63 @@ describe('Calibrate a game', () => {
     serve(operator, detail(), KICKER, (url) => (url === '/api/v2/machines/M0042' ? new Promise(() => {}) : null))
     renderAt('/calibration/M0042')
     expect(await screen.findByText('Loading what juice sees…')).toBeInTheDocument()
+  })
+
+  it('says a later read of the game failed, beside the status it last had', async () => {
+    let reads = 0
+    serve(operator, detail(), KICKER, (url) => {
+      if (url !== '/api/v2/machines/M0042') return null
+      reads += 1
+      return reads === 1 ? Promise.resolve(json(KICKER)) : Promise.reject(new TypeError('fetch failed'))
+    })
+    renderAt('/calibration/M0042')
+    expect(await screen.findByText(/^juice sees it as/)).toBeInTheDocument()
+    // Leaving the tab and coming back.
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    await waitFor(() => expect(reads).toBe(2))
+    const now = screen.getByRole('region', { name: 'Now' })
+    expect(await within(now).findByRole('alert', {}, { timeout: 3000 })).toHaveTextContent('Can’t reach juice')
+    expect(within(now).getByText(/^juice sees it as/)).toHaveTextContent('juice sees it as Attract')
+  })
+
+  it('says once that juice can’t be reached when both reads fail', async () => {
+    let down = false
+    serve(operator, detail(), KICKER, (url) =>
+      down && (url === '/api/v2/machines/M0042' || url === '/api/v2/machines/M0042/calibration')
+        ? Promise.reject(new TypeError('fetch failed'))
+        : null,
+    )
+    renderAt('/calibration/M0042')
+    expect(await screen.findByText(/^juice sees it as/)).toBeInTheDocument()
+    down = true
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    expect(await screen.findByRole('alert', {}, { timeout: 3000 })).toHaveTextContent('Can’t reach juice')
+    // Both reads have failed by now; still one alert.
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('reads the calibration again after a change, so a later one from another device wins', async () => {
+    // juice answers the start with Attract running; by the time the screen
+    // reads again, someone else has switched it to Playing.
+    let reads = 0
+    serve(operator, detail(), KICKER, (url, init) => {
+      if (url.endsWith('/calibration/session') && init?.method === 'PUT') return Promise.resolve(json(detail({ session: running('attract') })))
+      if (url !== '/api/v2/machines/M0042/calibration') return null
+      reads += 1
+      return Promise.resolve(json(reads === 1 ? detail() : detail({ session: running('playing') })))
+    })
+    renderAt('/calibration/M0042')
+    await screen.findByRole('group', { name: 'Start collecting data for:' })
+    await userEvent.click(screen.getByRole('button', { name: 'Attract' }))
+    const region = await screen.findByRole('region', { name: 'Labelling' })
+    await waitFor(() => expect(region).toHaveTextContent(/^Playing/))
   })
 
   it('says why juice can’t tell what an uncalibrated game is doing', async () => {

@@ -10,6 +10,7 @@ with the segment's end.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -20,6 +21,7 @@ from juice.store import Store
 
 T0 = datetime(2026, 12, 7, 18, 0, tzinfo=UTC)
 DEV = "DEVICE_A"
+OTHER_DEV = "DEVICE_B"
 
 
 @pytest.fixture
@@ -28,7 +30,11 @@ def store():
         plug_id = s.ensure_plug(DEV, DEV + "00", "Godzilla - M0001")
         assert plug_id == 1
         s.ensure_plug(DEV, DEV + "01", "Unused")
-        s.ensure_machine("M0001", "Godzilla")
+        s.ensure_plug(OTHER_DEV, OTHER_DEV + "00", "Spare")
+        mid = s.ensure_machine("M0001", "Godzilla")
+        s.ensure_machine("M0002", "Kicker")
+        # On its outlet long before any session, as the roster projection records it.
+        s.update_assignment(1, mid, T0 - timedelta(days=30))
         yield s
 
 
@@ -37,7 +43,23 @@ def state() -> FloorState:
     state = FloorState()
     state.assignments[1] = ("Godzilla", "M0001", 2021)
     state.plug_has_emeter[1] = True
+    state.plugs[1] = (DEV, DEV + "00", "Godzilla - M0001")
+    state.plugs[2] = (DEV, DEV + "01", "Unused")
+    state.plugs[3] = (OTHER_DEV, OTHER_DEV + "00", "Spare")
     return state
+
+
+def _calibration_frames(state: FloorState) -> asyncio.Queue:
+    events: asyncio.Queue = asyncio.Queue()
+    state.event_subscribers.add(events)
+    return events
+
+
+def _frames(events: asyncio.Queue) -> list[dict]:
+    out = []
+    while not events.empty():
+        out.append(events.get_nowait())
+    return [e for e in out if e.get("type") == "calibration"]
 
 
 def _start(state, store, label: str, at: datetime) -> bool:
@@ -163,6 +185,43 @@ class TestForgotten:
         (segment,) = labels.segments(store, "M0001")
         assert segment.discarded == "moved"
 
+    def test_a_game_that_leaves_and_comes_back_mid_session_loses_it(self, state, store) -> None:
+        """Kicker on the outlet for a minute, then Godzilla again: the session
+        would hold Kicker's readings under Godzilla's label."""
+        _start(state, store, "attract", T0)
+        kicker = store.ensure_machine("M0002", "Kicker")
+        godzilla = store.ensure_machine("M0001", "Godzilla")
+        store.update_assignment(1, kicker, T0 + timedelta(minutes=1))
+        store.update_assignment(1, godzilla, T0 + timedelta(minutes=2))
+
+        assert labels.expire(state, store, now=T0 + timedelta(minutes=3)) == ["M0001"]
+        (segment,) = labels.segments(store, "M0001")
+        assert segment.discarded == "moved"
+
+    def test_a_game_that_moves_while_its_old_strip_is_offline_loses_its_session(
+        self, state, store
+    ) -> None:
+        """The old outlet keeps the game's label while nobody can reach it; the
+        game is on its new outlet, and the old one's readings aren't its."""
+        _start(state, store, "attract", T0)
+        state.assignments[3] = ("Godzilla", "M0001", 2021)
+        state.offline_since[DEV] = T0 + timedelta(minutes=1)
+
+        assert labels.expire(state, store, now=T0 + timedelta(minutes=2)) == ["M0001"]
+        (segment,) = labels.segments(store, "M0001")
+        assert segment.discarded == "moved"
+
+    def test_a_game_labelled_on_two_outlets_keeps_its_session_on_one_of_them(
+        self, state, store
+    ) -> None:
+        """Two reachable outlets with one tag is a label typo, not a move: the
+        session's outlet is still one of the game's, so it stays."""
+        _start(state, store, "attract", T0)
+        state.assignments[3] = ("Godzilla", "M0001", 2021)
+
+        assert labels.expire(state, store, now=T0 + timedelta(minutes=2)) == []
+        assert labels.open_session(store, "M0001") is not None
+
     def test_a_kept_segment_is_left_alone(self, state, store) -> None:
         _start(state, store, "attract", T0)
         labels.stop(state, store, asset_id="M0001", now=T0 + timedelta(minutes=2))
@@ -180,11 +239,11 @@ class TestSamples:
         _readings(store, T0, 50)
         _readings(store, T0 + timedelta(seconds=50), 5, watts=0.0)
 
-        assert labels.copy_samples(store, now=T0 + timedelta(minutes=2)) == 0
+        assert labels.copy_samples(state, store, now=T0 + timedelta(minutes=2)) == []
         assert _seconds(store)["attract"] == 60
 
         _readings(store, T0 + timedelta(seconds=55), 10)
-        assert labels.copy_samples(store, now=T0 + timedelta(minutes=3)) == 1
+        assert labels.copy_samples(state, store, now=T0 + timedelta(minutes=3)) == ["M0001"]
 
         assert _seconds(store)["attract"] == 55
         (segment,) = labels.segments(store, "M0001")
@@ -195,15 +254,29 @@ class TestSamples:
         labels.stop(state, store, asset_id="M0001", now=T0 + timedelta(seconds=60))
         _readings(store, T0, 30)
 
-        assert labels.copy_samples(store, now=T0 + labels.COPY_GIVE_UP) == 0
-        assert labels.copy_samples(store, now=T0 + labels.COPY_GIVE_UP + timedelta(minutes=2)) == 1
+        assert labels.copy_samples(state, store, now=T0 + labels.COPY_GIVE_UP) == []
+        assert labels.copy_samples(
+            state, store, now=T0 + labels.COPY_GIVE_UP + timedelta(minutes=2)
+        ) == ["M0001"]
         assert _seconds(store)["playing"] == 30
+
+    def test_tells_the_stream_when_a_copy_changes_a_games_minutes(self, state, store) -> None:
+        """Copying measures a kept segment by its readings, which can change its
+        minutes: an open calibration screen reads them again."""
+        _start(state, store, "attract", T0)
+        labels.stop(state, store, asset_id="M0001", now=T0 + timedelta(minutes=1))
+        _readings(store, T0, 90, watts=0.0)
+        events = _calibration_frames(state)
+
+        labels.copy_samples(state, store, now=T0 + timedelta(minutes=2))
+
+        assert _frames(events) == [{"type": "calibration", "asset_id": "M0001"}]
 
     def test_samples_outlive_the_raw_readings(self, state, store) -> None:
         _start(state, store, "abandoned", T0)
         labels.stop(state, store, asset_id="M0001", now=T0 + timedelta(seconds=20))
         _readings(store, T0, 25)
-        labels.copy_samples(store, now=T0 + timedelta(minutes=1))
+        labels.copy_samples(state, store, now=T0 + timedelta(minutes=1))
 
         store._conn.execute("DELETE FROM readings")
 
@@ -216,5 +289,5 @@ class TestSamples:
         _start(state, store, "attract", T0 + timedelta(seconds=30))
         _readings(store, T0, 120)
 
-        assert labels.copy_samples(store, now=T0 + timedelta(minutes=5)) == 0
+        assert labels.copy_samples(state, store, now=T0 + timedelta(minutes=5)) == []
         assert labels.sample_count(store, "M0001") == 0

@@ -37,7 +37,12 @@ def store():
     with Store(":memory:") as s:
         assert s.ensure_plug(DEV, DEV + "00", "Godzilla - M0001") == 1
         assert s.ensure_plug(DEV, DEV + "01", "Jukebox - M0090") == 2
-        s.ensure_machine("M0001", "Godzilla")
+        godzilla = s.ensure_machine("M0001", "Godzilla")
+        jukebox = s.ensure_machine("M0090", "Jukebox")
+        # The floor's assignments, as the store records them: juice reads one
+        # from the other, and a session checks the outlet held its game throughout.
+        s.update_assignment(1, godzilla, datetime(2026, 1, 1, tzinfo=UTC))
+        s.update_assignment(2, jukebox, datetime(2026, 1, 1, tzinfo=UTC))
         yield s
 
 

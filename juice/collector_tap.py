@@ -1526,7 +1526,7 @@ async def housekeeping_pass(
     reconcile_from_store(state, store, state.flipfix_machines, now, control=control)
     # After reconciling, so a game that moved is seen to have moved.
     calibration_labels.expire(state, store, now=now)
-    calibration_labels.copy_samples(store, now=now)
+    calibration_labels.copy_samples(state, store, now=now)
 
 
 async def housekeeping_loop(

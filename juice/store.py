@@ -2046,19 +2046,20 @@ class Store:
             out.setdefault(asset_id, {})[label] = int(seconds)
         return out
 
-    def copy_labelled_samples(self, *, now: datetime, give_up: timedelta) -> int:
+    def copy_labelled_samples(self, *, now: datetime, give_up: timedelta) -> list[str]:
         """Copy each kept, closed segment's readings into `calibration_samples`.
 
         Waits until a reading at or after the segment's end has arrived for its
         outlet -- readings come on their own channel and can lag, or land in a
         backfill after a tap outage -- or until `give_up` has passed since the
-        end, when what arrived is all there will be. Returns segments copied.
+        end, when what arrived is all there will be. Returns the asset id of
+        each segment copied.
         """
         cutoff = (now - give_up).astimezone(UTC).replace(tzinfo=None)
         ready = self._conn.execute(
             """
-            SELECT s.segment_id, s.plug_id, s.started_at, s.ended_at
-            FROM calibration_segments s
+            SELECT s.segment_id, s.plug_id, s.started_at, s.ended_at, m.asset_id
+            FROM calibration_segments s JOIN machines m USING (machine_id)
             WHERE s.ended_at IS NOT NULL AND s.discarded_at IS NULL
               AND NOT s.samples_copied
               AND (
@@ -2071,7 +2072,7 @@ class Store:
             """,
             [cutoff],
         ).fetchall()
-        for segment_id, plug_id, started_at, ended_at in ready:
+        for segment_id, plug_id, started_at, ended_at, _asset_id in ready:
             with self._tx(self._require_conn(None)):
                 self._conn.execute(
                     """
@@ -2085,7 +2086,19 @@ class Store:
                     "UPDATE calibration_segments SET samples_copied = TRUE WHERE segment_id = ?",
                     [segment_id],
                 )
-        return len(ready)
+        return [asset_id for *_, asset_id in ready]
+
+    def held_since(self, plug_id: int, asset_id: str, since: datetime) -> bool:
+        """Whether the outlet has held the game, without a break, since `since`."""
+        row = self._conn.execute(
+            """
+            SELECT 1 FROM assignments a JOIN machines m USING (machine_id)
+            WHERE a.plug_id = ? AND m.asset_id = ?
+              AND a.assigned_until IS NULL AND a.assigned_from <= ?
+            """,
+            [plug_id, asset_id, since.astimezone(UTC).replace(tzinfo=None)],
+        ).fetchall()
+        return bool(row)
 
     def labelled_sample_count(self, asset_id: str) -> int:
         row = self._conn.execute(

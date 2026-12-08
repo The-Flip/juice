@@ -87,6 +87,9 @@ export function takeCalibration(queryClient: QueryClient, detail: CalibrationDet
   void queryClient
     .cancelQueries({ queryKey: calibrationKey(detail.asset_id), exact: true })
     .then(() => queryClient.setQueryData(calibrationKey(detail.asset_id), detail))
+    // And read it again: the answer is how things stood when juice gave it,
+    // and a change from another device may already have come after.
+    .then(() => queryClient.invalidateQueries({ queryKey: calibrationKey(detail.asset_id), exact: true }))
     .catch((error: unknown) => console.error('juice: showing the calibration juice answered failed', error))
   void queryClient.invalidateQueries({ queryKey: CALIBRATION_KEY, exact: true })
 }

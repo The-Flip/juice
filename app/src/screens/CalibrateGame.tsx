@@ -50,7 +50,7 @@ function Body({ assetId }: { assetId: string }) {
     return (
       <>
         {detail.isError && <LoadError error={detail.error} retrying={detail.isFetching} />}
-        <Details detail={detail.data} />
+        <Details detail={detail.data} saidUnreachable={detail.isError} />
       </>
     )
   }
@@ -66,7 +66,8 @@ function Body({ assetId }: { assetId: string }) {
   return <p className="mt-2 text-muted-foreground">Loading the game’s calibration…</p>
 }
 
-function Details({ detail }: { detail: CalibrationDetail }) {
+/** `saidUnreachable`: the calibration's own read failed and says so above. */
+function Details({ detail, saidUnreachable }: { detail: CalibrationDetail; saidUnreachable: boolean }) {
   // The game's status, live, for what juice sees it doing and whether a session is counting.
   const gameRead = useGame(detail.asset_id)
   const game = gameRead.data
@@ -78,12 +79,13 @@ function Details({ detail }: { detail: CalibrationDetail }) {
         </Link>
       </h1>
       <section aria-label="Now" className="space-y-1">
+        {/* A failed read says so, beside the status it last had if it had one;
+            once, when the calibration's read failed too and said it above. */}
+        {gameRead.isError && !saidUnreachable && <LoadError error={gameRead.error} retrying={gameRead.isFetching} />}
         {game ? (
           <SeenAs read={game} />
-        ) : gameRead.isError ? (
-          <LoadError error={gameRead.error} retrying={gameRead.isFetching} />
         ) : (
-          <p className="text-lg text-muted-foreground">Loading what juice sees…</p>
+          !gameRead.isError && <p className="text-lg text-muted-foreground">Loading what juice sees…</p>
         )}
         <details>
           <summary className="min-h-11 cursor-pointer py-2 text-muted-foreground">How juice tells</summary>

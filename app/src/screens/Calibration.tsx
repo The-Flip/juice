@@ -29,16 +29,19 @@ function TheGames() {
     if (list.isError) return <LoadError error={list.error} retrying={list.isFetching} />
     return <p className="px-4 text-muted-foreground md:px-0">Loading calibration…</p>
   }
-  if (list.data.machines.length === 0) {
-    return <p className="px-4 text-muted-foreground md:px-0">No games are on the floor.</p>
-  }
   return (
     <div className="space-y-3">
       {list.isError && <LoadError error={list.error} retrying={list.isFetching} />}
-      <p className="px-4 text-muted-foreground md:px-0">
-        Minutes of power data labelled with what each game was doing, to teach juice to tell them apart.
-      </p>
-      <GameTable games={list.data.machines} />
+      {list.data.machines.length === 0 ? (
+        <p className="px-4 text-muted-foreground md:px-0">No games are on the floor.</p>
+      ) : (
+        <>
+          <p className="px-4 text-muted-foreground md:px-0">
+            Minutes of power data labelled with what each game was doing, to teach juice to tell them apart.
+          </p>
+          <GameTable games={list.data.machines} />
+        </>
+      )}
     </div>
   )
 }

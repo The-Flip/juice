@@ -22,6 +22,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Literal, get_args
 
+from juice.identity import resolve_asset
 from juice.store import LabelledSegment as Segment
 
 if TYPE_CHECKING:
@@ -152,11 +153,10 @@ def expire(state: FloorState, store: Store, *, now: datetime) -> list[str]:
     outlet they started on. Returns the asset ids whose session ended."""
     ended: list[str] = []
     for running in store.labelled_segments(open_only=True):
-        assignment = state.assignments.get(running.plug_id)
         reason: DiscardReason | None = None
         if now - running.started_at > MAX_SESSION:
             reason = "forgotten"
-        elif assignment is None or assignment[1] != running.asset_id:
+        elif _moved(state, store, running):
             reason = "moved"
         if reason is None:
             continue
@@ -169,6 +169,26 @@ def expire(state: FloorState, store: Store, *, now: datetime) -> list[str]:
     return ended
 
 
-def copy_samples(store: Store, *, now: datetime) -> int:
-    """Copy kept segments' readings out of `readings`, once they have arrived."""
-    return store.copy_labelled_samples(now=now, give_up=COPY_GIVE_UP)
+def _moved(state: FloorState, store: Store, running: Segment) -> bool:
+    """Whether the session's outlet has stopped being, or for a moment was not,
+    the game's: its readings would then not all be the game's."""
+    # Left and came back since the start (the floor shows only where it is now).
+    if not store.held_since(running.plug_id, running.asset_id, running.started_at):
+        return True
+    where = resolve_asset(state, running.asset_id)
+    # Two reachable outlets with one tag is a label typo, not a move: the
+    # session's is still one of the game's.
+    if where.ambiguous:
+        return running.plug_id not in where.candidates
+    # Moved to an outlet juice can reach, the old one keeping its label offline.
+    return where.plug_id != running.plug_id
+
+
+def copy_samples(state: FloorState, store: Store, *, now: datetime) -> list[str]:
+    """Copy kept segments' readings out of `readings`, once they have arrived,
+    and tell the stream: a copy measures a segment by its readings, which can
+    change the game's minutes. Returns the asset ids copied."""
+    copied = store.copy_labelled_samples(now=now, give_up=COPY_GIVE_UP)
+    for asset_id in dict.fromkeys(copied):
+        _changed(state, asset_id)
+    return copied

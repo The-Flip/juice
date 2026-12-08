@@ -96,6 +96,19 @@ function recent(page: Page) {
   return page.getByRole('list', { name: 'Recent sessions' }).getByRole('listitem')
 }
 
+/**
+ * Runs `labelling`, then discards whatever session is left on the game, so a
+ * failure partway doesn't leave one running for a retry to trip over (the
+ * fixture server outlives a test). With none left, juice answers 409: fine.
+ */
+async function discardingAfter(page: Page, assetId: string, labelling: () => Promise<void>) {
+  try {
+    await labelling()
+  } finally {
+    await page.request.delete(`/api/v2/machines/${assetId}/calibration/session`)
+  }
+}
+
 test('a visitor is asked to sign in on a game’s calibration screen', async ({ page }) => {
   await page.goto('/calibration/M0042')
   await expect(page.getByText('Sign in to see calibration.')).toBeVisible()
@@ -114,18 +127,21 @@ test('from the list, label a game: start, switch, stop', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Kicker' })).toBeVisible()
   await expect(startButtons(page)).toHaveText(['Attract', 'Playing', 'Abandoned'])
 
-  await startButtons(page).filter({ hasText: 'Playing' }).click()
-  const running = page.getByRole('region', { name: 'Labelling' })
-  await expect(running).toContainText(/Playing\s*0:0\d/)
-  await expect(running.getByRole('button')).toHaveText(['Stop', 'Discard', 'Switch to Attract', 'Switch to Abandoned'])
-  await expect(running).toContainText(/Playing\s*0:0[2-9]/)
+  await discardingAfter(page, 'M0042', async () => {
+    await startButtons(page).filter({ hasText: 'Playing' }).click()
+    const running = page.getByRole('region', { name: 'Labelling' })
+    await expect(running).toContainText(/Playing\s*0:0\d/)
+    await expect(running.getByRole('button')).toHaveText(['Stop', 'Discard', 'Switch to Attract', 'Switch to Abandoned'])
+    await expect(running).toContainText(/Playing\s*0:0[2-9]/)
 
-  await running.getByRole('button', { name: 'Switch to Attract' }).click()
-  // Long enough to count: a session stopped within half a second holds 0 s.
-  await expect(running).toContainText(/Attract\s*0:0[2-9]/)
-  await running.getByRole('button', { name: 'Stop' }).click()
+    await running.getByRole('button', { name: 'Switch to Attract' }).click()
+    // Long enough to count: a session stopped within half a second holds 0 s.
+    await expect(running).toContainText(/Attract\s*0:0[2-9]/)
+    await running.getByRole('button', { name: 'Stop' }).click()
+    // Inside, so the cleanup's discard can't reach juice before the stop does.
+    await expect(startButtons(page)).toHaveText(['Attract', 'Playing', 'Abandoned'])
+  })
 
-  await expect(startButtons(page)).toHaveText(['Attract', 'Playing', 'Abandoned'])
   await expect(recent(page).nth(0)).toContainText(/Attract.*Kept/)
   await expect(recent(page).nth(1)).toContainText(/Playing.*Kept/)
   // Kept: counted, by the clock until juice copies the readings. Not "0" (a
@@ -141,10 +157,12 @@ test('discard throws the session away', async ({ page }) => {
   await signIn(page)
   await expect(minutesHeld(page)).toHaveCount(3)
   const before = await minutesHeld(page).allTextContents()
-  await startButtons(page).filter({ hasText: 'Abandoned' }).click()
-  const running = page.getByRole('region', { name: 'Labelling' })
-  await running.getByRole('button', { name: 'Discard' }).click()
-  await expect(startButtons(page)).toHaveCount(3)
+  await discardingAfter(page, 'M0008', async () => {
+    await startButtons(page).filter({ hasText: 'Abandoned' }).click()
+    const running = page.getByRole('region', { name: 'Labelling' })
+    await running.getByRole('button', { name: 'Discard' }).click()
+    await expect(startButtons(page)).toHaveCount(3)
+  })
   await expect(recent(page).nth(0)).toContainText(/Abandoned.*Discarded/)
   await expect(minutesHeld(page)).toHaveText(before)
 })
@@ -152,27 +170,23 @@ test('discard throws the session away', async ({ page }) => {
 test('a session keeps running across a reload, its clock from when it started', async ({ page }) => {
   await page.goto('/calibration/M0040')
   await signIn(page)
-  await startButtons(page).filter({ hasText: 'Attract' }).click()
-  const running = page.getByRole('region', { name: 'Labelling' })
-  await expect(running).toContainText(/Attract\s*0:0[5-9]/, { timeout: 10_000 })
-  try {
+  await discardingAfter(page, 'M0040', async () => {
+    await startButtons(page).filter({ hasText: 'Attract' }).click()
+    const running = page.getByRole('region', { name: 'Labelling' })
+    await expect(running).toContainText(/Attract\s*0:0[5-9]/, { timeout: 10_000 })
     await page.reload()
     // Within 3 s of the reload: a clock that started again at load would need 5.
     await expect(running).toContainText(/Attract\s*0:(0[5-9]|1\d)/, { timeout: 3_000 })
-  } finally {
-    await page.request.delete('/api/v2/machines/M0040/calibration/session')
-  }
+  })
 })
 
 test('a game drawing no power says the session isn’t counting', async ({ page }) => {
   await page.goto('/calibration/M0013')
   await signIn(page)
-  await startButtons(page).filter({ hasText: 'Attract' }).click()
-  try {
+  await discardingAfter(page, 'M0013', async () => {
+    await startButtons(page).filter({ hasText: 'Attract' }).click()
     await expect(page.getByText('Not counting: it isn’t drawing power.')).toBeVisible()
-  } finally {
-    await page.request.delete('/api/v2/machines/M0013/calibration/session')
-  }
+  })
 })
 
 test('a game with no meter has nothing to label', async ({ page }) => {

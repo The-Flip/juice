@@ -1,3 +1,4 @@
+import { focusManager } from '@tanstack/react-query'
 import { act, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CalibrationRow, StreamFrame } from '@/api/schema'
@@ -47,6 +48,7 @@ function cells(name: string) {
 }
 
 afterEach(() => {
+  focusManager.setFocused(undefined)
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -76,6 +78,23 @@ describe('Calibration', () => {
     serve(operator, (url) => (url === '/api/v2/calibration' ? Promise.reject(new TypeError('fetch failed')) : null))
     renderAt('/calibration')
     expect(await screen.findByRole('alert', {}, { timeout: 3000 })).toHaveTextContent('Can’t reach juice')
+  })
+
+  it('says a refresh failed even when the list it has is empty', async () => {
+    let reads = 0
+    serve(operator, (url) => {
+      if (url !== '/api/v2/calibration') return null
+      reads += 1
+      return reads === 1 ? Promise.resolve(json({ machines: [] })) : Promise.reject(new TypeError('fetch failed'))
+    })
+    renderAt('/calibration')
+    expect(await screen.findByText('No games are on the floor.')).toBeInTheDocument()
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+    expect(await screen.findByRole('alert', {}, { timeout: 3000 })).toHaveTextContent('Can’t reach juice')
+    expect(screen.getByText('No games are on the floor.')).toBeInTheDocument()
   })
 
   it('says when no game is on the floor', async () => {

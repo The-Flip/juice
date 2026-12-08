@@ -33,8 +33,10 @@ appear only in plain words behind a collapsed "Details".
    deletes it); discarded segments count for nothing.
 4. **A forgotten session is discarded.** One still open after 60 minutes is
    closed as discarded by the minute's housekeeping; so is one whose game
-   leaves the outlet it started on. A "playing" label left running overnight
-   would poison exactly the data this collects.
+   leaves the outlet it started on, even for a moment and back (the
+   `assignments` history, not only the floor now), or turns up on another
+   outlet while the old one's strip is out of reach. A "playing" label left
+   running overnight would poison exactly the data this collects.
 5. **Several games may calibrate at once**, one open session per game — start
    attract on a whole row and walk away.
 6. **Time counts kept segments, drawing time only** (≥ `OFF_WATTS`). Relay
@@ -55,7 +57,16 @@ would lose its data. A closed, kept segment's readings are **copied** into
 `calibration_samples` by the minute's housekeeping once it has been closed for
 60 s — readings arrive on their own channel and can lag, or land later still
 in a backfill after a tap outage. 10 minutes at 1 Hz is 600 rows. The backup
-carries both tables, which is the export for now.
+carries both tables, which is the export for now. A copy tells the stream, as
+a change of session does: measured, a segment's minutes can change.
+
+**A known limit: two clocks.** A segment's bounds are juice's clock, and the
+readings copied into it are stamped by tap's. A tap whose clock is off by *n*
+seconds moves *n* seconds of readings across each boundary, into or out of the
+label. Both run NTP, and a live frame more than 120 s off is dropped and
+logged, so in practice that is well under a second of a ten-minute segment.
+Not corrected; the samples keep their own timestamps, so a future trainer can
+trim a margin at each end if it ever matters.
 
 ## API
 
