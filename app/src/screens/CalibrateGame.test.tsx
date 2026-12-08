@@ -259,7 +259,7 @@ describe('Calibrate a game', () => {
     expect(screen.queryByRole('list', { name: 'Minutes held' })).not.toBeInTheDocument()
   })
 
-  it('lists recent sessions, newest first, with what became of each', async () => {
+  it('lists recent sessions, newest first, each with what became of it, then how long it ran and when', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     vi.setSystemTime(T0 + 12 * 60_000)
     const segments = [
@@ -270,8 +270,8 @@ describe('Calibrate a game', () => {
     renderAt('/calibration/M0042')
     const items = within(await screen.findByRole('list', { name: 'Recent sessions' })).getAllByRole('listitem')
     expect(items.map((item) => item.textContent)).toEqual([
-      'Playing1:0011 min agoDiscarded',
-      'Attract0:5512 min agoKept',
+      'PlayingDiscarded1:00 · 11 min ago',
+      'AttractKept0:55 · 12 min ago',
     ])
   })
 })

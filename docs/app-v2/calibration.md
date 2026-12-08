@@ -93,6 +93,9 @@ the wire carries seconds.
 3. **App, game screen.** Start, the timer ticking (fake clock), switch, stop
    (minutes rise), cancel (they don't), reload mid-session, not drawing, a
    refused start.
-4. **Seed** a few labelled segments in `tests/e2e/seed.py`.
+4. **Seed** a few labelled segments in `tests/e2e/seed.py` (`CALIBRATED`):
+   Monopoly kept under all three labels, Godzilla under two with one session
+   discarded and one forgotten, the kept ones in the trailing 1 Hz hour. The seed copies the
+   kept ones' readings itself, since the fixture server runs no housekeeping.
 
 Each slice gets its `app-reviewer` pass before it is done.

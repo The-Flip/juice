@@ -226,11 +226,12 @@ function Recent({ detail }: { detail: CalibrationDetail }) {
         {detail.segments.map((segment) => {
           const line = segmentLine(segment, now)
           return (
-            <li key={segment.segment_id} className="flex items-baseline gap-3 py-2">
-              <span className="w-24 font-medium">{line.label}</span>
-              <span className="tabular-nums">{line.length}</span>
-              <span className="text-sm text-muted-foreground">{line.when}</span>
-              <span className="ml-auto text-sm">{line.outcome}</span>
+            <li key={segment.segment_id} className="py-2">
+              <span className="flex items-baseline justify-between gap-3">
+                <span className="font-medium">{line.label}</span>
+                <span className="text-right text-sm">{line.outcome}</span>
+              </span>
+              <span className="block text-sm text-muted-foreground tabular-nums">{line.ran}</span>
             </li>
           )
         })}

@@ -188,8 +188,8 @@ describe('segmentLine: one past session, as Recent lists it', () => {
   }
   const later = T0 + 12 * 60_000
 
-  it('says the label, how long it counted, when, and that it was kept', () => {
-    expect(segmentLine(segment(), later)).toEqual({ label: 'Attract', length: '2:30', when: '12 min ago', outcome: 'Kept' })
+  it('says the label and that it was kept, then how long it counted and when', () => {
+    expect(segmentLine(segment(), later)).toEqual({ label: 'Attract', outcome: 'Kept', ran: '2:30 · 12 min ago' })
   })
 
   it('says why one was thrown away', () => {
@@ -200,7 +200,7 @@ describe('segmentLine: one past session, as Recent lists it', () => {
 
   it('says one still running is running, with no length: its clock is above', () => {
     const line = segmentLine(segment({ ended_at: null, seconds: 0 }), later)
-    expect([line.length, line.outcome]).toEqual(['', 'Running'])
+    expect([line.outcome, line.ran]).toEqual(['Running', '12 min ago'])
   })
 })
 

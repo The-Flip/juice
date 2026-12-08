@@ -103,16 +103,16 @@ export function thresholdsText(thresholds: CalibrationThresholds | null): string
   return `${playing}, and Abandoned when by less than ${thresholds.abandoned_max_rsd}%.`
 }
 
-export type SegmentLine = { label: string; length: string; when: string; outcome: string }
+export type SegmentLine = { label: string; outcome: string; ran: string }
 
-/** One session, as Recent lists it: what, how long it counted, when, and what became of it. */
+/** One session, as Recent lists it: what and what became of it, then how long it counted and when. */
 export function segmentLine(segment: CalibrationSegment, now: number): SegmentLine {
+  const when = `${durationText(now - Date.parse(segment.started_at))} ago`
   return {
     label: statusLabel(segment.label),
-    // A running one's length is its clock, shown above it.
-    length: segment.ended_at === null ? '' : stopwatch(segment.seconds),
-    when: `${durationText(now - Date.parse(segment.started_at))} ago`,
     outcome: segmentOutcome(segment),
+    // A running one's length is its clock, shown above it.
+    ran: segment.ended_at === null ? when : `${stopwatch(segment.seconds)} · ${when}`,
   }
 }
 

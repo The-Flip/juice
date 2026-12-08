@@ -3,8 +3,9 @@ import { expectNoAxeViolations, signIn } from './fixtures.ts'
 
 // Calibration (docs/app-v2/calibration.md): the floor's games, with the minutes
 // of labelled power data juice holds for each, by label. The fixture holds
-// none. Duck Locker is on a plug of its own with no energy meter
-// (tests/e2e/seed.py), so there is nothing of it to label.
+// some for two games, Monopoly and Godzilla (tests/e2e/seed.py, CALIBRATED),
+// which no test here labels, and none for any other. Duck Locker is on a plug
+// of its own with no energy meter, so there is nothing of it to label.
 
 // A game has one session, so the tests here run one at a time: run at once,
 // one test's session shows on the row another reads, and one copy's cancel
@@ -37,9 +38,16 @@ test('signed in, the gear menu opens Calibration: the floor’s games, minutes b
   const addABall = table(page).getByRole('row', { name: /^Add-A-Ball/ })
   await expect(addABall.getByRole('cell')).toHaveText(['Add-A-Ball', '0', '0', '0'])
   await expect(table(page).getByRole('row', { name: /^Duck Locker/ }).getByRole('cell')).toHaveText([/^Duck Locker.*No meter$/, '–', '–', '–'])
-  // Every metered game in the fixture is missing a label, so they all come first,
-  // and the one with no meter, which can't be given any, last.
-  await expect(table(page).getByRole('row').last()).toHaveAccessibleName(/^Duck Locker/)
+  // The seed's labelled games (tests/e2e/seed.py, CALIBRATED): Godzilla, still
+  // missing Abandoned, among the first; Monopoly, with all three, after them,
+  // by name with Duck Locker, which has no meter and so no 0.
+  await expect(table(page).getByRole('row', { name: /^Godzilla/ }).getByRole('cell')).toHaveText(['Godzilla (Premium)', '12', '6', '0'])
+  await expect(table(page).getByRole('row', { name: /^Monopoly/ }).getByRole('cell')).toHaveText(['Monopoly', '10', '15', '8'])
+  const rows = table(page).getByRole('row')
+  await expect(rows.nth(-2)).toHaveAccessibleName(/^Duck Locker/)
+  await expect(rows.nth(-1)).toHaveAccessibleName(/^Monopoly/)
+  const names = await rows.allTextContents()
+  expect(names.findIndex((name) => name.startsWith('Godzilla'))).toBeLessThan(names.findIndex((name) => name.startsWith('Duck Locker')))
   await expectNoAxeViolations(page)
 })
 

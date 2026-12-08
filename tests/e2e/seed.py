@@ -24,6 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
+from juice.calibration_labels import COPY_GIVE_UP
 from juice.floor_layout import DECEMBER_2026
 from juice.state import Calibration
 from juice.store import Store
@@ -317,6 +318,7 @@ def seed_fixture_db(path: str) -> None:
         _seed_live_hour(store, rng, strips, now)
         _seed_air(store, rng, now)
         _seed_power_events(store, rng, strips, now)
+        _seed_calibration(store, strips, now)
         _seed_floor_layout(store)
         # Rollups back every chart — must run after the readings are inserted.
         store.refresh_hourly_usage()
@@ -354,7 +356,13 @@ def _seed_topology(store: Store, rng: random.Random, now: datetime) -> tuple[lis
         store.set_device_circuit(dev, circuits[0] if s < len(STRIPS) // 2 else circuits[1])
         for o, (label, asset_id, watts) in enumerate(outlets):
             pid = store.ensure_plug(dev, f"{dev}{o:02d}", label, has_emeter=True)
-            entry: dict = {"plug_id": pid, "machine_id": None, "name": None, "profile": None}
+            entry: dict = {
+                "plug_id": pid,
+                "machine_id": None,
+                "asset_id": asset_id,
+                "name": None,
+                "profile": None,
+            }
             if asset_id is None:
                 entry["draw"] = float(watts)
             else:
@@ -540,6 +548,49 @@ def _seed_power_events(store, rng, emeter, now) -> None:
     reboot = now - timedelta(minutes=30)
     store.record_power_event(reboot, one, "turn_off", "reboot", actor, "ok")
     store.record_power_event(reboot + timedelta(seconds=4), one, "turn_on", "reboot", actor, "ok")
+
+
+# Labelled calibration sessions (docs/app-v2/calibration.md), on games no app
+# e2e test labels: Monopoly kept under all three labels, Godzilla under two,
+# with one session discarded and one forgotten. Each is (label, minutes ago it
+# started, minutes ago it ended, discarded as), oldest first, as a live server
+# writes them. The kept ones sit in the trailing 1 Hz hour, so their copied
+# readings measure them as a tap-fed server would.
+CALIBRATED: dict[str, list[tuple[str, int, int, str | None]]] = {
+    "M0044": [  # Monopoly
+        ("attract", 55, 45, None),
+        ("playing", 45, 30, None),
+        ("abandoned", 30, 22, None),
+    ],
+    "M0018": [  # Godzilla
+        # Ended a minute past the hour, as the minute's housekeeping finds one.
+        ("playing", 181, 120, "forgotten"),
+        ("attract", 50, 38, None),
+        ("playing", 30, 24, None),
+        ("abandoned", 15, 11, "cancelled"),
+    ],
+}
+
+
+def _seed_calibration(store, emeter, now) -> None:
+    """Seed `CALIBRATED`, then copy the kept sessions' readings, as the minute's
+    housekeeping would: the fixture server runs none."""
+    by_asset = {e["asset_id"]: e for e in emeter if e["machine_id"]}
+    for asset_id, sessions in CALIBRATED.items():
+        outlet = by_asset[asset_id]
+        for label, started, ended, discarded in sessions:
+            store.start_labelled_segment(
+                machine_id=outlet["machine_id"],
+                plug_id=outlet["plug_id"],
+                label=label,
+                actor="dev@localhost",
+                now=now - timedelta(minutes=started),
+            )
+            (segment,) = store.labelled_segments(asset_id=asset_id, open_only=True)
+            store.end_labelled_segment(
+                segment.segment_id, now=now - timedelta(minutes=ended), discard_reason=discarded
+            )
+    store.copy_labelled_samples(now=now, give_up=COPY_GIVE_UP)
 
 
 if __name__ == "__main__":
