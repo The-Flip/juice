@@ -17,6 +17,25 @@ export function minutesHeld(seconds: number): string {
   return String(Math.floor(seconds / 60))
 }
 
+/** A game with a 0 in its row: one that can be given data and has none yet under some label. */
+function stillMissingALabel(row: CalibrationRow): boolean {
+  return CALIBRATION_LABELS.some((label) => minutesCell(row, label) === '0')
+}
+
+// In English wherever the device is set, as the games list sorts (games.ts).
+const byName = new Intl.Collator('en', { sensitivity: 'base' })
+
+/**
+ * The calibration list's order: the games still missing a label first, as the
+ * ones to go and label, then the rest (a game with no meter among them); each
+ * by name.
+ */
+export function inListOrder(rows: readonly CalibrationRow[]): CalibrationRow[] {
+  return rows.toSorted(
+    (a, b) => Number(stillMissingALabel(b)) - Number(stillMissingALabel(a)) || byName.compare(a.name, b.name),
+  )
+}
+
 /** A row's cell under a label: its minutes, or a dash for a game with no meter, which can never have any. */
 export function minutesCell(row: CalibrationRow, label: CalibrationLabel): string {
   return row.metered ? minutesHeld(row.seconds[label]) : '–'
@@ -104,7 +123,8 @@ function segmentOutcome(segment: CalibrationSegment): string {
     case null:
       return 'Kept'
     case 'cancelled':
-      return 'Cancelled'
+      // Someone pressed Discard.
+      return 'Discarded'
     case 'forgotten':
       return 'Discarded: ran over an hour'
     case 'moved':
@@ -116,7 +136,7 @@ function segmentOutcome(segment: CalibrationSegment): string {
   }
 }
 
-/** Why a start, stop or cancel didn't happen: juice's own reason as it sent it, or why there was none. */
+/** Why a start, stop or discard didn't happen: juice's own reason as it sent it, or why there was none. */
 export function refusalText(error: unknown): string {
   const problem = requestProblem(error)
   switch (problem.kind) {

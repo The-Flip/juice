@@ -63,7 +63,7 @@ function serve(me: object, calibration: CalibrationDetail = detail(), game: Game
 }
 
 function startButtons() {
-  return within(screen.getByRole('group', { name: 'Start labelling' })).getAllByRole('button')
+  return within(screen.getByRole('group', { name: 'Start collecting data for:' })).getAllByRole('button')
 }
 
 afterEach(() => {
@@ -118,7 +118,7 @@ describe('Calibrate a game', () => {
       url.endsWith('/calibration/session') && init?.method === 'PUT' ? new Promise((resolve) => (answer = resolve)) : null,
     )
     renderAt('/calibration/M0042')
-    await screen.findByRole('group', { name: 'Start labelling' })
+    await screen.findByRole('group', { name: 'Start collecting data for:' })
     await userEvent.click(screen.getByRole('button', { name: 'Playing' }))
 
     const put = server.mock.calls.find(([, init]) => init?.method === 'PUT')
@@ -129,7 +129,7 @@ describe('Calibrate a game', () => {
     const region = await screen.findByRole('region', { name: 'Labelling' })
     expect(within(region).getAllByRole('button').map((b) => b.textContent)).toEqual([
       'Stop',
-      'Cancel',
+      'Discard',
       'Switch to Attract',
       'Switch to Abandoned',
     ])
@@ -154,18 +154,18 @@ describe('Calibrate a game', () => {
     renderAt('/calibration/M0042')
     const region = await screen.findByRole('region', { name: 'Labelling' })
     await userEvent.click(within(region).getByRole('button', { name: 'Stop' }))
-    expect(await screen.findByRole('group', { name: 'Start labelling' })).toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: 'Start collecting data for:' })).toBeInTheDocument()
     expect(server.mock.calls.some(([url, init]) => String(url).endsWith('/stop') && init?.method === 'POST')).toBe(true)
   })
 
-  it('cancels with a DELETE', async () => {
+  it('discards with a DELETE', async () => {
     const server = serve(operator, detail({ session: running('attract') }), KICKER, (url, init) =>
       url.endsWith('/calibration/session') && init?.method === 'DELETE' ? Promise.resolve(json(detail())) : null,
     )
     renderAt('/calibration/M0042')
     const region = await screen.findByRole('region', { name: 'Labelling' })
-    await userEvent.click(within(region).getByRole('button', { name: 'Cancel' }))
-    expect(await screen.findByRole('group', { name: 'Start labelling' })).toBeInTheDocument()
+    await userEvent.click(within(region).getByRole('button', { name: 'Discard' }))
+    expect(await screen.findByRole('group', { name: 'Start collecting data for:' })).toBeInTheDocument()
     expect(server.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true)
   })
 
@@ -176,7 +176,7 @@ describe('Calibrate a game', () => {
         : null,
     )
     renderAt('/calibration/M0042')
-    await screen.findByRole('group', { name: 'Start labelling' })
+    await screen.findByRole('group', { name: 'Start collecting data for:' })
     await userEvent.click(screen.getByRole('button', { name: 'Attract' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('juice said: its outlet has no energy meter.')
     for (const button of startButtons()) expect(button).toBeEnabled()
@@ -212,7 +212,13 @@ describe('Calibrate a game', () => {
     renderAt('/calibration/M0042')
     const region = await screen.findByRole('region', { name: 'Labelling' })
     await userEvent.click(within(region).getByRole('button', { name: 'Stop' }))
-    expect(await screen.findByRole('group', { name: 'Start labelling' })).toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: 'Start collecting data for:' })).toBeInTheDocument()
+  })
+
+  it('says it is reading the game until its status arrives', async () => {
+    serve(operator, detail(), KICKER, (url) => (url === '/api/v2/machines/M0042' ? new Promise(() => {}) : null))
+    renderAt('/calibration/M0042')
+    expect(await screen.findByText('Loading what juice sees…')).toBeInTheDocument()
   })
 
   it('says why juice can’t tell what an uncalibrated game is doing', async () => {
@@ -248,7 +254,7 @@ describe('Calibrate a game', () => {
     serve(operator, detail({ metered: false, calibrated: false, thresholds: null }))
     renderAt('/calibration/M0042')
     expect(await screen.findByText('It has no meter, so there is nothing to label.')).toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: 'Start labelling' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Start collecting data for:' })).not.toBeInTheDocument()
     // Not "0 min", which reads as "none yet": it can never have any.
     expect(screen.queryByRole('list', { name: 'Minutes held' })).not.toBeInTheDocument()
   })
@@ -264,7 +270,7 @@ describe('Calibrate a game', () => {
     renderAt('/calibration/M0042')
     const items = within(await screen.findByRole('list', { name: 'Recent sessions' })).getAllByRole('listitem')
     expect(items.map((item) => item.textContent)).toEqual([
-      'Playing1:0011 min agoCancelled',
+      'Playing1:0011 min agoDiscarded',
       'Attract0:5512 min agoKept',
     ])
   })

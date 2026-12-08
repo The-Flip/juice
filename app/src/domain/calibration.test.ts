@@ -4,6 +4,7 @@ import type { CalibrationSegment } from '@/api/schema'
 import { ApiError } from '@/api/client'
 import {
   CALIBRATION_LABELS,
+  inListOrder,
   minutesCell,
   minutesHeld,
   notCounting,
@@ -47,6 +48,46 @@ describe('minutesHeld: whole minutes of kept data', () => {
     expect(minutesHeld(60)).toBe('1')
     expect(minutesHeld(119)).toBe('1')
     expect(minutesHeld(3600)).toBe('60')
+  })
+})
+
+describe('inListOrder: the games still missing a label first, then the rest, each by name', () => {
+  const full = { attract: 600, playing: 30, abandoned: 61 }
+  const names = (rows: CalibrationRow[]) => inListOrder(rows).map((each) => each.name)
+
+  it('puts a game with any label at 0 before one with data under all three', () => {
+    expect(
+      names([
+        row({ name: 'Aztec', seconds: full }),
+        row({ name: 'Comet', seconds: { ...full, abandoned: 0 } }),
+        row({ name: 'Blackout', seconds: { attract: 0, playing: 0, abandoned: 0 } }),
+      ]),
+    ).toEqual(['Blackout', 'Comet', 'Aztec'])
+  })
+
+  it('counts a few seconds ("<1") as data, not as 0', () => {
+    expect(names([row({ name: 'Aztec', seconds: { ...full, playing: 5 } }), row({ name: 'Comet', seconds: { ...full, attract: 0 } })])).toEqual([
+      'Comet',
+      'Aztec',
+    ])
+  })
+
+  it('puts a game with no meter among the rest: it shows dashes, and can never be given data', () => {
+    expect(names([row({ name: 'Zeta', seconds: full }), row({ name: 'Duck Locker', metered: false }), row({ name: 'Yo-Yo' })])).toEqual([
+      'Yo-Yo',
+      'Duck Locker',
+      'Zeta',
+    ])
+  })
+
+  it('sorts names as people read them: case and accents aside', () => {
+    expect(names([row({ name: 'pokémon' }), row({ name: 'Pinbot' }), row({ name: 'Pokemon II' })])).toEqual(['Pinbot', 'pokémon', 'Pokemon II'])
+  })
+
+  it('leaves the list it was given alone', () => {
+    const rows = [row({ name: 'B' }), row({ name: 'A' })]
+    inListOrder(rows)
+    expect(rows.map((each) => each.name)).toEqual(['B', 'A'])
   })
 })
 
@@ -152,7 +193,7 @@ describe('segmentLine: one past session, as Recent lists it', () => {
   })
 
   it('says why one was thrown away', () => {
-    expect(segmentLine(segment({ discarded: 'cancelled' }), later).outcome).toBe('Cancelled')
+    expect(segmentLine(segment({ discarded: 'cancelled' }), later).outcome).toBe('Discarded')
     expect(segmentLine(segment({ discarded: 'forgotten' }), later).outcome).toBe('Discarded: ran over an hour')
     expect(segmentLine(segment({ discarded: 'moved' }), later).outcome).toBe('Discarded: the game moved outlets')
   })

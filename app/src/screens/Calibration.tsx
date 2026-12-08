@@ -1,10 +1,9 @@
-import { ChevronRight } from 'lucide-react'
 import { Link } from 'react-router'
 import { useCalibrationList } from '@/api/calibration'
 import type { CalibrationRow, CalibrationSession } from '@/api/schema'
 import { LoadError } from '@/components/LoadError'
 import { CalibrationGate } from '@/components/CalibrationGate'
-import { CALIBRATION_LABELS, minutesCell, restingNote, sessionNote } from '@/domain/calibration'
+import { CALIBRATION_LABELS, inListOrder, minutesCell, restingNote, sessionNote } from '@/domain/calibration'
 import { statusLabel } from '@/domain/status'
 import { useNow } from '@/lib/useNow'
 
@@ -52,23 +51,23 @@ function GameTable({ games }: { games: readonly CalibrationRow[] }) {
           <th scope="col" className="px-4 py-2 font-medium">
             Game
           </th>
+          {/* On its side, so a column is as wide as its numbers and the names keep the room. */}
           {CALIBRATION_LABELS.map((label) => (
-            <th key={label} scope="col" className="w-0 px-2 py-2 text-right font-medium whitespace-nowrap">
-              {statusLabel(label)}
+            <th key={label} scope="col" className="w-0 px-2 py-2 align-bottom font-medium">
+              <span className="ml-auto block rotate-180 whitespace-nowrap [writing-mode:vertical-rl]">{statusLabel(label)}</span>
             </th>
           ))}
-          <th scope="col" className="w-0 pr-2">
-            <span className="sr-only">Open</span>
-          </th>
         </tr>
       </thead>
       <tbody className="divide-y border-t">
-        {games.map((game) => {
+        {inListOrder(games).map((game) => {
           const note = restingNote(game)
           return (
-            <tr key={game.asset_id} className={game.metered ? '' : 'text-muted-foreground'}>
+            // The whole row opens the game's calibration: its name's link covers it, and
+            // it is a tap target, so no shorter than 44 px.
+            <tr key={game.asset_id} className={`relative h-11 hover:bg-muted ${game.metered ? '' : 'text-muted-foreground'}`}>
               <td className="max-w-0 px-4 py-2">
-                <Link to={`/m/${game.asset_id}`} className="block truncate font-semibold underline-offset-4 hover:underline">
+                <Link to={`/calibration/${game.asset_id}`} className="block truncate font-semibold after:absolute after:inset-0">
                   {game.name}
                 </Link>
                 {game.session ? (
@@ -82,18 +81,6 @@ function GameTable({ games }: { games: readonly CalibrationRow[] }) {
                   {minutesCell(game, label)}
                 </td>
               ))}
-              <td className="pr-2">
-                {/* The name goes to the game's page, as everywhere; this, to labelling it. Nothing to label without a meter. */}
-                {game.metered && (
-                  <Link
-                    to={`/calibration/${game.asset_id}`}
-                    aria-label={`Calibrate ${game.name}`}
-                    className="flex size-11 items-center justify-center rounded-md hover:bg-muted"
-                  >
-                    <ChevronRight aria-hidden className="size-5" />
-                  </Link>
-                )}
-              </td>
             </tr>
           )
         })}

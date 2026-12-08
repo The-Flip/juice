@@ -29,7 +29,7 @@ appear only in plain words behind a collapsed "Details".
    a second device all see the same session and the same timer. The app ticks
    the timer once a second from `started_at`, through the injected clock.
 3. **Switching closes and keeps** the open segment and opens the next, in one
-   transaction. **Stop** keeps. **Cancel** marks the segment discarded (never
+   transaction. **Stop** keeps. **Discard** (the API's cancel) marks the segment discarded (never
    deletes it); discarded segments count for nothing.
 4. **A forgotten session is discarded.** One still open after 60 minutes is
    closed as discarded by the minute's housekeeping; so is one whose game
@@ -69,14 +69,15 @@ the wire carries seconds.
 
 - **Gear menu → Calibration** (`/calibration`): the floor's games, three
   minute columns (Attract, Playing, Abandoned); a running session shows its
-  label and timer. Unmetered games listed greyed, with a dash for each label
-  and the reason ("No meter"). The name links to the game's page, as a name
-  does everywhere; a chevron at the end of each metered row opens the game's
-  calibration screen.
+  label and timer. Games with a 0 under any label first, then the rest, each
+  by name (the API sends them by name; the app orders them). Unmetered games listed greyed, with a dash for each label
+  and the reason ("No meter"). The minute headers stand on their side. The
+  whole row opens the game's calibration screen, whose title links on to the
+  game's page.
 - **`/calibration/:assetId`**: what juice thinks the game is doing now
   (Attract / Playing / Abandoned / Powered) and whether it is calibrated —
   the check that matters while labelling; three Start buttons; while running,
-  Stop, Cancel and Switch to the other two, with an mm:ss timer ticking each
+  Stop, Discard and Switch to the other two, with an mm:ss timer ticking each
   second; a warning while it is not counting ("not drawing", "can't reach");
   recent segments.
 

@@ -33,10 +33,13 @@ test('signed in, the gear menu opens Calibration: the floor’s games, minutes b
 
   await expect(page).toHaveURL('/calibration')
   await expect(page.getByRole('heading', { level: 1, name: 'Calibration' })).toBeVisible()
-  await expect(table(page).getByRole('columnheader')).toHaveText(['Game', 'Attract', 'Playing', 'Abandoned', 'Open'])
+  await expect(table(page).getByRole('columnheader')).toHaveText(['Game', 'Attract', 'Playing', 'Abandoned'])
   const addABall = table(page).getByRole('row', { name: /^Add-A-Ball/ })
-  await expect(addABall.getByRole('cell')).toHaveText(['Add-A-Ball', '0', '0', '0', ''])
-  await expect(table(page).getByRole('row', { name: /^Duck Locker/ }).getByRole('cell')).toHaveText([/^Duck Locker.*No meter$/, '–', '–', '–', ''])
+  await expect(addABall.getByRole('cell')).toHaveText(['Add-A-Ball', '0', '0', '0'])
+  await expect(table(page).getByRole('row', { name: /^Duck Locker/ }).getByRole('cell')).toHaveText([/^Duck Locker.*No meter$/, '–', '–', '–'])
+  // Every metered game in the fixture is missing a label, so they all come first,
+  // and the one with no meter, which can't be given any, last.
+  await expect(table(page).getByRole('row').last()).toHaveAccessibleName(/^Duck Locker/)
   await expectNoAxeViolations(page)
 })
 
@@ -58,7 +61,7 @@ test('the list follows a session started on another device', async ({ page }) =>
   await page.goto('/calibration')
   await signIn(page)
   const stockCar = table(page).getByRole('row', { name: /^Stock Car/ })
-  await expect(stockCar.getByRole('cell')).toHaveText(['Stock Car', '0', '0', '0', ''])
+  await expect(stockCar.getByRole('cell')).toHaveText(['Stock Car', '0', '0', '0'])
   // The same session as the page's, but not the page: the stream is what tells it.
   const started = await page.request.put(STOCK_CAR, { data: { label: 'abandoned' } })
   expect(started.status()).toBe(200)
@@ -74,7 +77,7 @@ test('the list follows a session started on another device', async ({ page }) =>
 // No draw under `--with-problems`.
 
 function startButtons(page: Page) {
-  return page.getByRole('group', { name: 'Start labelling' }).getByRole('button')
+  return page.getByRole('group', { name: 'Start collecting data for:' }).getByRole('button')
 }
 
 function minutesHeld(page: Page) {
@@ -94,7 +97,11 @@ test('a visitor is asked to sign in on a game’s calibration screen', async ({ 
 test('from the list, label a game: start, switch, stop', async ({ page }) => {
   await page.goto('/calibration')
   await signIn(page)
-  await page.getByRole('link', { name: 'Calibrate Kicker' }).click()
+  // A tap anywhere on the row, not only on the name: here, at its right end, on its Abandoned minutes.
+  const kicker = table(page).getByRole('row', { name: /^Kicker/ })
+  const box = await kicker.boundingBox()
+  if (!box) throw new Error('no Kicker row on screen')
+  await kicker.click({ position: { x: box.width - 12, y: box.height / 2 } })
   await expect(page).toHaveURL('/calibration/M0042')
   await expect(page.getByRole('heading', { level: 1, name: 'Kicker' })).toBeVisible()
   await expect(startButtons(page)).toHaveText(['Attract', 'Playing', 'Abandoned'])
@@ -102,7 +109,7 @@ test('from the list, label a game: start, switch, stop', async ({ page }) => {
   await startButtons(page).filter({ hasText: 'Playing' }).click()
   const running = page.getByRole('region', { name: 'Labelling' })
   await expect(running).toContainText(/Playing\s*0:0\d/)
-  await expect(running.getByRole('button')).toHaveText(['Stop', 'Cancel', 'Switch to Attract', 'Switch to Abandoned'])
+  await expect(running.getByRole('button')).toHaveText(['Stop', 'Discard', 'Switch to Attract', 'Switch to Abandoned'])
   await expect(running).toContainText(/Playing\s*0:0[2-9]/)
 
   await running.getByRole('button', { name: 'Switch to Attract' }).click()
@@ -121,16 +128,16 @@ test('from the list, label a game: start, switch, stop', async ({ page }) => {
   await expectNoAxeViolations(page)
 })
 
-test('cancel throws the session away', async ({ page }) => {
+test('discard throws the session away', async ({ page }) => {
   await page.goto('/calibration/M0008')
   await signIn(page)
   await expect(minutesHeld(page)).toHaveCount(3)
   const before = await minutesHeld(page).allTextContents()
   await startButtons(page).filter({ hasText: 'Abandoned' }).click()
   const running = page.getByRole('region', { name: 'Labelling' })
-  await running.getByRole('button', { name: 'Cancel' }).click()
+  await running.getByRole('button', { name: 'Discard' }).click()
   await expect(startButtons(page)).toHaveCount(3)
-  await expect(recent(page).nth(0)).toContainText(/Abandoned.*Cancelled/)
+  await expect(recent(page).nth(0)).toContainText(/Abandoned.*Discarded/)
   await expect(minutesHeld(page)).toHaveText(before)
 })
 

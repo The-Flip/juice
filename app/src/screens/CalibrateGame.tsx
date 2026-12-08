@@ -26,7 +26,7 @@ import { useNow } from '@/lib/useNow'
 
 /**
  * Calibrating one game (`/calibration/:asset_id`, docs/app-v2/calibration.md):
- * what juice sees it doing now, a session to start, stop, switch or cancel
+ * what juice sees it doing now, a session to start, stop, switch or discard
  * with its clock, the minutes held, and its recent sessions.
  */
 export function CalibrateGame() {
@@ -73,15 +73,17 @@ function Details({ detail }: { detail: CalibrationDetail }) {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold break-words">
-        <Link to={`/m/${detail.asset_id}`} className="underline-offset-4 hover:underline">
+        <Link to={`/m/${detail.asset_id}`} className="underline underline-offset-4">
           {detail.name}
         </Link>
       </h1>
       <section aria-label="Now" className="space-y-1">
         {game ? (
           <SeenAs read={game} />
+        ) : gameRead.isError ? (
+          <LoadError error={gameRead.error} retrying={gameRead.isFetching} />
         ) : (
-          gameRead.isError && <LoadError error={gameRead.error} retrying={gameRead.isFetching} />
+          <p className="text-lg text-muted-foreground">Loading what juice sees…</p>
         )}
         <details>
           <summary className="min-h-11 cursor-pointer py-2 text-muted-foreground">How juice tells</summary>
@@ -133,12 +135,16 @@ function Labelling({ detail, game, gameUnread }: { detail: CalibrationDetail; ga
   if (detail.session === null) {
     return (
       <div className="space-y-3">
-        <p className="text-muted-foreground">Start when the game is doing it; stop when it stops.</p>
         <fieldset>
-          <legend className="sr-only">Start labelling</legend>
+          <legend className="mb-2 font-semibold">Start collecting data for:</legend>
           <div className="grid grid-cols-3 gap-2">
             {CALIBRATION_LABELS.map((label) => (
-              <Button key={label} className="min-h-12" disabled={sending} onClick={() => change.mutate({ change: 'start', label })}>
+              <Button
+                key={label}
+                className="min-h-12 bg-start text-white hover:bg-start/90"
+                disabled={sending}
+                onClick={() => change.mutate({ change: 'start', label })}
+              >
                 {statusLabel(label)}
               </Button>
             ))}
@@ -158,7 +164,7 @@ function Labelling({ detail, game, gameUnread }: { detail: CalibrationDetail; ga
           Stop
         </Button>
         <Button variant="outline" className="min-h-12" disabled={sending} onClick={() => change.mutate({ change: 'cancel' })}>
-          Cancel
+          Discard
         </Button>
         {/* A row each: "Switch to Abandoned" fills half a phone. */}
         {otherLabels(detail.session.label).map((label) => (

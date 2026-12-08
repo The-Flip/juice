@@ -328,19 +328,23 @@ and the banner to sign in again; the draft is kept in the tab for after
 From the gear menu, for someone who can control power
 (`docs/app-v2/calibration.md`). Every game on the floor with the minutes of
 labelled power data juice holds for it under Attract, Playing and Abandoned; a
-dash for a game with no meter, which can never have any. Under a game's name,
+dash for a game with no meter, which can never have any. The games still
+missing a label (a 0 in their row) come first, as the ones to go and label,
+then the rest; each by name. Under a game's name,
 the session running on it and its clock, or why it can't be labelled
-("No meter") or isn't classified yet ("Uncalibrated"). The name links to the
-game's page; a chevron at the row's end opens its calibration.
+("No meter") or isn't classified yet ("Uncalibrated"). The label headers
+stand on their side so the names keep the width. The whole row opens the
+game's calibration, which links on to the game's page: here the name does
+not, an exception to the rule that a name links to its game.
 
 ### Calibrate a game (`/calibration/:asset_id`)
 
 What juice sees the game doing now (its status, live), and how it tells, in
 plain words behind "How juice tells". Three Start buttons: Attract, Playing,
-Abandoned. While a session runs, its label and a clock ticking each second,
-with Stop, Cancel, and Switch to each other label; and "Not counting" while
+Abandoned, green, under "Start collecting data for:". While a session runs, its label and a clock ticking each second,
+with Stop, Discard, and Switch to each other label; and "Not counting" while
 the game draws no power or juice can't reach it. The minutes held for each
-label, and the recent sessions with what became of each (kept, cancelled, or
+label, and the recent sessions with what became of each (kept, or
 discarded and why). A game with no meter says there is nothing to label.
 
 

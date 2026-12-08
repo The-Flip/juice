@@ -93,26 +93,29 @@ describe('Calibration', () => {
       'Attract',
       'Playing',
       'Abandoned',
-      'Open',
     ])
-    expect(cells('Add-A-Ball')).toEqual(['Add-A-Ball', '12', '<1', '0', ''])
-    expect(cells('Duck Locker')).toEqual(['Duck LockerNo meter', '–', '–', '–', ''])
-    expect(cells('Lightning')).toEqual(['LightningUncalibrated', '0', '0', '0', ''])
+    expect(cells('Add-A-Ball')).toEqual(['Add-A-Ball', '12', '<1', '0'])
+    expect(cells('Duck Locker')).toEqual(['Duck LockerNo meter', '–', '–', '–'])
+    expect(cells('Lightning')).toEqual(['LightningUncalibrated', '0', '0', '0'])
   })
 
-  it('links each game’s name to its page', async () => {
+  it('lists the games still missing a label first, then the rest, each by name', async () => {
+    const done = row('Aztec', { seconds: { attract: 600, playing: 600, abandoned: 600 } })
+    serve(operator, (url) => (url === '/api/v2/calibration' ? Promise.resolve(json({ machines: [ADD_A_BALL, done, DUCK, LIGHTNING] })) : null))
+    renderAt('/calibration')
+    const table = await screen.findByRole('table', { name: 'Calibration data' })
+    expect(within(table).getAllByRole('link').map((link) => link.textContent)).toEqual(['Add-A-Ball', 'Lightning', 'Aztec', 'Duck Locker'])
+  })
+
+  it('opens each game’s calibration from its whole row, one with no meter too', async () => {
     serve(operator)
     renderAt('/calibration')
     const table = await screen.findByRole('table', { name: 'Calibration data' })
-    expect(within(table).getByRole('link', { name: 'Add-A-Ball' })).toHaveAttribute('href', '/m/M-Add-A-Ball')
-  })
-
-  it('opens each metered game’s calibration from its row; a game with no meter has nothing to open', async () => {
-    serve(operator)
-    renderAt('/calibration')
-    const table = await screen.findByRole('table', { name: 'Calibration data' })
-    expect(within(table).getByRole('link', { name: 'Calibrate Add-A-Ball' })).toHaveAttribute('href', '/calibration/M-Add-A-Ball')
-    expect(within(table).queryByRole('link', { name: 'Calibrate Duck Locker' })).not.toBeInTheDocument()
+    expect(within(table).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Add-A-Ball', '/calibration/M-Add-A-Ball'],
+      ['Lightning', '/calibration/M-Lightning'],
+      ['Duck Locker', '/calibration/M-Duck Locker'],
+    ])
   })
 
   it('ticks a running session’s clock every second', async () => {
