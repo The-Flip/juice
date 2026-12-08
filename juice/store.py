@@ -1955,8 +1955,8 @@ class Store:
 
     @staticmethod
     def _segment(row: tuple) -> LabelledSegment:
-        def aware(ts: datetime | None) -> datetime | None:
-            return ts.replace(tzinfo=UTC) if ts is not None else None
+        def aware(ts: datetime) -> datetime:
+            return ts.replace(tzinfo=UTC)
 
         return LabelledSegment(
             segment_id=row[0],
@@ -1964,7 +1964,7 @@ class Store:
             plug_id=row[2],
             label=row[3],
             started_at=aware(row[4]),
-            ended_at=aware(row[5]),
+            ended_at=aware(row[5]) if row[5] is not None else None,
             started_by=row[6],
             discarded=row[7],
             measured=bool(row[8]),
@@ -1975,7 +1975,8 @@ class Store:
         self, *, asset_id: str | None = None, open_only: bool = False, limit: int | None = None
     ) -> list[LabelledSegment]:
         """Segments, newest first: one machine's, or every machine's open ones."""
-        where, params = ["TRUE"], [OFF_WATTS]
+        where: list[str] = ["TRUE"]
+        params: list[object] = [OFF_WATTS]
         if asset_id is not None:
             where.append("m.asset_id = ?")
             params.append(asset_id)
@@ -1997,7 +1998,7 @@ class Store:
         """Close the machine's open segment, kept, and open one for `label`, as
         one change: a switch never leaves a moment with both or neither."""
         ts = now.astimezone(UTC).replace(tzinfo=None)
-        with self._tx(self._conn):
+        with self._tx(self._require_conn(None)):
             self._conn.execute(
                 "UPDATE calibration_segments SET ended_at = ? "
                 "WHERE machine_id = ? AND ended_at IS NULL",
@@ -2071,7 +2072,7 @@ class Store:
             [cutoff],
         ).fetchall()
         for segment_id, plug_id, started_at, ended_at in ready:
-            with self._tx(self._conn):
+            with self._tx(self._require_conn(None)):
                 self._conn.execute(
                     """
                     INSERT INTO calibration_samples (segment_id, ts, watts, relay_on)
