@@ -114,6 +114,282 @@
       "title": "BulkOperation",
       "type": "object"
     },
+    "CalibrationDetail": {
+      "additionalProperties": false,
+      "description": "`GET /api/v2/machines/{asset_id}/calibration`, and every session write's 200.",
+      "properties": {
+        "asset_id": {
+          "type": "string"
+        },
+        "calibrated": {
+          "type": "boolean"
+        },
+        "metered": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "seconds": {
+          "$ref": "#/$defs/LabelSeconds"
+        },
+        "segments": {
+          "items": {
+            "$ref": "#/$defs/CalibrationSegment"
+          },
+          "type": "array"
+        },
+        "session": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CalibrationSession"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "thresholds": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CalibrationThresholds"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "asset_id",
+        "name",
+        "metered",
+        "calibrated",
+        "thresholds",
+        "seconds",
+        "session",
+        "segments"
+      ],
+      "title": "CalibrationDetail",
+      "type": "object"
+    },
+    "CalibrationEdit": {
+      "additionalProperties": false,
+      "description": "`PUT \u2026/calibration/session`'s body.",
+      "properties": {
+        "label": {
+          "enum": [
+            "abandoned",
+            "attract",
+            "playing"
+          ]
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "title": "CalibrationEdit",
+      "type": "object"
+    },
+    "CalibrationFrame": {
+      "additionalProperties": false,
+      "description": "A game's calibration session started, switched, stopped, was cancelled\nor discarded: read its calibration again. Signed in only, as calibration is.",
+      "properties": {
+        "asset_id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "calibration"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "asset_id"
+      ],
+      "title": "CalibrationFrame",
+      "type": "object"
+    },
+    "CalibrationList": {
+      "additionalProperties": false,
+      "properties": {
+        "machines": {
+          "items": {
+            "$ref": "#/$defs/CalibrationRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "machines"
+      ],
+      "title": "CalibrationList",
+      "type": "object"
+    },
+    "CalibrationRow": {
+      "additionalProperties": false,
+      "description": "One game on the floor, in `GET /api/v2/calibration`.",
+      "properties": {
+        "asset_id": {
+          "type": "string"
+        },
+        "calibrated": {
+          "type": "boolean"
+        },
+        "metered": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "seconds": {
+          "$ref": "#/$defs/LabelSeconds"
+        },
+        "session": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CalibrationSession"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "asset_id",
+        "name",
+        "metered",
+        "calibrated",
+        "seconds",
+        "session"
+      ],
+      "title": "CalibrationRow",
+      "type": "object"
+    },
+    "CalibrationSegment": {
+      "additionalProperties": false,
+      "properties": {
+        "discarded": {
+          "anyOf": [
+            {
+              "enum": [
+                "cancelled",
+                "forgotten",
+                "moved"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "label": {
+          "enum": [
+            "abandoned",
+            "attract",
+            "playing"
+          ]
+        },
+        "measured": {
+          "type": "boolean"
+        },
+        "seconds": {
+          "type": "integer"
+        },
+        "segment_id": {
+          "type": "integer"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "started_by": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "segment_id",
+        "label",
+        "started_at",
+        "ended_at",
+        "started_by",
+        "seconds",
+        "measured",
+        "discarded"
+      ],
+      "title": "CalibrationSegment",
+      "type": "object"
+    },
+    "CalibrationSession": {
+      "additionalProperties": false,
+      "description": "The session running on a game: juice's clock started it.",
+      "properties": {
+        "label": {
+          "enum": [
+            "abandoned",
+            "attract",
+            "playing"
+          ]
+        },
+        "segment_id": {
+          "type": "integer"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "started_by": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "segment_id",
+        "label",
+        "started_at",
+        "started_by"
+      ],
+      "title": "CalibrationSession",
+      "type": "object"
+    },
+    "CalibrationThresholds": {
+      "additionalProperties": false,
+      "description": "The game's calibration today: two cut-offs on how much its draw wobbles\n(RSD, %). Below the first it is abandoned (null: never); above the second,\nplaying.",
+      "properties": {
+        "abandoned_max_rsd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "playing_min_rsd": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "abandoned_max_rsd",
+        "playing_min_rsd"
+      ],
+      "title": "CalibrationThresholds",
+      "type": "object"
+    },
     "CommandAccepted": {
       "additionalProperties": false,
       "description": "202: the device call has started. Follow `command_id` on the stream.",
@@ -611,6 +887,28 @@
         "infrastructure"
       ],
       "title": "InfrastructureList",
+      "type": "object"
+    },
+    "LabelSeconds": {
+      "additionalProperties": false,
+      "description": "Seconds of kept labelled data, per label: drawing readings once a\nsegment's are copied, its wall-clock length until then.",
+      "properties": {
+        "abandoned": {
+          "type": "integer"
+        },
+        "attract": {
+          "type": "integer"
+        },
+        "playing": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "attract",
+        "playing",
+        "abandoned"
+      ],
+      "title": "LabelSeconds",
       "type": "object"
     },
     "LabelWrite": {
@@ -1818,11 +2116,15 @@
         },
         {
           "$ref": "#/$defs/RelabelFrame"
+        },
+        {
+          "$ref": "#/$defs/CalibrationFrame"
         }
       ],
       "discriminator": {
         "mapping": {
           "assignments": "#/$defs/AssignmentsFrame",
+          "calibration": "#/$defs/CalibrationFrame",
           "command": "#/$defs/CommandEvent",
           "floor_map": "#/$defs/FloorMapFrame",
           "hello": "#/$defs/StreamHello",
@@ -2220,11 +2522,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Generated by `python -m juice.api.v2.schema` from juice/api/v2/wire.py. Do not edit.",
   "responses": {
+    "DELETE /api/v2/machines/{asset_id}/calibration/session": {
+      "$ref": "#/$defs/CalibrationDetail"
+    },
     "DELETE /api/v2/machines/{asset_id}/lock": {
       "$ref": "#/$defs/Machine"
     },
     "DELETE /api/v2/outlets/{plug_id}/game": {
       "$ref": "#/$defs/RelabelStarted"
+    },
+    "GET /api/v2/calibration": {
+      "$ref": "#/$defs/CalibrationList"
     },
     "GET /api/v2/floor-map": {
       "$ref": "#/$defs/FloorMap"
@@ -2237,6 +2545,9 @@
     },
     "GET /api/v2/machines/{asset_id}": {
       "$ref": "#/$defs/Machine"
+    },
+    "GET /api/v2/machines/{asset_id}/calibration": {
+      "$ref": "#/$defs/CalibrationDetail"
     },
     "GET /api/v2/me": {
       "$ref": "#/$defs/Me"
@@ -2271,6 +2582,9 @@
     "GET /api/v2/strips/{device_id}": {
       "$ref": "#/$defs/Strip"
     },
+    "POST /api/v2/machines/{asset_id}/calibration/session/stop": {
+      "$ref": "#/$defs/CalibrationDetail"
+    },
     "POST /api/v2/machines/{asset_id}/power": {
       "$ref": "#/$defs/CommandAccepted"
     },
@@ -2288,6 +2602,9 @@
     },
     "PUT /api/v2/floor-map": {
       "$ref": "#/$defs/FloorMap"
+    },
+    "PUT /api/v2/machines/{asset_id}/calibration/session": {
+      "$ref": "#/$defs/CalibrationDetail"
     },
     "PUT /api/v2/machines/{asset_id}/lock": {
       "$ref": "#/$defs/Machine"

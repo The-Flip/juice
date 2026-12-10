@@ -412,6 +412,14 @@ second of being marked. Signed-in subscribers only, like `/floor`'s list.
 With `hello`'s copy, a client can keep the list without ever reading `/floor`;
 after a gap, it reads `GET /api/v2/infrastructure` again (§4).
 
+**`calibration`** — a game's calibration session started, switched, stopped,
+was cancelled or was discarded (§6, "Calibration"). It carries only the game:
+read its calibration again. Signed-in subscribers only.
+
+```json
+{"seq": 17, "type": "calibration", "asset_id": "M0001"}
+```
+
 **Comment frames** (`: ping`) arrive every 15 s while idle. `EventSource`
 ignores them; they exist so a proxy-killed connection stops looking merely quiet.
 
@@ -443,7 +451,7 @@ resyncs — a client resyncing every second is what overflowed the queue.
 Anonymous subscribers receive `hello`, `reading_tick`, `lock` (without
 `locked_by`), `floor_map` and `resync_required` only. Command and operation
 traffic names people, and so does a relabel; `infrastructure`, `strip` and
-`assignments` are about the wiring.
+`assignments` are about the wiring, and `calibration` is an operator tool.
 
 ---
 
@@ -612,6 +620,62 @@ is a 200 that records nothing.
 
 Each lock and unlock is a row in the audit log (§7), and a `lock` frame on the
 stream (§5).
+
+### Calibration
+
+```text
+GET    /api/v2/calibration                                   every game on the floor
+GET    /api/v2/machines/{asset_id}/calibration               one game, with its recent segments
+PUT    /api/v2/machines/{asset_id}/calibration/session       body {"label": "attract"|"playing"|"abandoned"}
+POST   /api/v2/machines/{asset_id}/calibration/session/stop
+DELETE /api/v2/machines/{asset_id}/calibration/session
+```
+
+Labelled data for juice's state detection (`docs/app-v2/calibration.md`):
+someone says "this game is in attract / being played / abandoned, from now",
+and juice keeps the readings that covered. It changes nothing about how a game
+is classified today. All five need `control_power`, reads included.
+
+A **session** is the one segment a game has running, at most one per game;
+several games may run at once. It is the server's, and `started_at` is juice's
+clock, so every device shows the same one: count a timer from it. `PUT` starts
+one, or, if another label is running, ends that one **kept** and starts this
+one at the same instant; putting the label already running is a 200 that
+changes nothing. `POST …/stop` ends it kept; `DELETE` ends it **discarded**
+(`cancelled`). Juice discards one itself when it has run for an hour
+(`forgotten`) or its game has left the outlet it started on (`moved`). A
+discarded segment stays in the list and counts for nothing.
+
+Every write answers **200 with the game's calibration** as it now stands:
+
+```json
+{"asset_id": "M0001", "name": "Godzilla", "metered": true, "calibrated": true,
+ "thresholds": {"abandoned_max_rsd": 2.5, "playing_min_rsd": 12.0},
+ "seconds": {"attract": 600, "playing": 0, "abandoned": 0},
+ "session": {"segment_id": 9, "label": "playing", "started_at": "…",
+             "started_by": "dana@example.org"},
+ "segments": [
+   {"segment_id": 9, "label": "playing", "started_at": "…", "ended_at": null,
+    "started_by": "dana@example.org", "seconds": 0, "measured": false, "discarded": null},
+   {"segment_id": 8, "label": "attract", "started_at": "…", "ended_at": "…",
+    "started_by": "dana@example.org", "seconds": 600, "measured": true, "discarded": null}
+ ]}
+```
+
+`seconds` counts **kept** segments only. Once a segment's readings are copied
+(`measured`, usually within a minute or two of its end; a tap outage can delay
+it up to a day) it is the readings that drew power, so time with the relay off
+or the strip unreachable does not count; until then it is the wall-clock length.
+`thresholds` is the game's calibration today, in RSD % (how much its draw
+wobbles); null when uncalibrated, and `abandoned_max_rsd` is null when the game
+is never classified abandoned. `segments` is the 20 most recent, newest first.
+`GET /api/v2/calibration` answers `{"machines": [...]}`, each with
+`asset_id`, `name`, `metered`, `calibrated`, `seconds` and `session`, by name.
+
+Refusals: 400 `bad_request` for any other label; 404 `unknown_machine` for a
+game on no outlet; 409 `not_metered` to start on an outlet with no energy
+meter; 409 `no_session` to stop or cancel with nothing running. Each change is a
+`calibration` frame on the stream (§5).
 
 ### Bulk operations
 

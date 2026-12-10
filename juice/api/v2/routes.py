@@ -13,6 +13,7 @@ from aiohttp import web
 
 from juice.api.access import access_of
 from juice.api.v2 import (
+    calibration,
     collections,
     floor,
     floor_map,
@@ -73,6 +74,11 @@ ROUTES: tuple[Route, ...] = (
     Route("GET", "/api/v2/metrics/utilization", metrics.handle_utilization),
     Route("GET", "/api/v2/metrics/cost", metrics.handle_cost),
     Route("GET", "/api/v2/metrics/peaks", metrics.handle_peaks),
+    Route("GET", "/api/v2/calibration", calibration.handle_list),
+    Route("GET", "/api/v2/machines/{asset_id}/calibration", calibration.handle_one),
+    Route("PUT", "/api/v2/machines/{asset_id}/calibration/session", calibration.handle_start),
+    Route("POST", "/api/v2/machines/{asset_id}/calibration/session/stop", calibration.handle_stop),
+    Route("DELETE", "/api/v2/machines/{asset_id}/calibration/session", calibration.handle_cancel),
 )
 
 

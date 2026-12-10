@@ -1,4 +1,4 @@
-import { History, LogIn, LogOut, Map as MapIcon, Settings } from 'lucide-react'
+import { Activity, History, LogIn, LogOut, Map as MapIcon, Settings } from 'lucide-react'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import {
@@ -47,13 +47,19 @@ function SignInState({ session, signInHref, signOutHref, onSignOut }: Props & { 
           <DropdownMenuContent align="end">
             <DropdownMenuLabel className="break-words">{session.name}</DropdownMenuLabel>
             <DropdownMenuSeparator />
-            {/* Rare, and only for those who can change the floor: here rather than on a screen of its own. */}
+            {/* Rare, and only for those who can control power: here rather than in the bottom bar. */}
             {session.canControlPower && (
               <>
                 <DropdownMenuItem asChild>
                   <Link to="/floor-map/edit">
                     <MapIcon aria-hidden />
                     Edit floor map
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/calibration">
+                    <Activity aria-hidden />
+                    Calibration
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />

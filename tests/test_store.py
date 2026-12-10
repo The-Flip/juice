@@ -30,6 +30,8 @@ class TestOpen:
                 "machines",
                 "assignments",
                 "calibrations",
+                "calibration_segments",
+                "calibration_samples",
                 "power_baselines",
                 "power_events",
                 "hourly_usage",

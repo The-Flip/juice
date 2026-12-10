@@ -94,8 +94,8 @@ and the screen the public lands on. Top to bottom, on a phone:
 
 1. **Header.** "juice", a search field, and the sign-in state: **Sign in** for
    a visitor; once signed in, a gear button opening a menu with the person's
-   name at the top, **Edit floor map** for someone who can control power,
-   **Old Juice version** (a plain link to v1 at `/old/`, which still has usage, air
+   name at the top, **Edit floor map** and **Calibration** for someone who
+   can control power, **Old Juice version** (a plain link to v1 at `/old/`, which still has usage, air
    and the event log until the app does), and **Sign out** as its last item.
    A session that has *ended* (as opposed to a visitor who never signed in) gets a banner
    with a one-tap "Sign in again", because a silently expired session looks
@@ -322,6 +322,31 @@ and the banner to sign in again; the draft is kept in the tab for after
 (or the screen says this browser won't keep it).
 
 ---
+
+### Calibration (`/calibration`) — labelling data for state detection
+
+From the gear menu, for someone who can control power
+(`docs/app-v2/calibration.md`). Every game on the floor with the minutes of
+labelled power data juice holds for it under Attract, Playing and Abandoned; a
+dash for a game with no meter, which can never have any. The games still
+missing a label (a 0 in their row) come first, as the ones to go and label,
+then the rest; each by name. Under a game's name,
+the session running on it and its clock, or why it can't be labelled
+("No meter") or isn't classified yet ("Uncalibrated"). The label headers
+stand on their side so the names keep the width. The whole row opens the
+game's calibration, which links on to the game's page: here the name does
+not, an exception to the rule that a name links to its game.
+
+### Calibrate a game (`/calibration/:asset_id`)
+
+What juice sees the game doing now (its status, live), and how it tells, in
+plain words behind "How juice tells". Three Start buttons: Attract, Playing,
+Abandoned, green, under "Start collecting data for:". While a session runs, its label and a clock ticking each second,
+with Stop, Discard, and Switch to each other label; and "Not counting" while
+the game draws no power or juice can't reach it. The minutes held for each
+label, and the recent sessions with what became of each (kept, or
+discarded and why). A game with no meter says there is nothing to label.
+
 
 ## 5. Tasks, mapped
 

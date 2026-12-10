@@ -35,6 +35,14 @@ describe('follow: the stream contract (api_v2.md §5)', () => {
     expect(follow(link, tick(3)).resync).toBe(true)
   })
 
+  it('counts a calibration frame like any other in the sequence', () => {
+    const calibration: StreamFrame = { type: 'calibration', seq: 2, asset_id: 'M0021' }
+    const { link } = follow(NEW_LINK, hello(1))
+    const step = follow(link, calibration)
+    expect(step.resync).toBe(false)
+    expect(follow(step.link, tick(4)).resync).toBe(true)
+  })
+
   it('counts an operation frame like any other in the sequence', () => {
     const operation: StreamFrame = {
       type: 'operation',

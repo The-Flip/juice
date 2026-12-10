@@ -62,6 +62,9 @@
      status, so this green can't be read as Playing; darker than Playing's,
      so a 3 px line holds up on the floor's grey. */
   --wire: #15803d;
+  /* The calibration screen's Start buttons. A button carries no status, so
+     this green can't be read as Playing; dark enough for white text. */
+  --start: #15803d;
 }
 
 @theme inline {
@@ -75,6 +78,7 @@
   --color-floor: var(--floor);
   --color-changed: var(--changed);
   --color-wire: var(--wire);
+  --color-start: var(--start);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --color-input: var(--input);

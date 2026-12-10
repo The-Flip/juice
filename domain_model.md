@@ -227,6 +227,12 @@ calibrations(machine_id, idle_max_rsd, play_min_rsd)
   meaningless gray.
 - A handful of machines have hardcoded `SEED_CALIBRATIONS` by name.
 
+**Labelled data.** `calibration_segments` records someone saying "this game is
+in attract / being played / abandoned" over a span, and `calibration_samples`
+keeps a kept segment's readings past retention (`juice/calibration_labels.py`,
+`docs/app-v2/calibration.md`). It is the training data for a better
+classifier; nothing reads it to classify yet.
+
 **UI consequence:** "calibrated" is a first-class, user-visible property. Play-time and
 utilization numbers only mean something for calibrated machines, and the interface must
 say so rather than silently reporting zeros.

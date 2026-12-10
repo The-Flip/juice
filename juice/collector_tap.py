@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from juice import calibration_labels
 from juice.api.v2 import tap_wire as wire
 from juice.commands import ATTEMPT_BUDGET_S
 from juice.floor_state import FloorState, publish
@@ -1510,7 +1511,9 @@ async def housekeeping_pass(
 
     The FlipFix roster, the operator-set state the endpoints also update
     synchronously (locks, strip names and order, circuits -- re-read wholesale
-    so it self-heals), and assignment reconciliation from the store.
+    so it self-heals), assignment reconciliation from the store, and the
+    calibration sessions' upkeep: forgotten ones discarded, kept ones' readings
+    copied (juice/calibration_labels.py).
     """
     if flipfix_url and flipfix_key:
         await _fetch_roster(state, flipfix_url, flipfix_key)
@@ -1519,9 +1522,11 @@ async def housekeeping_pass(
     state.strip_orders = store.get_strip_orders()
     state.circuit_devices = store.get_circuit_devices()
     state.circuits = {c["circuit_id"]: c for c in store.list_circuits()}
-    reconcile_from_store(
-        state, store, state.flipfix_machines, now or datetime.now(UTC), control=control
-    )
+    now = now or datetime.now(UTC)
+    reconcile_from_store(state, store, state.flipfix_machines, now, control=control)
+    # After reconciling, so a game that moved is seen to have moved.
+    calibration_labels.expire(state, store, now=now)
+    calibration_labels.copy_samples(state, store, now=now)
 
 
 async def housekeeping_loop(
