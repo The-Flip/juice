@@ -1286,8 +1286,14 @@ class Store:
         an empty rollup table triggers a full backfill from raw on its next
         refresh, so pruning first would make that backfill quietly produce a
         truncated history and then report success.
+
+        Circuit peaks count only while some strip is on a circuit. Without one
+        there is nothing to roll up, so the table stays empty (or stops where
+        the last strip left) with no reading lost by it -- and holding the prune
+        for it meant production, which has no circuits, never pruned at all.
         """
         c = self._require_conn(conn)
+        on_circuits = c.execute("SELECT count(*) FROM circuit_devices").fetchall()[0][0] > 0
         oldest: datetime | None = None
         for table, column in (
             ("hourly_usage", "hour_ts"),
@@ -1295,8 +1301,11 @@ class Store:
             ("hourly_circuit_peak", "hour_ts"),
             ("hourly_play_seconds", "hour_local"),
         ):
+            if table == "hourly_circuit_peak" and not on_circuits:
+                continue
             row = c.execute(f"SELECT MAX({column}) FROM {table}").fetchone()  # noqa: S608
             if row is None or row[0] is None:
+                log.warning("not pruning raw readings: the rollup %s is empty", table)
                 return None
             oldest = row[0] if oldest is None else min(oldest, row[0])
         return oldest
@@ -1331,6 +1340,7 @@ class Store:
         # The one-shot migration that backfills play-hours across all of
         # history. Prune first and the pruned span is simply missing from it.
         if not self.has_migration("retro_play_hours_v1", conn):
+            log.warning("not pruning raw readings: the retro play-hours migration has not run")
             return None
 
         high_water = self.rollup_high_water(conn)
@@ -1359,7 +1369,20 @@ class Store:
         if pending is not None:
             cutoff = min(cutoff, pending.replace(minute=0, second=0, microsecond=0))
 
-        return cutoff if cutoff > oldest else None
+        if cutoff > oldest:
+            return cutoff
+        # Ordinary while there is less history than the window, and the only
+        # sign of it when a stuck rollup or backfill mark holds the cutoff back.
+        log.info(
+            "nothing to prune: the oldest reading is %s, and the %d-day window, the rollups "
+            "(to %s) and pending backfill (%s) allow pruning to %s",
+            oldest,
+            retention_days,
+            high_water,
+            pending or "none",
+            cutoff,
+        )
+        return None
 
     def prune_readings(
         self, before: datetime, conn: duckdb.DuckDBPyConnection | None = None

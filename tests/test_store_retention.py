@@ -98,6 +98,41 @@ class TestTheGuards:
         store._conn.execute("DELETE FROM hourly_play_seconds")
         assert store.prunable_before(31) is None
 
+    def test_the_refusal_names_the_empty_rollup(self, store: Store, caplog) -> None:
+        _seed(store)
+        store._conn.execute("DELETE FROM hourly_circuit_peak")
+        assert store.prunable_before(31) is None
+        assert "hourly_circuit_peak is empty" in caplog.text
+
+    def test_a_museum_with_no_circuits_still_prunes(self, store: Store) -> None:
+        """Production has none, so its circuit peaks are empty for good and it
+        went from March to December 2026 without pruning, saying nothing."""
+        _seed(store)
+        with_circuits = store.prunable_before(31)
+        store._conn.execute("DELETE FROM hourly_circuit_peak")
+        store._conn.execute("DELETE FROM circuit_devices")
+        cutoff = store.prunable_before(31)
+        assert cutoff is not None and with_circuits is not None
+        assert abs(cutoff - with_circuits) < timedelta(minutes=1)
+
+    def test_circuit_peaks_left_by_a_removed_circuit_do_not_hold_the_cutoff(
+        self, store: Store
+    ) -> None:
+        _seed(store)
+        behind = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=40)
+        store._conn.execute("DELETE FROM hourly_circuit_peak WHERE hour_ts > ?", [behind])
+        held = store.prunable_before(31)
+        assert held is not None and held <= behind
+        store._conn.execute("DELETE FROM circuit_devices")
+        freed = store.prunable_before(31)
+        assert freed is not None and freed > behind
+
+    def test_having_nothing_old_enough_is_logged(self, store: Store, caplog) -> None:
+        _seed(store, days=20)
+        with caplog.at_level("INFO", logger="juice.store"):
+            assert store.prunable_before(31) is None
+        assert "nothing to prune" in caplog.text
+
     def test_pruning_waits_for_the_retro_play_hours_migration(self, store: Store) -> None:
         """That migration backfills play-hours across all of history, once. Run
         it after a prune and the pruned span is simply absent from it."""
