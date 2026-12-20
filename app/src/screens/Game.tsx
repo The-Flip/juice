@@ -5,6 +5,7 @@ import { useGame } from '@/api/games'
 import { LoadError } from '@/components/LoadError'
 import { GameActions } from '@/components/GameActions'
 import { GameStatus } from '@/components/GameStatus'
+import { LazyPowerGraph } from '@/components/LazyPowerGraph'
 import { RecentEvents } from '@/components/RecentEvents'
 import { useSession } from '@/api/me'
 import { backToGames } from '@/domain/search'
@@ -100,6 +101,9 @@ function Details({ game: read, readAt }: { game: GameData; readAt: number }) {
           </Link>
         </p>
       )}
+      <div className="mt-6">
+        <LazyPowerGraph assetId={game.asset_id} name={game.name} />
+      </div>
       <div className="mt-6 empty:hidden">
         <RecentEvents assetId={game.asset_id} />
       </div>

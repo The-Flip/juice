@@ -128,3 +128,32 @@ and the row has to say they are averages.
 **Event labels.** Within 15 pixels they share one ("…, and 2 more"). Past three
 days they are hidden. A reboot's off and on are one event, and so is All on or
 All off.
+
+## What building it in the app taught us
+
+**The stream says only what changed.** `reading_tick` carries a game only
+when its status or draw moves, so a game drawing a steady 220 W is heard once,
+then never again. The graph counts the floor's current reading as heard at the
+moment of each read, and holds the last one heard until the next. Without that
+a steady game's graph ended in "no reading" a minute and a half after it was
+opened (the server holds a reading 90 s).
+
+**A dropped stream holds nothing.** While the stream is down the graph holds the
+last reading only until the last tick, and back up it reads the stretch it
+missed before holding anything past it, or a gap would be filled with a value
+nobody measured.
+
+**Its own chunk.** ECharts and the graph load only on a page that shows one (a
+177 kB compressed chunk); the rest of the app grew by 1 kB. A chunk that fails
+to load, as in a tab left open across a deploy, says so in place of the graph.
+The controls are disabled until the drawing is ready, so a quick tap isn't
+lost.
+
+**Keyboard and screen reader.** The drawing is a canvas, which neither can
+use. In front of it is a real range input through time: arrows move it, plus
+and minus zoom, and it says the time and watts showing.
+
+**Unit tests don't draw it.** jsdom has no canvas or `ResizeObserver`, so the
+screens' tests stand the graph in with an empty region (`src/test-setup.ts`).
+Its arithmetic is in `src/domain/power.ts`, tested on its own, and what a
+person sees and does with it is in `e2e/power.spec.ts`.

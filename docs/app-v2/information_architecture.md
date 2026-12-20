@@ -209,7 +209,12 @@ here, and the front desk can reboot from it.
 3. **Who did what recently:** the last few power events with actor and time
    ("Dana turned this off 2 min ago"), so two people converging on one game
    can see what has been tried.
-4. **Draw, last hour:** a small live chart.
+4. **Power:** a live graph of the game's draw, a second a pixel to begin
+   with, that pinches, drags and flicks back through everything since July;
+   a bar along its bottom in the status colours, and, signed in, what was done
+   to the game written up its side. Beneath it, the time on the left and the
+   watts then on the right, with Live and "•••" (spans, earlier and later,
+   a day by its date) between. `power_graphs.md` has the decisions.
 5. **Links one level down:** History, Events, Incidents (only when there have
    been any), Wiring.
 

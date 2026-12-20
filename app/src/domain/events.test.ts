@@ -28,6 +28,15 @@ function event(over: Partial<PowerEvent>): PowerEvent {
 const texts = (events: PowerEvent[], me: string | null = 'dana@example.org') => recentEntries(events, me).map((e) => e.text)
 
 describe('recentEntries', () => {
+  it('gives as many as asked for, for a graph', () => {
+    const events = Array.from({ length: 8 }, (_, i) => ({
+      event_id: 100 - i, ts: '2026-12-20T18:00:00+00:00', action: 'turn_on' as const, source: 'individual' as const,
+      result: 'ok' as const, actor: 'dana@example.org', error: null, operation_id: null, machine: null, plug_id: 1,
+      lock_mode: null, message: null,
+    }))
+    expect(recentEntries(events, null)).toHaveLength(5)
+    expect(recentEntries(events, null, 8)).toHaveLength(8)
+  })
   it('says who switched the game, and you when it was you', () => {
     expect(
       texts([event({ actor: 'dana@example.org', action: 'turn_on' }), event({ actor: 'sam@example.org' })]),

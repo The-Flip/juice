@@ -1,0 +1,333 @@
+// A power graph's arithmetic (docs/app-v2/power_graphs.md): which buckets to
+// ask for, what the row beneath the graph says, the scale, the status bar and
+// the event labels. Times are milliseconds; the API's are converted on arrival.
+import type { MachinePower } from '@/api/schema'
+import { type Status, statusLabel } from './status'
+
+export const SECOND = 1000
+export const MINUTE = 60 * SECOND
+export const HOUR = 60 * MINUTE
+export const DAY = 24 * HOUR
+
+/** Nothing before this: juice's readings from before July 2026 can't be trusted. */
+export const FIRST = Date.parse('2026-07-01T05:00:00Z')
+/** The closest the graph zooms. */
+export const SHORTEST = 2 * MINUTE
+/** A strip's scale reaches this even when it draws less, so strips compare by eye. */
+export const STRIP_SOFT_MAX = 1900
+
+// The bucket sizes the API answers in (api_v2.md §7).
+const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400].map((s) => s * SECOND)
+// The newest reading, while live, is the latest in this much.
+const LATEST_WITHIN = 30 * SECOND
+// Labels closer than this share one.
+const LABEL_GAP_PX = 15
+
+/** Where the graph is looking: `from` to `to`. */
+export interface View {
+  from: number
+  to: number
+}
+
+/** A stretch of history. Bucket `i` begins `start + i * step`. */
+export interface Power {
+  start: number
+  step: number
+  avg: (number | null)[]
+  peak: (number | null)[]
+  /** Null for a strip's outlet, which has none. */
+  status: (Status | null)[] | null
+  /** When the server answered: the stream's readings after it are added to it. */
+  readAt: number
+}
+
+/** A reading from the stream, as it came. */
+export interface Sample {
+  at: number
+  watts: number | null
+  status: Status | null
+}
+
+export function fromMachinePower(wire: MachinePower): Power {
+  return {
+    start: Date.parse(wire.start),
+    step: wire.step * SECOND,
+    avg: wire.avg_watts,
+    peak: wire.peak_watts,
+    status: wire.status,
+    readAt: Date.parse(wire.now),
+  }
+}
+
+/**
+ * The bucket for a view `span` wide on `width` pixels: as fine as fits, so up
+ * close every reading shows. Past three weeks, whole days, or the nights
+ * would be all there is to see.
+ */
+export function stepFor(span: number, width: number): number {
+  if (span > 21 * DAY) return DAY
+  return STEPS.find((step) => span / step <= width * 1.01) ?? DAY
+}
+
+/** What to ask for to show `view`: a margin either side, to move into without waiting. */
+export function readRange(view: View, now: number): { start: number; end: number } {
+  const margin = (view.to - view.from) * 0.75
+  return { start: Math.max(FIRST, view.from - margin), end: Math.min(now + SECOND, view.to + margin) }
+}
+
+/** Whether `have` lacks what `view` needs at `step`, so it has to be read again. */
+export function needsRead(have: Power | null, view: View, step: number): boolean {
+  if (have === null || have.step !== step) return true
+  const span = view.to - view.from
+  const end = have.start + have.avg.length * step
+  const wantFrom = Math.max(FIRST, view.from - span * 0.2)
+  const wantTo = Math.min(have.readAt, view.to + span * 0.2)
+  return have.start > wantFrom + step || end < wantTo - step
+}
+
+/**
+ * `power` with the stream's readings since it was read, to `until` (now,
+ * while the stream is live): a bucket for each stretch they fall in, and
+ * between them the last one heard. What the server answered is left as it is.
+ */
+export function extend(power: Power, samples: readonly Sample[], until: number): Power {
+  const index = (at: number) => Math.floor((at - power.start) / power.step)
+  const first = power.avg.length
+  const last = index(until - 1)
+  if (last < first) return power
+  const avg = [...power.avg]
+  const peak = [...power.peak]
+  const status = power.status && [...power.status]
+  const sums = new Map<number, { total: number; count: number; peak: number | null; status: Status | null }>()
+  for (const sample of samples) {
+    const i = index(sample.at)
+    if (i < first) continue
+    const sum = sums.get(i) ?? { total: 0, count: 0, peak: null, status: null }
+    if (sample.watts !== null) {
+      sum.total += sample.watts
+      sum.count += 1
+      sum.peak = Math.max(sum.peak ?? sample.watts, sample.watts)
+    }
+    sum.status = sample.status
+    sums.set(i, sum)
+  }
+  // The stream says only what changed: until it does, what was last heard holds.
+  let held: Sample | null = latest(power)
+  for (let i = first; i <= last; i++) {
+    const sum = sums.get(i)
+    if (sum) {
+      avg[i] = sum.count ? sum.total / sum.count : null
+      peak[i] = sum.peak
+      if (status) status[i] = sum.status
+      held = samples.findLast((s) => index(s.at) === i) ?? held
+    } else {
+      avg[i] = peak[i] = held?.watts ?? null
+      if (status) status[i] = held?.status ?? null
+    }
+  }
+  return { ...power, avg, peak, status }
+}
+
+/** The newest bucket read, as a reading: what holds until the stream says otherwise. */
+function latest(power: Power): Sample | null {
+  const i = power.avg.length - 1
+  if (i < 0) return null
+  return { at: power.start + i * power.step, watts: power.avg[i] ?? null, status: power.status?.[i] ?? null }
+}
+
+const TZ = 'America/Chicago'
+const format = (options: Intl.DateTimeFormatOptions) => {
+  const f = new Intl.DateTimeFormat('en-US', { timeZone: TZ, ...options })
+  // Newer ICU puts a narrow no-break space before AM/PM; plain text reads the same.
+  return (at: number) => f.format(at).replace(/ /g, ' ')
+}
+const clock = format({ hour: 'numeric', minute: '2-digit' })
+const clockSeconds = format({ hour: 'numeric', minute: '2-digit', second: '2-digit' })
+const dayName = format({ weekday: 'short', month: 'short', day: 'numeric' })
+const monthDay = format({ month: 'short', day: 'numeric' })
+const dateKey = format({ year: 'numeric', month: '2-digit', day: '2-digit' })
+
+/** "4.3 W", "182 W", "1.45 kW". */
+export function wattsText(watts: number): string {
+  if (watts >= 1000) return `${(watts / 1000).toFixed(2)} kW`
+  if (watts >= 0.05 && watts < 10) return `${watts.toFixed(1)} W`
+  return `${Math.round(watts)} W`
+}
+
+/** The row beneath the graph: when, on the left, and the watts then, on the right. */
+export interface Readout {
+  when: string
+  whenNote: string
+  watts: string
+  wattsNote: string
+}
+
+/**
+ * What the row beneath the graph says: the moment pointed at; else, while
+ * live, the newest reading; else the average of what is in view.
+ */
+export function readout(power: Power, view: View, cursor: number | null, live: boolean, now: number): Readout {
+  const { step } = power
+  const index = (at: number) => Math.floor((at - power.start) / step)
+  const statusAt = (i: number) => power.status?.[i] ?? null
+  let when: string
+  let whenNote: string
+  let watts: number | null
+  let wattsNote: string | null
+  if (cursor !== null) {
+    const i = Math.min(index(cursor), power.avg.length - 1)
+    watts = power.avg[i] ?? null
+    const status = statusAt(i)
+    wattsNote = status && statusLabel(status)
+    if (step === DAY) {
+      when = dayName(cursor)
+      whenNote = 'average that day'
+    } else {
+      when = (step < MINUTE ? clockSeconds : clock)(cursor)
+      whenNote = dayName(cursor)
+    }
+  } else if (live) {
+    let i = power.avg.length - 1
+    const oldest = Math.max(0, power.avg.length - 1 - Math.ceil(LATEST_WITHIN / step))
+    while (i > oldest && power.avg[i] === null) i--
+    watts = power.avg[i] ?? null
+    const status = statusAt(i)
+    wattsNote = status && statusLabel(status)
+    if (step === DAY) {
+      when = 'Today so far'
+      whenNote = 'average'
+    } else if (step > MINUTE) {
+      when = `Last ${step < HOUR ? `${step / MINUTE} min` : `${step / HOUR} h`}`
+      whenNote = 'average'
+    } else {
+      when = clockSeconds(now)
+      whenNote = dayName(now)
+    }
+  } else {
+    const shown = power.avg.slice(Math.max(0, index(view.from)), index(view.to - 1) + 1).filter((w) => w !== null)
+    watts = shown.length ? shown.reduce((a, b) => a + b, 0) / shown.length : null
+    wattsNote = 'average'
+    const last = view.to - 1
+    const oneDay = dateKey(view.from) === dateKey(last)
+    if (oneDay && view.to - view.from >= DAY - HOUR) {
+      when = dayName(view.from)
+      whenNote = 'average'
+    } else if (oneDay) {
+      when = `${clock(view.from).replace(/ [AP]M/, '')}–${clock(view.to)}`
+      whenNote = `${dayName(view.from)}, average`
+    } else {
+      when = `${monthDay(view.from)} – ${monthDay(last)}`
+      whenNote = 'average'
+    }
+  }
+  if (watts === null) return { when, whenNote, watts: '–', wattsNote: 'no reading' }
+  return { when, whenNote, watts: wattsText(watts), wattsNote: wattsNote ?? 'average' }
+}
+
+export interface Scale {
+  max: number
+  interval: number
+}
+
+/**
+ * The scale for what is in view, or null to keep `current`: a live graph
+ * doesn't jump while what it shows still fills most of its height.
+ */
+export function scaleFor(power: Power, view: View, current: Scale | null, strip: boolean): Scale | null {
+  const from = Math.max(0, Math.floor((view.from - power.start) / power.step))
+  const to = Math.min(power.avg.length, Math.ceil((view.to - power.start) / power.step))
+  let most = 0
+  for (let i = from; i < to; i++) most = Math.max(most, power.peak[i] ?? 0)
+  let scale: Scale
+  if (strip && most <= STRIP_SOFT_MAX) {
+    scale = { max: STRIP_SOFT_MAX, interval: 500 }
+  } else {
+    const room = Math.max(10, most * 1.06)
+    const interval = roundUp(room / 4)
+    scale = { max: Math.ceil(room / interval) * interval, interval }
+    if (!strip && current && scale.max <= current.max && scale.max >= current.max * 0.75) return null
+  }
+  return current && scale.max === current.max && scale.interval === current.interval ? null : scale
+}
+
+function roundUp(x: number): number {
+  const power = 10 ** Math.floor(Math.log10(x))
+  return ([1, 2, 2.5, 5, 10].find((m) => m * power >= x) ?? 10) * power
+}
+
+/** A stretch of one status, for the bar along the bottom of a game's graph. */
+export interface StatusRun {
+  from: number
+  to: number
+  status: Status
+}
+
+/** Each stretch of one status in view. A bucket with none is left out. */
+export function statusRuns(power: Power, view: View): StatusRun[] {
+  const statuses = power.status
+  if (!statuses) return []
+  const at = (i: number) => power.start + i * power.step
+  const first = Math.max(0, Math.floor((view.from - power.start) / power.step))
+  const end = Math.min(statuses.length, Math.ceil((view.to - power.start) / power.step))
+  const runs: StatusRun[] = []
+  for (let i = first; i < end; ) {
+    const status = statuses[i]
+    let j = i + 1
+    while (j < end && statuses[j] === status) j++
+    if (status) runs.push({ from: Math.max(view.from, at(i)), to: Math.min(view.to, at(j)), status })
+    i = j
+  }
+  return runs
+}
+
+/** Something done to the game, said as the game's page says it. */
+export interface GraphEvent {
+  at: number
+  text: string
+}
+
+export interface EventMark {
+  x: number
+  text: string
+}
+
+/**
+ * A label for each event in view, at `x(at)`. Events closer than 15 px share
+ * one, saying the newest. None past three days: they would be every opening
+ * and closing of the museum.
+ */
+export function eventMarks(events: readonly GraphEvent[], view: View, x: (at: number) => number, now: number): EventMark[] {
+  if (view.to - view.from >= 3 * DAY) return []
+  const groups: { x: number; texts: string[] }[] = []
+  for (const event of [...events].sort((a, b) => a.at - b.at)) {
+    if (event.at < view.from || event.at > Math.min(view.to, now)) continue
+    const at = x(event.at)
+    const last = groups.at(-1)
+    if (last && at - last.x < LABEL_GAP_PX) last.texts.push(event.text)
+    else groups.push({ x: at, texts: [event.text] })
+  }
+  return groups.map(({ x: at, texts }) => {
+    const newest = texts[texts.length - 1] ?? ''
+    return { x: at, text: texts.length > 1 ? `${newest}, and ${texts.length - 1} more` : newest }
+  })
+}
+
+/** The time axis's labels: dates far out, times up close, a date at midnight. */
+export function axisLabel(at: number, span: number): string {
+  if (span > 4 * DAY) return monthDay(at)
+  if (span < 10 * MINUTE) return clockSeconds(at).replace(/(:00)? [AP]M/, '')
+  return clock(at) === '12:00 AM' ? monthDay(at) : clock(at).replace(':00', '')
+}
+
+/** Midnight at the museum on `day` (YYYY-MM-DD), for "go to a day". */
+export function midnight(day: string): number {
+  const noonUtc = Date.parse(`${day}T12:00:00Z`)
+  const hours = Number(format({ hour: 'numeric', hourCycle: 'h23' })(noonUtc))
+  return Date.parse(`${day}T00:00:00Z`) + (12 - hours) * HOUR
+}
+
+/** `at`'s day at the museum, as YYYY-MM-DD: the date input's value. */
+export function dayOf(at: number): string {
+  const [month, day, year] = dateKey(at).split('/')
+  return `${year}-${month}-${day}`
+}

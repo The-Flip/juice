@@ -20,15 +20,15 @@ export interface RecentEntry {
 
 /**
  * The newest entries, from events newest first, for the person whose actor
- * is `me`. A reboot's off and on halves become one entry, and so do an
+ * is `me`, at most `limit` of them. A reboot's off and on halves become one entry, and so do an
  * overload shutdown and the lock juice set after it, and a move's two outlets.
  */
-export function recentEntries(events: readonly PowerEvent[], me: string | null): RecentEntry[] {
+export function recentEntries(events: readonly PowerEvent[], me: string | null, limit = RECENT_ENTRIES): RecentEntry[] {
   const entries: RecentEntry[] = []
   let paired: PowerEvent | undefined
   for (const [i, event] of events.entries()) {
     if (event === paired) continue
-    if (entries.length === RECENT_ENTRIES) break
+    if (entries.length === limit) break
     const before = events[i + 1]
     if (before && isOverloadsLock(event, before)) {
       // One entry, said as the shutdown, with the reading that did it.

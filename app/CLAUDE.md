@@ -19,7 +19,7 @@ Read before building a screen:
 ## Stack
 
 TypeScript (strict) · React 19 · Vite 8 · Tailwind 4 · shadcn/ui on Radix ·
-React Router 7 · Zustand · TanStack Query · Recharts. Vitest + Testing Library for
+React Router 7 · Zustand · TanStack Query · ECharts. Vitest + Testing Library for
 components, the Playwright harness in `tests/e2e/` end to end.
 
 **These versions are newer than most training data.** Check the installed
