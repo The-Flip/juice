@@ -125,12 +125,19 @@ class Recorder:
             ]
 
     def written(self, rows: Iterable[Row]) -> None:
-        """Forget the hours in `rows` that are over: nothing more can join them."""
+        """Forget the hours that are over and wholly in `rows`.
+
+        The hour may have ended while `rows` was being written, with more
+        measured after they were read: such an hour waits for the next write.
+        """
+        counts = {(r[0], r[2], r[3]): r[4] for r in rows}
         with self._lock:
             now = self._hour()
-            for hour in {r[0] for r in rows}:
-                if hour < now:
-                    self._hours.pop(hour, None)
+            for hour, tallies in list(self._hours.items()):
+                if hour < now and all(
+                    counts.get((hour, *key)) == t.n for key, t in tallies.items()
+                ):
+                    del self._hours[hour]
 
 
 recorder = Recorder()  # the process's own, like a logger
@@ -238,11 +245,11 @@ def report(rows: list[Row], now: datetime, hours: int = 24) -> Report:
     week = [r for r in rows if start - timedelta(days=7) <= r[0] < start]
     out = Report([], [], [])
     newest = max((r[0] for r in rows), default=None)
-    if newest is None or now - newest > STALE_AFTER:
+    if newest is None or now - newest > STALE_AFTER or not recent:
         when = "ever" if newest is None else f"since {_local(newest)}"
         out.missing.append(f"nothing recorded {when}")
-        if not recent:
-            return out
+    if not recent:
+        return out
 
     # Measured every second, so an hour without it is an hour juice was down or
     # not recording. From the first hour there is, for the day this ships.

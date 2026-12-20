@@ -102,6 +102,19 @@ class TestTheRecorder:
         recorder.written(rows)
         assert [r[0] for r in recorder.rows()] == [NOW + timedelta(hours=1)]
 
+    def test_what_comes_in_during_a_write_over_the_hour_is_kept(self) -> None:
+        clock = Clock(NOW + timedelta(minutes=59))
+        recorder = perf.Recorder(clock)
+        recorder.record("freeze", 0.1)
+        rows = recorder.rows()
+        recorder.record("freeze", 9.0)
+        recorder.record("command", 0.2)
+        clock.at += timedelta(minutes=2)
+        recorder.written(rows)
+        assert {r[2]: r[6] for r in recorder.rows()} == {"freeze": 9.0, "command": 0.2}
+        recorder.written(recorder.rows())
+        assert recorder.rows() == []
+
     def test_hours_that_cannot_be_written_do_not_pile_up(self) -> None:
         clock = Clock(NOW)
         recorder = perf.Recorder(clock)
@@ -191,6 +204,15 @@ class TestWhatIsMeasured:
             await control.command("turn_on", "DEV", "DEV00")
         assert _measured(recorder)["command", ""][6] >= 0.05
 
+    async def test_writing_a_label_is_not_a_power_command(self, recorder) -> None:
+        async def send(_frame) -> None: ...
+
+        control = TapControl(result_timeout=0.01)
+        control.connect("tap", send)
+        with pytest.raises(TimeoutError):
+            await control.command("set_alias", "DEV", "DEV00", alias="Comet M0001")
+        assert _measured(recorder) == {}
+
     async def test_a_rollup_pass(self, recorder) -> None:
         with Store(":memory:") as store:
             worker = RollupWorker(store)
@@ -270,14 +292,18 @@ class TestTheReport:
         assert perf.report(_days(until=NOW - timedelta(hours=4)), NOW).exit_code == 2
         assert perf.report(_days(until=NOW - timedelta(days=9)), NOW).exit_code == 2
 
+    def test_nothing_in_the_hours_asked_for_is_not_health(self) -> None:
+        result = perf.report(_days(until=NOW - timedelta(hours=1)), NOW, hours=1)
+        assert result.exit_code == 2
+        assert result.missing == ["nothing recorded since Mon Dec 21 3:00 AM"]
+
 
 class TestTheCommand:
     def _database(self, path: Path, rows: list[perf.Row]) -> None:
         with Store(str(path)) as store:
             store.save_perf(rows, NOW - timedelta(days=999), store._conn)
-            store._conn.execute(
-                f"COPY perf_hourly TO '{path.parent}/perf_hourly.parquet' (FORMAT parquet)"
-            )
+            table = store._conn.table("perf_hourly")
+            table.write_parquet(str(path.parent / "perf_hourly.parquet"))
 
     @pytest.mark.parametrize("source", ["db", "tables"])
     @pytest.mark.parametrize(("changed", "code"), [({}, 0), ({"freeze": 9.0}, 1)])

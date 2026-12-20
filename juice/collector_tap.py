@@ -1197,7 +1197,8 @@ class TapControl:
         finally:
             self._pending.pop(command_id, None)
             # An answer that never came counts as the wait the operator had.
-            perf.record("command", time.monotonic() - started)
+            if kind != "set_alias":  # the limit is about power
+                perf.record("command", time.monotonic() - started)
 
         elapsed_ms = (time.monotonic() - started) * 1000
         self._latency_ms.append(elapsed_ms)
