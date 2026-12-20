@@ -22,7 +22,7 @@ synthesizes the readings, tuned to the live prod profile (`make backup` +
 database: startup, the periodic work and every GET route. One fails when a
 query for recent data reads the whole table (a time filter that casts `ts` does
 it silently) or the event loop's thread reads much at all. A new route is
-covered by itself; a query that must read widely runs on a worker and goes in
+covered by itself (one that needs a query string goes in `NEEDS`); a query that must read widely runs on a worker and goes in
 `WIDE` with its reason. `make perf` times the heavy work on 60M rows
 (`ROWS=400000000` is production's size) and is an advisory CI job.
 

@@ -122,6 +122,9 @@ async def test_startup_and_the_periodic_work(watched: Watched) -> None:
 # Not pages: the ones that never end, the session, and the backup (below).
 NOT_PAGES = {"/api/v2/ingest", "/api/v2/stream", "/api/events", "/login", "/logout", "/api/backup"}
 
+# What a route can't be asked without. Bare, it would answer 400 and read nothing.
+NEEDS = {"/api/v2/operations/preview": "?kind=all_off"}
+
 # The widest a route will serve, where the default is narrower.
 WIDEST = [
     "/api/machines/{plug_id}/readings?hours=168",
@@ -130,14 +133,13 @@ WIDEST = [
     "/api/v2/metrics/utilization?window=365d",
     "/api/v2/metrics/cost?window=365d",
     "/api/v2/metrics/peaks?window=365d",
-    "/api/v2/operations/preview?kind=all_off",
 ]
 
 
 def _pages(app: web.Application) -> list[str]:
     """Every GET route, from the router, so that a new one is covered."""
     paths = {r.resource.canonical for r in app.router.routes() if r.method == "GET" and r.resource}
-    return [*sorted(paths - NOT_PAGES), *WIDEST]
+    return [*(p + NEEDS.get(p, "") for p in sorted(paths - NOT_PAGES)), *WIDEST]
 
 
 async def test_every_page(watched: Watched) -> None:
@@ -162,8 +164,9 @@ async def test_every_page(watched: Watched) -> None:
         for page in _pages(app):
             async with client.get(page.format(**params), allow_redirects=False) as response:
                 await response.read()
-            # 409 is a preview with no collector connected.
-            assert response.status in {200, 302, 400, 409}, f"{page}: {response.status}"
+            # 409 is a preview with no collector connected. A 400 is a route to
+            # add to NEEDS.
+            assert response.status in {200, 302, 409}, f"{page}: {response.status}"
             if found := watched.too_wide():
                 wide[page] = found
     assert wide == {}

@@ -68,10 +68,10 @@ async def _ingesting(store: Store) -> AsyncIterator[list[float]]:
     outlets = store._conn.execute(
         "SELECT device_id, child_id FROM plugs WHERE has_emeter"
     ).fetchall()
-    writer, commits = IngestWriter(store), []
+    writer, commits, stop = IngestWriter(store), [], asyncio.Event()
 
     async def send() -> None:
-        while True:
+        while not stop.is_set():
             now = datetime.now(UTC)
             ts = int(now.timestamp() * 1000)
             rows = [[ts, d, c, 1, 42_000, 119_000, 350, 12_345] for d, c in outlets]
@@ -80,7 +80,8 @@ async def _ingesting(store: Store) -> AsyncIterator[list[float]]:
             result = await writer.commit("tap", "buffer", frame["cursor"], json.dumps(frame))
             commits.append(time.perf_counter() - started)
             assert result.verdict == "ok", result
-            await asyncio.sleep(max(0.0, 1 - commits[-1]))
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), max(0.0, 1 - commits[-1]))
 
     task = asyncio.create_task(send())
     try:
@@ -88,12 +89,11 @@ async def _ingesting(store: Store) -> AsyncIterator[list[float]]:
             await asyncio.sleep(0.01)
         yield commits
     finally:
-        failed = task.done()
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+        # Let the commit under way finish: it may be the slowest. This also
+        # raises whatever stopped the writer early.
+        stop.set()
+        await task
         writer.close()
-        assert not failed, "the ingest writer stopped"
 
 
 async def test_startup_and_the_rollups(store: Store, budget) -> None:

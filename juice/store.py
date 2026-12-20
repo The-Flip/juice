@@ -2529,6 +2529,8 @@ class Store:
         # needs only to have been read before, because dt is capped at
         # _USAGE_DT_CAP_SECONDS; its earlier hours in this table say so. Finding
         # its real last reading meant reading the whole table, every minute.
+        # (An outlet whose only earlier reading was its first ever has no hour
+        # there, and loses the one row: that is the price.)
         pre_start = window_start - timedelta(hours=1)
         c.execute(
             """

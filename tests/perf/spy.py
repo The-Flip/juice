@@ -88,9 +88,13 @@ class _Connection:
         conn.execute("PRAGMA enable_profiling = 'json'")
         ledger._connections.append(self)
 
+    def _profile_to(self, path: Path) -> None:
+        escaped = str(path).replace("'", "''")
+        self._conn.execute(f"PRAGMA profiling_output = '{escaped}'")
+
     def flush(self) -> None:
         try:
-            self._conn.execute(f"PRAGMA profiling_output = '{self._ledger.profile_path()}'")
+            self._profile_to(self._ledger.profile_path())
         except duckdb.Error:
             pass  # closed, or a transaction that has failed and awaits its ROLLBACK
         if self._last is not None:
@@ -101,7 +105,7 @@ class _Connection:
         self.flush()
         profile = self._ledger.profile_path()
         try:
-            self._conn.execute(f"PRAGMA profiling_output = '{profile}'")
+            self._profile_to(profile)
         except duckdb.Error:
             return self._conn.execute(sql, params)
         self._last = (sql, threading.get_ident(), profile)
