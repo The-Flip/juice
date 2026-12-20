@@ -342,6 +342,27 @@ class TestTheMarkAndTheDeleteCommitTogether:
         assert store._unrecomputable_before() == cutoff.replace(tzinfo=None)
 
 
+class TestACheckpointThatCannotRun:
+    def test_a_write_in_flight_is_not_a_warning(self, tmp_path, caplog) -> None:
+        """Tap commits several times a second, so this is the usual case, and
+        DuckDB's next automatic checkpoint frees the blocks."""
+        with Store(tmp_path / "juice.duckdb") as store:
+            _seed(store)
+            store._conn.execute("INSERT INTO ingest_cursors VALUES ('tap', 'buf', '1', now())")
+            cutoff = store.prunable_before(31)
+            assert cutoff is not None
+            # What each batch does that a checkpoint cannot run beside: an
+            # update. Inserts alone do not stop it.
+            ingest = store.new_connection()
+            ingest.execute("BEGIN")
+            ingest.execute("UPDATE ingest_cursors SET cursor = '2'")
+            with caplog.at_level("INFO", logger="juice.store"):
+                assert store.prune_readings(cutoff) > 0
+            ingest.execute("COMMIT")
+        assert "a write was in flight" in caplog.text
+        assert not [r for r in caplog.records if r.levelname == "WARNING"]
+
+
 class TestRebuildsSurvivePruning:
     """Two paths delete a rollup and recompute it from raw. After a prune the
     raw for older hours is gone, so a naive rebuild would erase history that
