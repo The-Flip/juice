@@ -78,3 +78,41 @@ test('back from a dropped stream, the graph reads what it missed', async ({ page
   await read
   await expect(graph(page).getByText(/^\d+(\.\d)? k?W$/)).toBeVisible()
 })
+
+test('a graph that can’t be read says so, and tries again on its own', async ({ page }) => {
+  let refuse = true
+  await page.route('**/api/v2/machines/M0021/power?**', (route) =>
+    refuse
+      ? route.fulfill({ status: 503, json: { error: { code: 'busy', message: 'the server is busy' } } })
+      : route.fallback(),
+  )
+  await page.goto('/m/M0021')
+  await expect(graph(page).getByText(/Couldn’t read the graph .*Trying again in \d+ s/)).toBeVisible()
+  refuse = false
+  await expect(graph(page).getByText(/Couldn’t read the graph/)).toHaveCount(0, { timeout: 10_000 })
+  await expect(graph(page).getByText(/^\d+(\.\d)? k?W$/)).toBeVisible()
+})
+
+test('a graph whose code won’t load says so, and the rest of the page stays', async ({ page }) => {
+  await page.route('**/src/components/PowerGraph.tsx*', (route) => route.abort())
+  await page.goto('/m/M0021')
+  await expect(graph(page).getByText(/Couldn’t load the graph/)).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Comet' })).toBeVisible()
+})
+
+test('a visitor’s graph never asks what was done to the game: that names people', async ({ page }) => {
+  const asked: string[] = []
+  page.on('request', (r) => r.url().includes('/power-events') && asked.push(r.url()))
+  await page.goto('/m/M0021')
+  await expect(liveButton(page)).toBeEnabled()
+  await expect(graph(page).getByText(/^\d+(\.\d)? k?W$/)).toBeVisible()
+  expect(asked.filter((url) => url.includes('since='))).toEqual([])
+})
+
+test('signed in, events that can’t be read are said to be missing, not shown as none', async ({ page }) => {
+  await page.goto('/m/M0021')
+  await signIn(page)
+  await page.route('**/api/v2/power-events?*since=*', (route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'boom' } } }))
+  await page.reload()
+  await expect(graph(page).getByText('Couldn’t read what was done to this game, so none of it is marked.')).toBeVisible({ timeout: 15_000 })
+})

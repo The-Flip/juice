@@ -14,6 +14,7 @@ import {
   readRange,
   readout,
   scaleFor,
+  showsEvents,
   statusRuns,
   stepFor,
   wattsText,
@@ -74,6 +75,12 @@ describe('reading', () => {
     expect(needsRead(have, view, 10 * SECOND)).toBe(true)
     expect(needsRead(have, { from: T0 - HOUR, to: T0 }, SECOND)).toBe(true)
   })
+  it('reads again while live once the stream has added half a view, so what it adds stays small', () => {
+    const have = { ...power(new Array(7200).fill(1), SECOND), start: T0 - 30 * MINUTE, readAt: T0 + HOUR }
+    const later = (d: number) => ({ from: T0 + d, to: T0 + HOUR + d })
+    expect(needsRead(have, later(20 * MINUTE), SECOND, true)).toBe(false)
+    expect(needsRead(have, later(31 * MINUTE), SECOND, true)).toBe(true)
+  })
 })
 
 describe('extend: the stream\u2019s readings after the last read', () => {
@@ -92,6 +99,17 @@ describe('extend: the stream\u2019s readings after the last read', () => {
     const got = extend(power([5], MINUTE), samples, T0 + MINUTE + 3 * SECOND)
     expect(got.avg).toEqual([5, 20])
     expect(got.peak).toEqual([6, 30])
+  })
+  it('leaves a stretch read in the past alone: the stream is about now', () => {
+    const past = { ...power([5, 6]), readAt: T0 + DAY }
+    expect(extend(past, [], T0 + DAY)).toBe(past)
+  })
+  it('takes little time for a long day of readings', () => {
+    const samples = Array.from({ length: 3 * 3600 }, (_, i) => ({ at: T0 + 2 * SECOND + i * SECOND, watts: i % 300, status: null }))
+    const started = performance.now()
+    const got = extend(power([5, 6]), samples, T0 + 3 * HOUR)
+    expect(got.avg).toHaveLength(3 * 3600)
+    expect(performance.now() - started).toBeLessThan(100)
   })
   it('changes nothing already read', () => {
     const got = extend(power([5, 6]), [{ at: T0, watts: 50, status: null }], T0 + 2 * SECOND)
@@ -181,5 +199,9 @@ describe('eventMarks', () => {
   })
   it('shows none past three days, when they are every opening and closing', () => {
     expect(eventMarks([{ at: T0, text: 'x' }], { from: T0 - 4 * DAY, to: T0 }, x, T0)).toEqual([])
+  })
+  it('are shown, and so read, only for less than three days', () => {
+    expect(showsEvents({ from: T0 - 2 * DAY, to: T0 })).toBe(true)
+    expect(showsEvents({ from: T0 - 3 * DAY, to: T0 })).toBe(false)
   })
 })

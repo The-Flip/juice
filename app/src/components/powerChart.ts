@@ -9,13 +9,13 @@ import { CanvasRenderer } from 'echarts/renderers'
 import {
   DAY,
   FIRST,
-  HOUR,
   type GraphEvent,
   type Power,
   type Readout,
   type Sample,
   type Scale,
   SHORTEST,
+  SPANS,
   type View,
   axisLabel,
   dayOf,
@@ -26,22 +26,13 @@ import {
   readRange,
   readout,
   scaleFor,
+  showsEvents,
   statusRuns,
   stepFor,
 } from '@/domain/power'
 import { statusColour } from '@/domain/status'
 
 echarts.use([LineChart, GridComponent, DataZoomComponent, CanvasRenderer])
-
-/** The spans "•••" offers, by name. `null` is everything since July. */
-export const SPANS: readonly (readonly [string, number | null])[] = [
-  ['1 hour', HOUR],
-  ['6 hours', 6 * HOUR],
-  ['1 day', DAY],
-  ['1 week', 7 * DAY],
-  ['1 month', 30 * DAY],
-  ['All', null],
-]
 
 /** What the row beneath the graph and its controls show. */
 export interface GraphState {
@@ -56,6 +47,8 @@ export interface GraphState {
   day: string
   /** The end of the time showing. */
   end: number
+  /** Whether the view is narrow enough to show events, and so to read them. */
+  showsEvents: boolean
   /** Why the graph couldn't be read, or null. */
   problem: string | null
 }
@@ -63,8 +56,8 @@ export interface GraphState {
 export interface GraphOptions {
   chart: HTMLElement
   overlay: HTMLCanvasElement
-  label: string
   read: (start: number, end: number, step: number) => Promise<Power>
+  /** The browser's clock. The graph keeps the server's, by how far apart they were at the last read. */
   now: () => number
   /**
    * The game's reading as the floor has it now. The stream sends a game only
@@ -85,15 +78,14 @@ export interface Graph {
   /** Show the same span ending at `end`. */
   endAt: (end: number) => void
   setEvents: (events: readonly GraphEvent[]) => void
-  hear: (sample: Sample) => void
+  /** A reading from the stream, as it arrives. */
+  hear: (reading: Omit<Sample, 'at'>) => void
   /**
    * Whether the stream is up: while it is, what it last said holds until now.
    * Down, it holds only until `since`, the last tick; back up, the graph reads
    * what it missed.
    */
   setStreamLive: (live: boolean, since: number | null) => void
-  /** The time showing, for events to be read around. */
-  view: () => View
   destroy: () => void
 }
 
@@ -110,7 +102,11 @@ const css = (value: string) => {
   return name ? getComputedStyle(document.documentElement).getPropertyValue(name).trim() : value
 }
 
-export function createGraph({ chart: el, overlay, read, now, current, onState }: GraphOptions): Graph {
+export function createGraph({ chart: el, overlay, read, now: clock, current, onState }: GraphOptions): Graph {
+  // The buckets are the server's time and the stream's readings the browser's:
+  // a phone's clock a few seconds out would put the live edge in the wrong place.
+  let skew = 0
+  const now = () => clock() + skew
   const chart = echarts.init(el)
   const pen = overlay.getContext('2d')
   const width = () => Math.max(1, el.clientWidth - LEFT - RIGHT)
@@ -283,14 +279,23 @@ export function createGraph({ chart: el, overlay, read, now, current, onState }:
       span: spanName(),
       near: `${Math.round(near() / 60_000)} min`,
       day: dayOf((view.from + view.to) / 2),
-      end: view.to,
+      end: view.to - skew,
+      showsEvents: showsEvents(view),
       problem,
     })
   }
 
+  // A read that failed is tried again after 2 s, then 4, 8, up to 30, and nothing reads before then.
+  let failures = 0
+  let retryAt = 0
+  let retry: ReturnType<typeof setTimeout> | undefined
   async function load() {
+    if (clock() < retryAt) return
     const step = stepFor(span(), width())
-    if (!reconnected && !needsRead(data, view, step)) return
+    // One read at a time at a step: a live graph moves every second, and a newer
+    // read would otherwise replace a slow one before it could answer or fail.
+    if (reading?.step === step) return
+    if (!reconnected && problem === null && !needsRead(data, view, step, live)) return
     const { start, end } = readRange(view, now())
     const asked = { step, start, end }
     reading = asked
@@ -299,6 +304,8 @@ export function createGraph({ chart: el, overlay, read, now, current, onState }:
       if (destroyed || reading !== asked) return
       reading = null
       problem = null
+      failures = 0
+      skew = got.readAt - clock()
       data = got
       if (reconnected) {
         reconnected = false
@@ -310,7 +317,11 @@ export function createGraph({ chart: el, overlay, read, now, current, onState }:
     } catch (error) {
       if (destroyed || reading !== asked) return
       reading = null
-      problem = `Couldn’t read the graph: ${error instanceof Error ? error.message : String(error)}. Trying again.`
+      const wait = Math.min(30, 2 ** ++failures)
+      problem = `Couldn’t read the graph (${error instanceof Error ? error.message : String(error)}). Trying again in ${wait} s.`
+      retryAt = clock() + wait * 1000
+      clearTimeout(retry)
+      retry = setTimeout(() => void load(), wait * 1000)
       tell()
     }
   }
@@ -544,14 +555,15 @@ export function createGraph({ chart: el, overlay, read, now, current, onState }:
       act?.()
       return act !== undefined
     },
-    endAt: (end) => show(end - span(), end),
+    endAt: (end) => show(end + skew - span(), end + skew),
     setEvents: (next) => {
       events = next
       paint()
     },
-    hear: (sample) => {
-      samples.push(sample)
-      if (data) draw()
+    hear: (reading) => {
+      samples.push({ ...reading, at: now() })
+      // A hidden page draws nothing; the tick draws it all when it is shown.
+      if (data && !document.hidden) draw()
     },
     setStreamLive: (isLive, since) => {
       if (isLive) {
@@ -560,15 +572,15 @@ export function createGraph({ chart: el, overlay, read, now, current, onState }:
         void load()
       } else {
         reconnected = false
-        streamDownAt = since ?? data?.readAt ?? now()
+        streamDownAt = since === null ? (data?.readAt ?? now()) : since + skew
         if (data) draw()
       }
     },
-    view: () => view,
     destroy: () => {
       destroyed = true
       clearInterval(ticking)
       clearTimeout(timer)
+      clearTimeout(retry)
       cancelAnimationFrame(coast)
       resize.disconnect()
       for (const [target, name, fn, options] of listeners) target.removeEventListener(name, fn, options)

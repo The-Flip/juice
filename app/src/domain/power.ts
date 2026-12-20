@@ -13,6 +13,15 @@ export const DAY = 24 * HOUR
 export const FIRST = Date.parse('2026-07-01T05:00:00Z')
 /** The closest the graph zooms. */
 export const SHORTEST = 2 * MINUTE
+/** The spans "•••" offers, by name. `null` is everything since July. */
+export const SPANS: readonly (readonly [string, number | null])[] = [
+  ['1 hour', HOUR],
+  ['6 hours', 6 * HOUR],
+  ['1 day', DAY],
+  ['1 week', 7 * DAY],
+  ['1 month', 30 * DAY],
+  ['All', null],
+]
 /** A strip's scale reaches this even when it draws less, so strips compare by eye. */
 export const STRIP_SOFT_MAX = 1900
 
@@ -75,10 +84,15 @@ export function readRange(view: View, now: number): { start: number; end: number
   return { start: Math.max(FIRST, view.from - margin), end: Math.min(now + SECOND, view.to + margin) }
 }
 
-/** Whether `have` lacks what `view` needs at `step`, so it has to be read again. */
-export function needsRead(have: Power | null, view: View, step: number): boolean {
+/**
+ * Whether `have` lacks what `view` needs at `step`, so it has to be read again.
+ * While `live`, also once the stream has added half a view to it: what the
+ * stream adds is redone every second, so it has to stay small.
+ */
+export function needsRead(have: Power | null, view: View, step: number, live = false): boolean {
   if (have === null || have.step !== step) return true
   const span = view.to - view.from
+  if (live && have.readAt < view.to - span / 2) return true
   const end = have.start + have.avg.length * step
   const wantFrom = Math.max(FIRST, view.from - span * 0.2)
   const wantTo = Math.min(have.readAt, view.to + span * 0.2)
@@ -93,22 +107,24 @@ export function needsRead(have: Power | null, view: View, step: number): boolean
 export function extend(power: Power, samples: readonly Sample[], until: number): Power {
   const index = (at: number) => Math.floor((at - power.start) / power.step)
   const first = power.avg.length
+  // A stretch read in the past ends before now: nothing the stream says is in it.
+  if (power.start + first * power.step < power.readAt - power.step) return power
   const last = index(until - 1)
   if (last < first) return power
   const avg = [...power.avg]
   const peak = [...power.peak]
   const status = power.status && [...power.status]
-  const sums = new Map<number, { total: number; count: number; peak: number | null; status: Status | null }>()
+  const sums = new Map<number, { total: number; count: number; peak: number | null; last: Sample }>()
   for (const sample of samples) {
     const i = index(sample.at)
     if (i < first) continue
-    const sum = sums.get(i) ?? { total: 0, count: 0, peak: null, status: null }
+    const sum = sums.get(i) ?? { total: 0, count: 0, peak: null, last: sample }
     if (sample.watts !== null) {
       sum.total += sample.watts
       sum.count += 1
       sum.peak = Math.max(sum.peak ?? sample.watts, sample.watts)
     }
-    sum.status = sample.status
+    sum.last = sample
     sums.set(i, sum)
   }
   // The stream says only what changed: until it does, what was last heard holds.
@@ -118,12 +134,11 @@ export function extend(power: Power, samples: readonly Sample[], until: number):
     if (sum) {
       avg[i] = sum.count ? sum.total / sum.count : null
       peak[i] = sum.peak
-      if (status) status[i] = sum.status
-      held = samples.findLast((s) => index(s.at) === i) ?? held
+      held = sum.last
     } else {
       avg[i] = peak[i] = held?.watts ?? null
-      if (status) status[i] = held?.status ?? null
     }
+    if (status) status[i] = held?.status ?? null
   }
   return { ...power, avg, peak, status }
 }
@@ -280,6 +295,11 @@ export function statusRuns(power: Power, view: View): StatusRun[] {
   return runs
 }
 
+/** Whether a view this wide shows events, and so whether to read them. */
+export function showsEvents(view: View): boolean {
+  return view.to - view.from < 3 * DAY
+}
+
 /** Something done to the game, said as the game's page says it. */
 export interface GraphEvent {
   at: number
@@ -297,7 +317,7 @@ export interface EventMark {
  * and closing of the museum.
  */
 export function eventMarks(events: readonly GraphEvent[], view: View, x: (at: number) => number, now: number): EventMark[] {
-  if (view.to - view.from >= 3 * DAY) return []
+  if (!showsEvents(view)) return []
   const groups: { x: number; texts: string[] }[] = []
   for (const event of [...events].sort((a, b) => a.at - b.at)) {
     if (event.at < view.from || event.at > Math.min(view.to, now)) continue

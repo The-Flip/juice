@@ -146,7 +146,7 @@ nobody measured.
 **Its own chunk.** ECharts and the graph load only on a page that shows one (a
 177 kB compressed chunk); the rest of the app grew by 1 kB. A chunk that fails
 to load, as in a tab left open across a deploy, says so in place of the graph.
-The controls are disabled until the drawing is ready, so a quick tap isn't
+The controls are disabled until that code has loaded, so a quick tap isn't
 lost.
 
 **Keyboard and screen reader.** The drawing is a canvas, which neither can
@@ -157,3 +157,20 @@ and minus zoom, and it says the time and watts showing.
 screens' tests stand the graph in with an empty region (`src/test-setup.ts`).
 Its arithmetic is in `src/domain/power.ts`, tested on its own, and what a
 person sees and does with it is in `e2e/power.spec.ts`.
+
+**What the stream adds is redone every second, so it stays small.** A read
+in the past is never extended; a live graph reads again once the stream has
+added half a view to it. Without that a page left live all day rebuilt hours
+of buckets every second, and a past day pinched in to seconds built millions.
+
+**One read at a time, and a failed one waits.** A live graph moves every
+second; a newer read replaced a slow one before it could fail, so a failure
+never showed and the server was asked again every second. Now a read at a
+step finishes, and a failed one is tried again after 2 s, 4, 8, up to 30,
+saying so meanwhile. Events that can't be read say so too, rather than look
+like nothing was done.
+
+**The server's clock.** The buckets are in the server's time and the stream's
+readings arrive in the browser's; a phone a few seconds out would put the live
+edge in the wrong bucket. The graph keeps the server's time, by how far apart
+the two were at the last read.

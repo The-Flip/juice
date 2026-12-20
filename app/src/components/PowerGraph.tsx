@@ -4,14 +4,11 @@ import { gameEventsPath, readGameEvents, readGamePower } from '@/api/power'
 import { EVENTS_KEY } from '@/api/events'
 import { useSession } from '@/api/me'
 import { recentEntries } from '@/domain/events'
-import { DAY, FIRST, type GraphEvent, dayOf, midnight } from '@/domain/power'
+import { DAY, FIRST, type GraphEvent, SPANS, dayOf, midnight } from '@/domain/power'
 import { useConnection, useFloor, useLastTickWhileDown } from '@/floor/store'
 import { useNow } from '@/lib/useNow'
 import { cn } from '@/lib/utils'
 import { type Graph, type GraphState, createGraph } from './powerChart'
-
-// The spans "•••" offers; the drawing module has the same list, loaded later.
-const SPAN_NAMES = ['1 hour', '6 hours', '1 day', '1 week', '1 month', 'All']
 
 /**
  * A game's power over time (docs/app-v2/power_graphs.md): live, a second a
@@ -33,7 +30,6 @@ export default function PowerGraph({ assetId, name }: { assetId: string; name: s
     const graph = createGraph({
       chart: chartRef.current,
       overlay: overlayRef.current,
-      label: name,
       read: (start, end, step) => readGamePower(client, assetId, start, end, step),
       now: () => Date.now(),
       current: () => {
@@ -47,14 +43,14 @@ export default function PowerGraph({ assetId, name }: { assetId: string; name: s
       graph.destroy()
       graphRef.current = null
     }
-  }, [assetId, name, client])
+  }, [assetId, client])
 
   // The stream's readings, as they come: it sends a game's only when they change.
   useEffect(
     () =>
       useFloor.subscribe((floor, before) => {
         const now = floor.live[assetId]
-        if (now && now !== before.live[assetId]) graphRef.current?.hear({ at: Date.now(), watts: now.draw_watts, status: now.status })
+        if (now && now !== before.live[assetId]) graphRef.current?.hear({ watts: now.draw_watts, status: now.status })
       }),
     [assetId],
   )
@@ -65,7 +61,7 @@ export default function PowerGraph({ assetId, name }: { assetId: string; name: s
   const ready = state !== null
   useEffect(() => graphRef.current?.setStreamLive(streaming, lastTick), [streaming, lastTick, ready])
 
-  const events = useGraphEvents(assetId, state?.day ?? null)
+  const { events, failed: eventsFailed } = useGraphEvents(assetId, state?.showsEvents ? state.day : null)
   useEffect(() => graphRef.current?.setEvents(events), [events, ready])
 
   const readout = state?.readout
@@ -79,7 +75,7 @@ export default function PowerGraph({ assetId, name }: { assetId: string; name: s
           disabled={!ready}
           aria-label={`${name}’s power over time`}
           min={FIRST}
-          max={now}
+          max={Math.max(now, state?.end ?? now)}
           value={state?.end ?? now}
           aria-valuetext={readout ? `${readout.when}, ${readout.watts}` : 'Reading…'}
           onKeyDown={(e) => {
@@ -96,6 +92,7 @@ export default function PowerGraph({ assetId, name }: { assetId: string; name: s
         <canvas ref={overlayRef} aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" />
       </div>
       {state?.problem && <p className="mt-1 text-destructive">{state.problem}</p>}
+      {eventsFailed && <p className="mt-1 text-destructive">Couldn’t read what was done to this game, so none of it is marked.</p>}
       <div className="mt-1 flex items-center justify-between gap-2">
         <p className="flex min-w-0 flex-col leading-tight">
           <span className="font-semibold tabular-nums">{readout?.when ?? 'Reading…'}</span>
@@ -130,7 +127,7 @@ export default function PowerGraph({ assetId, name }: { assetId: string; name: s
       <div id={panelId} hidden={!open} className="mt-2 space-y-2">
         <fieldset className="flex flex-wrap gap-1">
           <legend className="sr-only">How much to show</legend>
-          {['near', ...SPAN_NAMES].map((span) => (
+          {['near', ...SPANS.map(([n]) => n)].map((span) => (
             <button
               key={span}
               type="button"
@@ -153,7 +150,7 @@ export default function PowerGraph({ assetId, name }: { assetId: string; name: s
             aria-label="Go to a day"
             value={state?.day ?? ''}
             min={dayOf(FIRST)}
-            max={dayOf(now)}
+            max={dayOf(Math.max(now, state?.end ?? now))}
             onChange={(e) => e.target.value && graphRef.current?.goToDay(e.target.value)}
             className="min-h-11 min-w-0 flex-1 rounded-md border px-2"
           />
@@ -173,9 +170,10 @@ export default function PowerGraph({ assetId, name }: { assetId: string; name: s
 
 /**
  * The events around `day` (YYYY-MM-DD), said as the game's page says them, for
- * someone signed in; none for a visitor. Read again with the page's own list.
+ * someone signed in; none for a visitor, and none while the graph is too wide
+ * to show them (`day` null). Read again with the page's own list.
  */
-function useGraphEvents(assetId: string, day: string | null): readonly GraphEvent[] {
+function useGraphEvents(assetId: string, day: string | null): { events: readonly GraphEvent[]; failed: boolean } {
   const session = useSession()
   const me = session.data?.kind === 'signed_in' ? session.data.actor : null
   const signedIn = session.data?.kind === 'signed_in'
@@ -186,8 +184,9 @@ function useGraphEvents(assetId: string, day: string | null): readonly GraphEven
     queryFn: () => readGameEvents(path ?? ''),
     enabled: signedIn && path !== null,
   })
-  return useMemo(
+  const marks = useMemo(
     () => (events.data ? recentEntries(events.data.events, me, events.data.events.length).map((e) => ({ at: e.at, text: e.text })) : []),
     [events.data, me],
   )
+  return { events: marks, failed: events.isError }
 }

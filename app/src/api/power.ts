@@ -16,6 +16,8 @@ export function readGamePower(client: QueryClient, assetId: string, start: numbe
     queryFn: async () => fromMachinePower(await getJson<MachinePower>(path)),
     // The live edge comes from the stream; a stretch once read is kept as read.
     staleTime: Infinity,
+    // The graph tries again itself, more slowly, and says so meanwhile.
+    retry: false,
     gcTime: 60_000,
   })
 }
