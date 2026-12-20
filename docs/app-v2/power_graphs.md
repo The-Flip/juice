@@ -167,7 +167,9 @@ of buckets every second, and a past day pinched in to seconds built millions.
 second; a newer read replaced a slow one before it could fail, so a failure
 never showed and the server was asked again every second. Now a read at a
 step finishes, and a failed one is tried again after 2 s, 4, 8, up to 30,
-saying so meanwhile. Events that can't be read say so too, rather than look
+saying so meanwhile. A read the server never answers fails after 20 s, and
+one that lands checks the view again, since it may have moved past what was
+asked for. Events that can't be read say so too, rather than look
 like nothing was done.
 
 **The server's clock.** The buckets are in the server's time and the stream's

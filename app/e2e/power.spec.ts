@@ -116,3 +116,29 @@ test('signed in, events that can’t be read are said to be missing, not shown a
   await page.reload()
   await expect(graph(page).getByText('Couldn’t read what was done to this game, so none of it is marked.')).toBeVisible({ timeout: 15_000 })
 })
+
+test('moved again and again while a slow read is under way, it reads what is in view once that read lands', async ({ page }) => {
+  await page.route('**/api/v2/machines/M0021/power?**', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3000))
+    await route.fallback()
+  })
+  await page.goto('/m/M0021')
+  await expect(graph(page).getByText(/^\d+(\.\d)? k?W$/)).toBeVisible({ timeout: 10_000 })
+  await graph(page).getByRole('button', { name: 'More controls' }).click()
+  const earlier = graph(page).getByRole('button', { name: 'Earlier' })
+  // A person's taps: each after the last's read has started (a 90 ms pause), before it lands.
+  // Five, so the view is wholly outside what the first tap's read asked for.
+  for (let i = 0; i < 5; i++) {
+    await earlier.click()
+    await page.waitForTimeout(250)
+  }
+  await expect(graph(page).getByText('no reading')).toHaveCount(0, { timeout: 10_000 })
+  await expect(graph(page).getByText(/^\d+(\.\d)? k?W$/)).toBeVisible()
+})
+
+test('a read the server never answers fails after 20 s, rather than holding up the graph', async ({ page }) => {
+  test.setTimeout(60_000)
+  await page.route('**/api/v2/machines/M0021/power?**', () => {}) // never answered
+  await page.goto('/m/M0021')
+  await expect(graph(page).getByText(/Couldn’t read the graph .*Trying again in \d+ s/)).toBeVisible({ timeout: 30_000 })
+})

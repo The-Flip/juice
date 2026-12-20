@@ -314,6 +314,8 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
       const heard = current()
       samples = [...(heard ? [{ ...heard, at: got.readAt }] : []), ...samples.filter((s) => s.at > got.readAt)]
       draw()
+      // The view may have moved on while this read was under way, past what it asked for.
+      soon()
     } catch (error) {
       if (destroyed || reading !== asked) return
       reading = null
