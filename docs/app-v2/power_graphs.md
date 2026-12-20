@@ -176,3 +176,12 @@ like nothing was done.
 readings arrive in the browser's; a phone a few seconds out would put the live
 edge in the wrong bucket. The graph keeps the server's time, by how far apart
 the two were at the last read.
+
+## Decided after trying it on a phone (December 20)
+
+- **The scale refits on zooming out, and holds on zooming in or dragging.**
+  Refitting on every move made it jump about while zooming. It still grows
+  when a drag brings in a peak above the top, so the line never runs off it;
+  jumping somewhere (Live, a span, a day) refits.
+- **A gap between the plot and the status bar** (4 px), or a game drawing
+  0 W merges into a black Off bar.

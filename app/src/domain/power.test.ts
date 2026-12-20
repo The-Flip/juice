@@ -160,6 +160,13 @@ describe('scaleFor', () => {
     expect(scaleFor(power([100, 409]), view, { max: 1000, interval: 250 }, false)).toEqual({ max: 600, interval: 200 })
     expect(scaleFor(power([100, 200, 480, 90]), view, { max: 600, interval: 200 }, false)).toBeNull()
   })
+  it('holds while zooming in or dragging, so it doesn\u2019t jump about', () => {
+    const current = { max: 2000, interval: 500 }
+    expect(scaleFor(power([100, 200]), view, current, false, 'hold')).toBeNull()
+  })
+  it('still grows when held, rather than run the line off the top', () => {
+    expect(scaleFor(power([100, 2400]), view, { max: 2000, interval: 500 }, false, 'hold')).toEqual({ max: 3000, interval: 1000 })
+  })
   it('is 1900 W for a strip that draws less, so strips compare by eye', () => {
     expect(scaleFor(power([100, 200]), view, null, true)).toEqual({ max: 1900, interval: 500 })
     expect(scaleFor(power([2100]), view, null, true)?.max).toBeGreaterThan(2100)

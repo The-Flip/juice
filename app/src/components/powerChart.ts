@@ -94,7 +94,9 @@ const LEFT = 46
 const RIGHT = 10
 const TOP = 8
 const BAR = 8
-const LANES = BAR + 2
+// Between the plot's 0 W and the bar, or a game drawing nothing merges into an Off bar.
+const GAP = 4
+const LANES = GAP + BAR + 2
 const LABELS = 22
 
 const css = (value: string) => {
@@ -199,9 +201,11 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
     paint()
   }
 
+  // Zooming out refits the scale; zooming in or dragging holds it, or it jumps about.
+  let scaleMode: 'fit' | 'hold' = 'fit'
   function rescale() {
     if (shown === null) return
-    const next = scaleFor(shown, view, scale, false)
+    const next = scaleFor(shown, view, scale, false, scaleMode)
     if (next === null) return
     scale = next
     chart.setOption({ yAxis: { max: next.max, interval: next.interval } })
@@ -227,7 +231,7 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
         const x0 = Math.max(LEFT, xOf(run.from))
         const x1 = Math.min(right, xOf(run.to))
         pen.fillStyle = css(statusColour(run.status))
-        pen.fillRect(x0, bottom + 1, Math.max(0.5, x1 - x0), BAR)
+        pen.fillRect(x0, bottom + GAP, Math.max(0.5, x1 - x0), BAR)
       }
     }
     pen.font = '12px system-ui, sans-serif'
@@ -333,8 +337,13 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
     timer = setTimeout(() => void load(), 90)
   }
 
-  /** Move the graph. `quiet`: ECharts already has. */
-  function show(from: number, to: number, quiet = false) {
+  /**
+   * Move the graph. `quiet`: ECharts already has. `scaling`: how the scale
+   * takes it; by default, as a zoom out (fit) or a zoom in or drag (hold);
+   * 'same' for time passing.
+   */
+  function show(from: number, to: number, quiet = false, scaling?: 'fit' | 'hold' | 'same') {
+    const before = span()
     const end = now()
     const s = Math.min(Math.max(to - from, SHORTEST), end - FIRST)
     if (to >= end - s * 0.01) to = end
@@ -346,6 +355,8 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
     }
     live = to >= end - 1000
     view = { from, to }
+    if (scaling === undefined) scaleMode = span() > before * 1.001 ? 'fit' : 'hold'
+    else if (scaling !== 'same') scaleMode = scaling
     if (!quiet) chart.dispatchAction({ type: 'dataZoom', startValue: from, endValue: to }, { silent: true })
     if (cursor && 'at' in cursor && cursorAt() === null) cursor = null
     rescale()
@@ -506,7 +517,7 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
   const resize = new ResizeObserver(() => {
     const close = live && Math.abs(span() / near() - 1) < 0.5
     chart.resize()
-    if (close) show(now() - near(), now())
+    if (close) show(now() - near(), now(), false, 'same')
     else paint()
     soon()
   })
@@ -516,7 +527,7 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
   const ticking = setInterval(() => {
     if (document.hidden || touch) return
     chart.setOption({ xAxis: { max: now() } })
-    if (live) show(now() - span(), now())
+    if (live) show(now() - span(), now(), false, 'same')
     else chart.dispatchAction({ type: 'dataZoom', startValue: view.from, endValue: view.to }, { silent: true })
     if (data) draw()
   }, 1000)
@@ -539,18 +550,18 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
       cancelAnimationFrame(coast)
       const s = (live && cursor === null) || span() > DAY ? near() : span()
       cursor = null
-      show(now() - s, now())
+      show(now() - s, now(), false, 'fit')
     },
     showSpan: (name) => {
       const s = name === 'near' ? near() : (SPANS.find(([n]) => n === name)?.[1] ?? now() - FIRST)
       const mid = cursorAt() ?? (view.from + view.to) / 2
-      if (live) show(now() - s, now())
-      else show(mid - s / 2, mid + s / 2)
+      if (live) show(now() - s, now(), false, 'fit')
+      else show(mid - s / 2, mid + s / 2, false, 'fit')
     },
     goToDay: (day) => {
       cursor = null
       const start = midnight(day)
-      show(start, Math.min(start + DAY, now()))
+      show(start, Math.min(start + DAY, now()), false, 'fit')
     },
     key: (key) => {
       const act = keys[key]

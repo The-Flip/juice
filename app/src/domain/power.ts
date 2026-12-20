@@ -245,10 +245,12 @@ export interface Scale {
 }
 
 /**
- * The scale for what is in view, or null to keep `current`: a live graph
- * doesn't jump while what it shows still fills most of its height.
+ * The scale for what is in view, or null to keep `current`. `fit` (after
+ * zooming out, and as a live graph moves) fits what is in view, but doesn't
+ * jump while that still fills most of the height; `hold` (zooming in,
+ * dragging) keeps the scale unless the line would run off the top.
  */
-export function scaleFor(power: Power, view: View, current: Scale | null, strip: boolean): Scale | null {
+export function scaleFor(power: Power, view: View, current: Scale | null, strip: boolean, mode: 'fit' | 'hold' = 'fit'): Scale | null {
   const from = Math.max(0, Math.floor((view.from - power.start) / power.step))
   const to = Math.min(power.avg.length, Math.ceil((view.to - power.start) / power.step))
   let most = 0
@@ -260,7 +262,7 @@ export function scaleFor(power: Power, view: View, current: Scale | null, strip:
     const room = Math.max(10, most * 1.06)
     const interval = roundUp(room / 4)
     scale = { max: Math.ceil(room / interval) * interval, interval }
-    if (!strip && current && scale.max <= current.max && scale.max >= current.max * 0.75) return null
+    if (!strip && current && scale.max <= current.max && (mode === 'hold' || scale.max >= current.max * 0.75)) return null
   }
   return current && scale.max === current.max && scale.interval === current.interval ? null : scale
 }
