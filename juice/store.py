@@ -326,6 +326,17 @@ CREATE TABLE IF NOT EXISTS calibration_samples (
 _LOCAL_TZ_NAME = "America/Chicago"
 
 
+def _naive_utc(ts: datetime) -> datetime:
+    """`ts` as `readings.ts` stores it, for comparing the two in SQL.
+
+    Against a timezone-aware value -- an aware parameter, or SQL's `now()` --
+    DuckDB casts the *column*, and then cannot use its per-block min/max to skip
+    old readings: every query reads the whole table. On 425M rows that was 2 s a
+    query, enough to hold the event loop for 20 s at each start.
+    """
+    return ts if ts.tzinfo is None else ts.astimezone(UTC).replace(tzinfo=None)
+
+
 def _local_hour(ts: datetime, local_tz: ZoneInfo) -> datetime:
     """Truncate an aware timestamp to its naive local wall-clock hour."""
     return ts.astimezone(local_tz).replace(minute=0, second=0, microsecond=0, tzinfo=None)
@@ -1455,6 +1466,10 @@ class Store:
         # is the one thing that is definitely untrue.
         try:
             c.execute("CHECKPOINT")
+        except duckdb.TransactionException:
+            # Usual with a tap committing several times a second, and harmless:
+            # DuckDB checkpoints by itself after 16 MB of log, which frees them.
+            log.info("prune: a write was in flight; the next automatic checkpoint frees the blocks")
         except Exception:
             log.warning("prune: CHECKPOINT failed; freed blocks stay unreclaimed", exc_info=True)
         log.info("pruned %d raw readings older than %s", deleted, before)
@@ -2180,7 +2195,7 @@ class Store:
             GROUP BY 1
             HAVING count(*) >= ?
             """,
-            [lower, upper, BASELINE_QUANTILE, min_minutes],
+            [_naive_utc(lower), _naive_utc(upper), BASELINE_QUANTILE, min_minutes],
         ).fetchall()
         result = {int(mid): float(b) for mid, b, _mins in rows}
         for machine_id, baseline in result.items():
@@ -2231,10 +2246,10 @@ class Store:
         rows = self._conn.execute(
             """
             SELECT watts FROM readings
-            WHERE plug_id = ? AND ts >= (now() - INTERVAL (?) SECOND)
+            WHERE plug_id = ? AND ts >= ?
             ORDER BY ts
             """,
-            [plug_id, seconds],
+            [plug_id, _naive_utc(datetime.now(UTC) - timedelta(seconds=seconds))],
         ).fetchall()
         return [r[0] for r in rows]
 
@@ -2250,7 +2265,7 @@ class Store:
         """
         rows = self._require_conn(conn).execute(
             "SELECT epoch(ts), watts FROM readings WHERE plug_id = ? AND ts >= ? ORDER BY ts",
-            [plug_id, since],
+            [plug_id, _naive_utc(since)],
         )
         return rows.fetchall()
 
@@ -2271,16 +2286,20 @@ class Store:
         NOT an on/relay signal: relay state isn't persisted, so on-ness must come
         from a live reading, not history.
         """
+        # Both scans stop at the cutoff: an outlet that qualifies has a reading
+        # after it, so its latest is there too.
+        cutoff = _naive_utc(datetime.now(UTC) - timedelta(seconds=recent_seconds))
         rows = self._conn.execute(
             """
             WITH recent_power AS (
                 SELECT DISTINCT plug_id
                 FROM readings
-                WHERE ts >= (now() - INTERVAL (?) SECOND)
+                WHERE ts >= ?
                   AND (watts IS NULL OR watts > 0)
             ), latest AS (
                 SELECT plug_id, MAX(ts) AS max_ts
                 FROM readings
+                WHERE ts >= ?
                 GROUP BY plug_id
             )
             SELECT
@@ -2303,7 +2322,7 @@ class Store:
               )
             ORDER BY p.plug_id
             """,
-            [recent_seconds],
+            [cutoff, cutoff],
         ).fetchall()
         return [(int(pid), did, alias, drawing) for pid, did, alias, drawing in rows]
 
@@ -2981,7 +3000,7 @@ class Store:
                 floor = first_full.replace(tzinfo=UTC)
                 if window_start < floor:
                     window_start = floor
-        warmup_start = window_start - _PLAY_HOURS_WARMUP
+        warmup_start = _naive_utc(window_start - _PLAY_HOURS_WARMUP)
 
         play_seconds: dict[tuple[int, datetime], float] = defaultdict(float)
         on_seconds: dict[tuple[int, datetime], float] = defaultdict(float)
@@ -3154,7 +3173,7 @@ class Store:
             # Pull a warmup lead-in to prime the classifier; attribution is capped
             # to the interval by `_bucket_play_on` (>= assigned_from) and the query
             # (< assigned_until).
-            warmup_start = assigned_from - _PLAY_HOURS_WARMUP
+            warmup_start = _naive_utc(assigned_from - _PLAY_HOURS_WARMUP)
             if assigned_until is None:
                 rows = c.execute(
                     "SELECT ts, watts FROM readings WHERE plug_id = ? AND ts >= ? ORDER BY ts",
@@ -3164,7 +3183,7 @@ class Store:
                 rows = c.execute(
                     "SELECT ts, watts FROM readings "
                     "WHERE plug_id = ? AND ts >= ? AND ts < ? ORDER BY ts",
-                    [plug_id, warmup_start, assigned_until],
+                    [plug_id, warmup_start, _naive_utc(assigned_until)],
                 ).fetchall()
             self._bucket_play_on(
                 rows, int(machine_id), cal, assigned_from, play_seconds, on_seconds

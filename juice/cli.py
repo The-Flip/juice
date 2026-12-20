@@ -69,6 +69,7 @@ def overload_report(db: str, days: int, max_gap: float | None) -> None:
         names = {mid: (asset, name) for mid, asset, name in _machine_index(store)}
         click.echo(f"Armed machines (>= baseline history): {len(baselines)}")
 
+        since = (datetime.now(UTC) - timedelta(days=days)).replace(tzinfo=None)
         episodes: list[dict] = []
         for machine_id, baseline in baselines.items():
             rows = store._conn.execute(
@@ -80,10 +81,10 @@ def overload_report(db: str, days: int, max_gap: float | None) -> None:
                  AND r.ts >= a.assigned_from
                  AND (a.assigned_until IS NULL OR r.ts < a.assigned_until)
                 WHERE a.machine_id = ? AND r.watts IS NOT NULL
-                  AND r.ts >= (now() - INTERVAL (?) DAY)
+                  AND r.ts >= ?
                 ORDER BY r.ts
                 """,
-                [machine_id, days],
+                [machine_id, since],
             ).fetchall()
 
             win = OverloadWindow() if max_gap is None else OverloadWindow(max_gap_seconds=max_gap)
