@@ -19,7 +19,7 @@ Two things follow from the design docs rather than from convenience:
 
 from __future__ import annotations
 
-from datetime import UTC
+from datetime import UTC, datetime
 from typing import Any
 
 import msgspec
@@ -322,9 +322,23 @@ async def handle_power_events(request: web.Request) -> web.Response:
         if not resolve_asset(state, asset_id).found and asset_id not in state.flipfix_machines:
             return errors.error(404, errors.UNKNOWN_MACHINE, f"no machine with asset id {asset_id}")
 
+    # A stretch of time, for a graph's events.
+    bounds: dict[str, datetime | None] = {}
+    for key in ("since", "until"):
+        text = request.query.get(key)
+        try:
+            moment = None if text is None else datetime.fromisoformat(text)
+        except ValueError:
+            moment = None
+        if text is not None and (moment is None or moment.tzinfo is None):
+            return errors.error(
+                400, errors.BAD_REQUEST, f"'{key}' must be an ISO 8601 time with its offset"
+            )
+        bounds[key] = None if moment is None else moment.astimezone(UTC).replace(tzinfo=None)
+
     # By machine, not by its outlet: a machine moved onto an outlet would
     # otherwise show what was done to the machine there before it.
-    rows = store.recent_power_events(limit=limit, before=before_id, asset_id=asset_id)
+    rows = store.recent_power_events(limit=limit, before=before_id, asset_id=asset_id, **bounds)
     events = [
         {
             "event_id": r["event_id"],

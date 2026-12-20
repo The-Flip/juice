@@ -608,6 +608,50 @@ class StripNameEdit(Wire):
     name: str
 
 
+# --- GET /api/v2/machines/{asset_id}/power and /strips/{device_id}/power ----
+
+
+class PowerFrame(Wire):
+    """The buckets every array is in. Bucket `i` begins `i * step` seconds
+    after `start`; the arrays end at the bucket `now` is in."""
+
+    start: str
+    step: int
+    now: str
+    # Before this, buckets of an hour or more come from hourly figures, with
+    # no status, and shorter ones are empty. Null until there is any detail.
+    detailed_from: str | None
+
+
+class MachinePower(PowerFrame):
+    """A game's power, across every outlet it has been on."""
+
+    asset_id: str
+    # Null where there was no reading.
+    avg_watts: list[float | None]
+    peak_watts: list[float | None]
+    # What most of the bucket was, or, for half a day or more, what most of
+    # its time on was. `unreachable` where juice couldn't hear the outlet; null
+    # where there is no status to say (hourly figures, or no outlet then).
+    status: list[Status | None]
+
+
+class OutletPower(Wire):
+    """One outlet on a strip, whatever game it had."""
+
+    plug_id: int
+    outlet: int | None
+    alias: str
+    machine: OutletMachine | None
+    avg_watts: list[float | None]
+    peak_watts: list[float | None]
+
+
+class StripPower(PowerFrame):
+    device_id: str
+    outlets: list[OutletPower]
+
+
 # --- GET /api/v2/power-events: the audit log (signed in only) ---------------
 
 
@@ -757,6 +801,7 @@ RESPONSES: dict[str, Any] = {
     "GET /api/v2/me": Me,
     "GET /api/v2/machines": MachineList,
     "GET /api/v2/machines/{asset_id}": Machine,
+    "GET /api/v2/machines/{asset_id}/power": MachinePower,
     "GET /api/v2/floor-map": FloorMap,
     "GET /api/v2/infrastructure": InfrastructureList,
     "GET /api/v2/stream": StreamFrame,
@@ -779,6 +824,7 @@ RESPONSES: dict[str, Any] = {
     "GET /api/v2/outlets/{plug_id}": Outlet,
     "GET /api/v2/strips": StripList,
     "GET /api/v2/strips/{device_id}": Strip,
+    "GET /api/v2/strips/{device_id}/power": StripPower,
     # 200, the strip as it now stands.
     "PUT /api/v2/strips/{device_id}/name": Strip,
     "GET /api/v2/power-events": PowerEventList,

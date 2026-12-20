@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -123,10 +123,21 @@ async def test_startup_and_the_periodic_work(watched: Watched) -> None:
 NOT_PAGES = {"/api/v2/ingest", "/api/v2/stream", "/api/events", "/login", "/logout", "/api/backup"}
 
 # What a route can't be asked without. Bare, it would answer 400 and read nothing.
-NEEDS = {"/api/v2/operations/preview": "?kind=all_off"}
+_DAY = "?start=2026-12-01T06:00:00Z&end=2026-12-02T06:00:00Z"
+NEEDS = {
+    "/api/v2/operations/preview": "?kind=all_off",
+    "/api/v2/machines/{asset_id}/power": _DAY + "&step=60",
+    "/api/v2/strips/{device_id}/power": _DAY + "&step=60",
+}
 
 # The widest a route will serve, where the default is narrower.
 WIDEST = [
+    # The graphs' widest by the second, the last day by the minute, and all of
+    # it by the day.
+    "/api/v2/machines/{asset_id}/power?start={recent}&end={now}&step=30",
+    "/api/v2/strips/{device_id}/power?start={recent}&end={now}&step=30",
+    "/api/v2/machines/{asset_id}/power?start={day}&end={now}&step=60",
+    "/api/v2/strips/{device_id}/power?start=2026-07-01T05:00:00Z&end={now}&step=86400",
     "/api/machines/{plug_id}/readings?hours=168",
     "/api/v2/metrics/energy?window=365d",
     "/api/v2/metrics/play-hours?window=365d",
@@ -134,6 +145,10 @@ WIDEST = [
     "/api/v2/metrics/cost?window=365d",
     "/api/v2/metrics/peaks?window=365d",
 ]
+
+
+def _z(ts: datetime) -> str:
+    return ts.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _pages(app: web.Application) -> list[str]:
@@ -155,6 +170,9 @@ async def test_every_page(watched: Watched) -> None:
         "id": next(iter(state.circuits)),
         "mac": store.list_air_sensors()[0]["mac"],
         "tail": "anything",
+        "now": _z(datetime.now(UTC)),
+        "day": _z(datetime.now(UTC) - timedelta(days=1)),
+        "recent": _z(datetime.now(UTC) - timedelta(hours=50)),
     }
     app = create_app(state, store, dev_auth=True, tap_control=TapControl())
     wide: dict[str, list[str]] = {}
