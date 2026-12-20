@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 
 from aiohttp import web
 
+from juice import perf
 from juice.api.v2.infrastructure import WATCH_INTERVAL_S as INFRASTRUCTURE_WATCH_INTERVAL_S
 from juice.api.v2.infrastructure import watch_infrastructure
 from juice.app_files import APP_DIST, V1, add_app_routes, add_v1_redirects
@@ -3262,7 +3263,10 @@ def create_app(
     # precisely because nothing else is writing either.
     app["rollups"] = rollups
 
-    # Outermost middleware (registered first) so it compresses the final body,
+    # First of all, so it times everything below it.
+    app.middlewares.append(perf.timing_middleware)
+
+    # Outermost but for the timing, so it compresses the final body,
     # including responses produced by the auth middleware.
     app.middlewares.append(compress_middleware)
 

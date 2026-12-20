@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from juice import calibration_labels
+from juice import calibration_labels, perf
 from juice.api.v2 import tap_wire as wire
 from juice.commands import ATTEMPT_BUDGET_S
 from juice.floor_state import FloorState, publish
@@ -617,6 +617,7 @@ class GapMeter:
 
     def observe(self, rows: list[list], now: datetime) -> None:
         self.frames += 1
+        longest: float | None = None
         for row in rows:
             try:
                 key = (str(row[_IDX["device_id"]]), str(row[_IDX["child_id"]]))
@@ -632,8 +633,11 @@ class GapMeter:
                 continue
             gap = (now - seen_at).total_seconds()
             self._gaps.append(gap)
+            longest = gap if longest is None else max(longest, gap)
             if gap > MAX_GAP_S:
                 self.over_bound += 1
+        if longest is not None:
+            perf.record("live_gap", longest)
 
     def describe(self) -> str:
         if not self._gaps:
@@ -1192,6 +1196,8 @@ class TapControl:
             raise TimeoutError(f"tap {owner}: {type(exc).__name__}: {exc}") from exc
         finally:
             self._pending.pop(command_id, None)
+            # An answer that never came counts as the wait the operator had.
+            perf.record("command", time.monotonic() - started)
 
         elapsed_ms = (time.monotonic() - started) * 1000
         self._latency_ms.append(elapsed_ms)

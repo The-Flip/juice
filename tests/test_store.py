@@ -49,6 +49,7 @@ class TestOpen:
                 "raw_prune_mark",
                 "floor_room",
                 "floor_places",
+                "perf_hourly",
             }
 
 

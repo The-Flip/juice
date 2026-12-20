@@ -275,6 +275,21 @@ CREATE TABLE IF NOT EXISTS raw_prune_mark (
     pruned_before TIMESTAMP NOT NULL
 );
 
+-- What juice measured about its own speed (juice/perf.py): per hour and server
+-- start, how many, their sum, the largest, and how many fell in each of
+-- `perf.EDGES`' buckets. `detail` is the route of a request, '' otherwise.
+CREATE TABLE IF NOT EXISTS perf_hourly (
+    hour_ts    TIMESTAMP NOT NULL,
+    started_at TIMESTAMP NOT NULL,
+    measure    VARCHAR   NOT NULL,
+    detail     VARCHAR   NOT NULL,
+    n          BIGINT    NOT NULL,
+    total      DOUBLE    NOT NULL,
+    peak       DOUBLE    NOT NULL,
+    buckets    BIGINT[]  NOT NULL,
+    PRIMARY KEY (hour_ts, started_at, measure, detail)
+);
+
 -- Where every game stands in the room (juice/floor_layout.py). Keyed by
 -- FlipFix asset id, not machine_id: the map includes games juice has no outlet
 -- for, which have no `machines` row. One spot, one game.
@@ -3259,6 +3274,20 @@ class Store:
             .fetchone()
         )
         return row is not None
+
+    def save_perf(
+        self, rows: list[tuple], forget_before: datetime, conn: duckdb.DuckDBPyConnection
+    ) -> None:
+        """Write `perf.Recorder.rows()`, each replacing its earlier self."""
+        with self._tx(conn):
+            conn.executemany(
+                "INSERT INTO perf_hourly VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (hour_ts, started_at, measure, detail) DO UPDATE SET "
+                "n = excluded.n, total = excluded.total, peak = excluded.peak, "
+                "buckets = excluded.buckets",
+                rows,
+            )
+            conn.execute("DELETE FROM perf_hourly WHERE hour_ts < ?", [_naive_utc(forget_before)])
 
     def mark_migration(self, name: str, conn: duckdb.DuckDBPyConnection | None = None) -> None:
         """Record a one-off data migration as applied (idempotent)."""

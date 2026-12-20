@@ -450,6 +450,7 @@ async def _serve(
     )
     from juice.floor_state import FloorState
     from juice.loopwatch import stall_monitor
+    from juice.perf import perf_loop
     from juice.retention import retention_loop
     from juice.rollups import RollupWorker, rollup_loop
     from juice.server import SEED_CALIBRATIONS, start_server
@@ -487,6 +488,7 @@ async def _serve(
                 rollup_loop(store, rollups, floor_state),
                 retention_loop(store, retention_days),
                 stall_monitor(),
+                perf_loop(store, rollups),
             ]
             if all(qingping):
                 tasks.append(_air_loop(qingping[0], qingping[1], store))  # type: ignore[arg-type]
@@ -540,6 +542,41 @@ def prune_cmd(db: str, days: int | None, dry_run: bool) -> None:
             return
         deleted = store.prune_readings(cutoff)
         click.echo(f"Deleted {deleted} readings older than {cutoff}.")
+
+
+@cli.command("perf-report")
+@click.option("--db", type=click.Path(exists=True, dir_okay=False), help="DuckDB file path.")
+@click.option(
+    "--tables",
+    type=click.Path(file_okay=False),
+    help="A folder of an archive's tables, such as data/archive/tables/2026-12.",
+)
+@click.option("--hours", default=24, type=click.IntRange(min=1), help="How far back to judge.")
+def perf_report(db: str | None, tables: str | None, hours: int) -> None:
+    """Compare juice's own speed measurements with the limits (juice/perf.py).
+
+    Exits 0 when all is well, 1 when a limit is broken, and 2 when measurements
+    are missing or old, so that silence is never taken for health.
+    """
+    from pathlib import Path
+
+    import duckdb
+
+    from juice import perf
+
+    if (db is None) == (tables is None):
+        raise click.UsageError("give one of --db and --tables")
+    try:
+        if tables is not None:
+            rows = perf.read_rows(str(Path(tables) / "perf_hourly.parquet"), parquet=True)
+        else:
+            rows = perf.read_rows(str(db), parquet=False)
+    except duckdb.Error as exc:
+        click.echo(f"NOT MEASURED: {str(exc).splitlines()[0]}")
+        raise SystemExit(2) from None
+    result = perf.report(rows, datetime.now(UTC).replace(tzinfo=None), hours)
+    click.echo(str(result))
+    raise SystemExit(result.exit_code)
 
 
 @cli.command("tui")
