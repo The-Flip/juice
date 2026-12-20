@@ -181,7 +181,9 @@ the two were at the last read.
 
 - **The scale refits on zooming out, and holds on zooming in or dragging.**
   Refitting on every move made it jump about while zooming. It still grows
-  when a drag brings in a peak above the top, so the line never runs off it;
-  jumping somewhere (Live, a span, a day) refits.
+  when a drag brings in a peak above the top, so the line never runs off it.
+  A span or a day refits, once its read lands. **Live never changes the
+  scale**: neither pressing it nor time passing, except to keep the line on
+  the graph.
 - **A gap between the plot and the status bar** (4 px), or a game drawing
   0 W merges into a black Off bar.

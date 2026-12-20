@@ -178,7 +178,8 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
     })
   }
 
-  function draw() {
+  /** `read`: a read just landed, the one a zoom out may be waiting on to fit. */
+  function draw(read = false) {
     if (data === null) return
     shown = extend(data, samples, Math.max(data.readAt, streamDownAt ?? now()))
     const { start, step } = shown
@@ -196,16 +197,19 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
         },
       ],
     })
-    rescale()
+    rescale(read && fitOnRead ? 'fit' : 'hold')
+    if (read) fitOnRead = false
     tell()
     paint()
   }
 
-  // Zooming out refits the scale; zooming in or dragging holds it, or it jumps about.
-  let scaleMode: 'fit' | 'hold' = 'fit'
-  function rescale() {
+  // Zooming out, or a jump to a span or a day, fits the scale, again when the
+  // read for it lands; anything else holds it (growing only to keep the line
+  // on the graph): zooming in, dragging, Live, and time passing.
+  let fitOnRead = true
+  function rescale(mode: 'fit' | 'hold') {
     if (shown === null) return
-    const next = scaleFor(shown, view, scale, false, scaleMode)
+    const next = scaleFor(shown, view, scale, false, mode)
     if (next === null) return
     scale = next
     chart.setOption({ yAxis: { max: next.max, interval: next.interval } })
@@ -317,7 +321,7 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
       }
       const heard = current()
       samples = [...(heard ? [{ ...heard, at: got.readAt }] : []), ...samples.filter((s) => s.at > got.readAt)]
-      draw()
+      draw(true)
       // The view may have moved on while this read was under way, past what it asked for.
       soon()
     } catch (error) {
@@ -339,10 +343,9 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
 
   /**
    * Move the graph. `quiet`: ECharts already has. `scaling`: how the scale
-   * takes it; by default, as a zoom out (fit) or a zoom in or drag (hold);
-   * 'same' for time passing.
+   * takes it; by default, as a zoom out (fit) or a zoom in or drag (hold).
    */
-  function show(from: number, to: number, quiet = false, scaling?: 'fit' | 'hold' | 'same') {
+  function show(from: number, to: number, quiet = false, scaling?: 'fit' | 'hold') {
     const before = span()
     const end = now()
     const s = Math.min(Math.max(to - from, SHORTEST), end - FIRST)
@@ -355,11 +358,11 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
     }
     live = to >= end - 1000
     view = { from, to }
-    if (scaling === undefined) scaleMode = span() > before * 1.001 ? 'fit' : 'hold'
-    else if (scaling !== 'same') scaleMode = scaling
+    const mode = scaling ?? (span() > before * 1.001 ? 'fit' : 'hold')
+    fitOnRead = mode === 'fit'
     if (!quiet) chart.dispatchAction({ type: 'dataZoom', startValue: from, endValue: to }, { silent: true })
     if (cursor && 'at' in cursor && cursorAt() === null) cursor = null
-    rescale()
+    rescale(mode)
     tell()
     paint()
     soon()
@@ -517,7 +520,7 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
   const resize = new ResizeObserver(() => {
     const close = live && Math.abs(span() / near() - 1) < 0.5
     chart.resize()
-    if (close) show(now() - near(), now(), false, 'same')
+    if (close) show(now() - near(), now(), false, 'hold')
     else paint()
     soon()
   })
@@ -527,7 +530,7 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
   const ticking = setInterval(() => {
     if (document.hidden || touch) return
     chart.setOption({ xAxis: { max: now() } })
-    if (live) show(now() - span(), now(), false, 'same')
+    if (live) show(now() - span(), now(), false, 'hold')
     else chart.dispatchAction({ type: 'dataZoom', startValue: view.from, endValue: view.to }, { silent: true })
     if (data) draw()
   }, 1000)
@@ -550,7 +553,7 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
       cancelAnimationFrame(coast)
       const s = (live && cursor === null) || span() > DAY ? near() : span()
       cursor = null
-      show(now() - s, now(), false, 'fit')
+      show(now() - s, now(), false, 'hold')
     },
     showSpan: (name) => {
       const s = name === 'near' ? near() : (SPANS.find(([n]) => n === name)?.[1] ?? now() - FIRST)
