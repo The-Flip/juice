@@ -83,6 +83,16 @@ why the token is a credential.
   `data/backups/` and verifies it opens. `make backup DAYS=2` keeps only the
   last two days of raw readings (everything else whole): use it to diagnose
   assignments or the roster, since a full copy is many GB.
+  Full copies only with the museum closed: one froze production for 38 s on
+  2026-12-20, since the copy is staged on the volume the live database writes to.
+- `make archive` → `scripts/archive-readings.py`: keeps every raw reading in
+  `data/archive/readings-YYYY-MM.parquet` (UTC months), with the other tables
+  beside them. Run it nightly: it pulls the days since the last run, adds what
+  is new, checks the result against juice's own hourly counts, and deletes the
+  backup it pulled. It refuses a catch-up of more than 7 days unless told
+  `DAYS=N`, and `FROM=data/backups/juice-<ts>.duckdb` archives a backup already
+  here. juice does not know about the archive: if this stops for longer than
+  `JUICE_RAW_RETENTION_DAYS`, production prunes readings nobody has saved.
 - `make pull-prod` → `scripts/sync-prod-to-dev.sh`: pulls and replaces the
   local dev `juice.duckdb` (keeping `juice.duckdb.bak`). Refuses to overwrite
   a DB held open by a local `juice serve` unless `--force`.

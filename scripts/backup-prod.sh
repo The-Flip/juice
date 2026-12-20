@@ -27,7 +27,9 @@ mkdir -p data/backups
 out="data/backups/juice-$(date -u +%Y%m%dT%H%M%SZ).duckdb"
 
 echo "Pulling backup from ${JUICE_PROD_URL}/api/backup${query} ..."
-curl -fSL \
+# Give up on a transfer that has stalled, but not on a slow one. Nothing arrives
+# until the server has made its copy, which took 150 s for 5.4 GB.
+curl -fSL --speed-limit 1 --speed-time 600 \
   -H "Authorization: Bearer ${JUICE_BACKUP_TOKEN}" \
   "${JUICE_PROD_URL%/}/api/backup${query}" \
   -o "$out"

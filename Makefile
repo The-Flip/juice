@@ -1,4 +1,4 @@
-.PHONY: help test test-js e2e check lint format typecheck quality precommit serve backup pull-prod deploy-tap
+.PHONY: help test test-js e2e check lint format typecheck quality precommit serve backup archive pull-prod deploy-tap
 
 # scripts/deploy-tap.sh: HOST is a deploy/tap/<HOST>.toml, ACTION one of
 # install|restart|stop|status|logs|pull (DAYS=... for pull).
@@ -19,6 +19,7 @@ help:
 	@echo "  make precommit  - Run pre-commit hooks"
 	@echo "  make serve      - Start the juice server"
 	@echo "  make backup     - Pull a prod DB backup to data/backups/ (DAYS=N: last N days of readings)"
+	@echo "  make archive    - Add new prod readings to the monthly files in data/archive/ (DAYS=N or FROM=backup)"
 	@echo "  make pull-prod  - Refresh the local dev DB from production"
 	@echo "  make deploy-tap - Install/update tap on a museum box (HOST=bumper ACTION=install)"
 	@echo ""
@@ -59,6 +60,9 @@ serve:
 
 backup:
 	./scripts/backup-prod.sh $(DAYS)
+
+archive:
+	uv run python scripts/archive-readings.py $(if $(FROM),--from "$(FROM)") $(if $(DAYS),--days $(DAYS))
 
 pull-prod:
 	./scripts/sync-prod-to-dev.sh
