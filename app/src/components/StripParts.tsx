@@ -83,8 +83,8 @@ export function StripsNotShown({ session }: { session: Session | undefined }) {
 /** One outlet in the strip's list: its number in its game's status colour, what is on it, and what it draws. */
 /**
  * An outlet in its strip's list. `graph`, on the strip's own page: its colour
- * on the graph, and what it drew at the moment the graph shows when that
- * isn't now (`then`, undefined while live).
+ * on the graph, and what it drew as the graph shows it when that isn't now
+ * (`then`, at a moment or the view's average; undefined while live).
  */
 export function OutletRow({
   outlet,
@@ -93,7 +93,7 @@ export function OutletRow({
 }: {
   outlet: Outlet
   onOpen: () => void
-  graph?: { colour: string; then: number | null | undefined }
+  graph?: { colour: string; then: { watts: number | null; shown: 'moment' | 'average' } | undefined }
 }) {
   const now = useOutletNow(outlet)
   const game = outlet.machine
@@ -128,8 +128,8 @@ export function OutletRow({
       </span>
       {graph?.then !== undefined ? (
         <span className="flex shrink-0 flex-col items-end text-sm tabular-nums">
-          <span>{outletThenText(graph.then)}</span>
-          <span className="text-muted-foreground">then</span>
+          <span>{outletThenText(graph.then.watts, graph.then.shown).watts}</span>
+          <span className="text-muted-foreground">{outletThenText(graph.then.watts, graph.then.shown).note}</span>
         </span>
       ) : (
         <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{outletDrawText(now.status, now.draw_watts)}</span>

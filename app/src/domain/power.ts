@@ -54,8 +54,8 @@ export interface Power {
 export interface Lane {
   key: string
   power: Power
-  /** A strip's outlet's colour; a game's is the ink. */
-  colour: string
+  /** A strip's outlet's colour; a game is drawn in the ink. */
+  colour?: string
 }
 
 /** A reading from the stream, as it came. */
@@ -286,8 +286,10 @@ export function scaleFor(power: Power, view: View, current: Scale | null, strip:
     const room = Math.max(10, most * 1.06)
     const interval = roundUp(room / 4)
     scale = { max: Math.ceil(room / interval) * interval, interval }
-    if (!strip && current && scale.max <= current.max && (mode === 'hold' || scale.max >= current.max * 0.75)) return null
+    if (!strip && current && scale.max <= current.max && scale.max >= current.max * 0.75) return null
   }
+  // Held (live, zoomed in, dragged), it only grows, to keep the line on the graph.
+  if (mode === 'hold' && current && scale.max <= current.max) return null
   return current && scale.max === current.max && scale.interval === current.interval ? null : scale
 }
 

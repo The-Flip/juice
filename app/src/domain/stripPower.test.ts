@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { StripPower } from '@/api/schema'
 import { HOUR, SECOND, type Power } from './power'
-import { fromStripPower, outletColour, stripReadout, stripTotal, wattsShown } from './stripPower'
-import { outletThenText } from './strips'
+import { wattsShown } from './power'
+import { fromStripPower, stripReadout, stripTotal, valuesShown } from './stripPower'
+import { outletColour, outletThenText } from './strips'
 
 const T0 = Date.parse('2026-12-20T18:00:00Z') // noon at the museum
 
@@ -25,6 +26,8 @@ describe('fromStripPower', () => {
     }
     const got = fromStripPower(wire)
     expect(got.map((o) => o.plugId)).toEqual([7, 8])
+    // Stacked by outlet number, whatever order the plugs came in.
+    expect(fromStripPower({ ...wire, outlets: [...wire.outlets].reverse() }).map((o) => o.outlet)).toEqual([1, 2])
     expect(got[1]?.power).toEqual({ start: T0, step: 60 * SECOND, avg: [5, null], peak: [5, null], status: null, readAt: T0 + 2 * 60 * SECOND })
   })
 })
@@ -46,6 +49,14 @@ describe('stripTotal', () => {
   })
   it('is no reading where no outlet has one', () => {
     expect(stripTotal([power([null, 20, 1, 1, 1]), power([null, 2, 1, 1, 1])])).toEqual([null, 22, 2, 2, 2])
+  })
+})
+
+describe('valuesShown', () => {
+  it('is a moment when one is pointed at or live, else the view\u2019s average', () => {
+    expect(valuesShown(T0, false)).toBe('moment')
+    expect(valuesShown(null, true)).toBe('moment')
+    expect(valuesShown(null, false)).toBe('average')
   })
 })
 
@@ -77,7 +88,10 @@ describe('stripReadout', () => {
 
 describe('outletThenText', () => {
   it('is the watts at the moment, or a dash for none', () => {
-    expect(outletThenText(181.6)).toBe('182 W')
-    expect(outletThenText(null)).toBe('–')
+    expect(outletThenText(181.6, 'moment')).toEqual({ watts: '182 W', note: 'then' })
+    expect(outletThenText(null, 'moment')).toEqual({ watts: '–', note: 'then' })
+  })
+  it('says an average is one', () => {
+    expect(outletThenText(40, 'average')).toEqual({ watts: '40 W', note: 'average' })
   })
 })

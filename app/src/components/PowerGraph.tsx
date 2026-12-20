@@ -6,6 +6,7 @@ import { EVENTS_KEY } from '@/api/events'
 import { useSession } from '@/api/me'
 import { recentEntries } from '@/domain/events'
 import { DAY, FIRST, type GraphEvent, type Lane, SPANS, dayOf, midnight } from '@/domain/power'
+import type { ValuesShown } from '@/domain/stripPower'
 import { useConnection, useFloor, useLastTickWhileDown } from '@/floor/store'
 import { useNow } from '@/lib/useNow'
 import { cn } from '@/lib/utils'
@@ -37,8 +38,8 @@ export default function PowerGraph({ assetId, name }: { assetId: string; name: s
   )
 }
 
-/** What a strip's graph shows at the moment, for its outlet list; null while live. */
-export type StripMoment = ReadonlyMap<number, number | null> | null
+/** What a strip's graph shows for each outlet, by plug, for its outlet list; null while live. */
+export type StripMoment = { values: ReadonlyMap<number, number | null>; shown: ValuesShown } | null
 
 /**
  * A strip's outlets over time, stacked, with their total on top: no status
@@ -57,6 +58,7 @@ export function StripPowerGraph({
   onMoment: (moment: StripMoment) => void
 }) {
   const client = useQueryClient()
+  const sent = useRef<StripMoment>(null)
   const games = useMemo(() => {
     const byLane = new Map<string, string>()
     for (const [plugId, assetId] of outlets) if (assetId) byLane.set(String(plugId), assetId)
@@ -70,12 +72,23 @@ export function StripPowerGraph({
       read={(start, end, step) => readStripPower(client, deviceId, start, end, step)}
       games={games}
       events={NO_EVENTS}
-      onState={(state) => onMoment(state.live ? null : new Map([...state.values].map(([key, w]) => [Number(key), w])))}
+      onState={(state) => {
+        const next = state.live ? null : { values: new Map([...state.values].map(([key, w]) => [Number(key), w])), shown: state.valuesShown }
+        // Every tick and mouse move tells it again: the page hears only a change.
+        if (sameMoment(next, sent.current)) return
+        sent.current = next
+        onMoment(next)
+      }}
     />
   )
 }
 
 const NO_EVENTS: readonly GraphEvent[] = []
+
+function sameMoment(a: StripMoment, b: StripMoment): boolean {
+  if (a === null || b === null) return a === b
+  return a.shown === b.shown && a.values.size === b.values.size && [...a.values].every(([plug, w]) => b.values.get(plug) === w)
+}
 
 /**
  * The graph and the row beneath it. `source` names what is graphed: the graph

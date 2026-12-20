@@ -166,7 +166,7 @@ function Details({
             <OutletRow
               outlet={each}
               onOpen={() => openSheet(each.plug_id)}
-              graph={{ colour: outletColour(each.outlet), then: moment === null ? undefined : (moment.get(each.plug_id) ?? null) }}
+              graph={{ colour: outletColour(each.outlet), then: moment === null ? undefined : { watts: moment.values.get(each.plug_id) ?? null, shown: moment.shown } }}
             />
           </li>
         ))}

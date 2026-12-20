@@ -5,7 +5,8 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { MachinePower, PowerEventList, StripPower } from '@/api/schema'
 import { getJson } from '@/api/client'
 import { type Lane, type Power, fromMachinePower } from '@/domain/power'
-import { fromStripPower, outletColour } from '@/domain/stripPower'
+import { fromStripPower } from '@/domain/stripPower'
+import { outletColour } from '@/domain/strips'
 
 const iso = (at: number) => new Date(at).toISOString()
 const READ_TIMEOUT_MS = 20_000
@@ -20,7 +21,7 @@ export function readGamePower(client: QueryClient, assetId: string, start: numbe
       const power: Power = fromMachinePower(
         await getJson<MachinePower>(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(READ_TIMEOUT_MS)]) }),
       )
-      return [{ key: assetId, power, colour: 'var(--foreground)' }]
+      return [{ key: assetId, power }]
     },
     // The live edge comes from the stream; a stretch once read is kept as read.
     staleTime: Infinity,

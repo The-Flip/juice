@@ -161,9 +161,9 @@ export function outletColour(outlet: number | null): string {
   return `var(--series-${(((outlet ?? 1) - 1) % 6) + 1})`
 }
 
-/** What an outlet drew at the moment the strip's graph shows, beside it in the list. */
-export function outletThenText(watts: number | null): string {
-  return watts === null ? '–' : `${Math.round(watts)} W`
+/** What an outlet drew as the strip's graph shows it, beside it in the list: at a moment ("then"), or the view's average. */
+export function outletThenText(watts: number | null, shown: 'moment' | 'average'): { watts: string; note: string } {
+  return { watts: watts === null ? '–' : `${Math.round(watts)} W`, note: shown === 'moment' ? 'then' : 'average' }
 }
 
 /** Why a rename came to nothing, and what to do. */

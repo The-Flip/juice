@@ -199,9 +199,15 @@ the two were at the last read.
   list beside the graph is their labels: each row has its colour as a bar at
   its edge (a bar, so it is never taken for the status square) and its watts.
 - **The list follows the graph.** Live, a row shows the outlet now, as
-  before; away from now, its watts at the moment the graph shows, marked
-  "then". Its status stays the one now: a strip's history has none.
+  before. At a moment pointed at, its watts then, marked "then", and they add
+  up to the total beneath the graph; otherwise its average over what is in
+  view, marked "average". Its status stays the one now: a strip's history
+  has none.
+- **Its scale holds as a game's does**, with 1900 W as its floor: Live,
+  zooming in and dragging never shrink it, or a strip near 1.9 kW would flip
+  between scales as play spikes.
 - **Live, without a stream for every outlet.** The stream carries games, so
   outlets with a game follow it; an outlet with no game holds its last
-  reading, and a live strip reads again every 15 s.
+  reading, and a live strip reads again every 15 s, or every bucket when
+  that is longer.
 - **No graph for a plug with no meter**: there is nothing to draw.

@@ -2,10 +2,7 @@
 // with their total on top. The arithmetic shared with a game's graph is in
 // ./power.ts.
 import type { StripPower } from '@/api/schema'
-import { type Power, type Readout, type View, SECOND, readout, wattsShown } from './power'
-import { outletColour } from './strips'
-
-export { outletColour, wattsShown }
+import { type Power, type Readout, type View, SECOND, readout } from './power'
 
 /** One outlet's stretch of power. */
 export interface OutletSeries {
@@ -17,13 +14,14 @@ export interface OutletSeries {
 export function fromStripPower(wire: StripPower): OutletSeries[] {
   const start = Date.parse(wire.start)
   const readAt = Date.parse(wire.now)
-  return wire.outlets.map((outlet) => ({
+  // Stacked by outlet number: a plug juice met late has a later id, not a later outlet.
+  const byOutlet = [...wire.outlets].sort((a, b) => (a.outlet ?? 0) - (b.outlet ?? 0))
+  return byOutlet.map((outlet) => ({
     plugId: outlet.plug_id,
     outlet: outlet.outlet,
     power: { start, step: wire.step * SECOND, avg: outlet.avg_watts, peak: outlet.peak_watts, status: null, readAt },
   }))
 }
-
 
 // The outlets of a strip don't report at the same instant.
 const EDGE = 3
@@ -55,4 +53,11 @@ export function stripReadout(outlets: readonly Power[], view: View, cursor: numb
   const said = readout({ ...first, avg: total, peak: total, status: null }, view, cursor, live, now)
   if (said.watts === '–') return said
   return { ...said, wattsNote: cursor !== null || live ? 'total' : 'average total' }
+}
+
+/** What a strip's outlets' watts are, beside the graph: at a moment (pointed at, or now), or the view's average. */
+export type ValuesShown = 'moment' | 'average'
+
+export function valuesShown(cursor: number | null, live: boolean): ValuesShown {
+  return cursor !== null || live ? 'moment' : 'average'
 }

@@ -184,6 +184,10 @@ describe('scaleFor', () => {
   it('still grows when held, rather than run the line off the top', () => {
     expect(scaleFor(power([100, 2400]), view, { max: 2000, interval: 500 }, false, 'hold')).toEqual({ max: 3000, interval: 1000 })
   })
+  it('holds a strip\u2019s too, as live or zoomed in, so it doesn\u2019t flip at the soft max', () => {
+    expect(scaleFor(power([100, 1200]), view, { max: 3000, interval: 1000 }, true, 'hold')).toBeNull()
+    expect(scaleFor(power([100, 1950]), view, { max: 3000, interval: 1000 }, true, 'hold')).toBeNull()
+  })
   it('is 1900 W for a strip that draws less, so strips compare by eye', () => {
     expect(scaleFor(power([100, 200]), view, null, true)).toEqual({ max: 1900, interval: 500 })
     expect(scaleFor(power([2100]), view, null, true)?.max).toBeGreaterThan(2100)

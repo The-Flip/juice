@@ -35,7 +35,7 @@ import {
   stepFor,
 } from '@/domain/power'
 import { statusColour } from '@/domain/status'
-import { stripReadout, stripTotal } from '@/domain/stripPower'
+import { type ValuesShown, stripReadout, stripTotal, valuesShown } from '@/domain/stripPower'
 
 echarts.use([LineChart, GridComponent, DataZoomComponent, CanvasRenderer])
 
@@ -56,10 +56,11 @@ export interface GraphState {
   showsEvents: boolean
   /** A strip's: each outlet's watts as the row beneath says its total, by lane key. */
   values: ReadonlyMap<string, number | null>
+  /** Whether `values` are at a moment or the view's average. */
+  valuesShown: ValuesShown
   /** Why the graph couldn't be read, or null. */
   problem: string | null
 }
-
 
 export interface GraphOptions {
   chart: HTMLElement
@@ -215,7 +216,7 @@ export function createGraph({ chart: el, overlay, read, stacked, now: clock, cur
               ...base,
               id: lane.key,
               stack: 'outlets',
-              areaStyle: { color: css(lane.colour), opacity: 0.9 },
+              areaStyle: { color: css(lane.colour ?? 'var(--foreground)'), opacity: 0.9 },
               lineStyle: { width: 1, color: bg },
               data: lane.power.avg.map((w, i) => [at(i), total[i] === null ? null : (w ?? 0)]),
             })),
@@ -348,6 +349,7 @@ export function createGraph({ chart: el, overlay, read, stacked, now: clock, cur
           ? readout(game.power, view, at, live, now())
           : null,
       values: new Map(stacked ? lanes.map((lane) => [lane.key, wattsShown(lane.power, view, at, live)]) : []),
+      valuesShown: valuesShown(at, live),
       live: isLive,
       span: spanName(),
       near: `${Math.round(near() / 60_000)} min`,
@@ -369,7 +371,8 @@ export function createGraph({ chart: el, overlay, read, stacked, now: clock, cur
     // read would otherwise replace a slow one before it could answer or fail.
     if (reading?.step === step) return
     // A live strip's outlets with no game are heard only by reading.
-    const stale = stacked && live && frame !== null && now() - frame.readAt > STRIP_REREAD
+    // Not more often than a bucket: at a day's step, a read every 15 s moves nothing.
+    const stale = stacked && live && frame !== null && now() - frame.readAt > Math.max(STRIP_REREAD, step)
     if (!reconnected && !stale && problem === null && !needsRead(frame, view, step, live)) return
     const { start, end } = readRange(view, now())
     const asked = { step, start, end }
@@ -377,15 +380,12 @@ export function createGraph({ chart: el, overlay, read, stacked, now: clock, cur
     try {
       const got = await read(start, end, step)
       if (destroyed || reading !== asked) return
+      const first = got[0]
+      // Tried again, as slowly as a failure: the page only shows a graph of something.
+      if (!first) throw new Error('nothing on it to graph')
       reading = null
       problem = null
       failures = 0
-      const first = got[0]
-      if (!first) {
-        problem = 'There is nothing on this to graph.'
-        tell()
-        return
-      }
       frame = first.power
       skew = frame.readAt - clock()
       data = got
