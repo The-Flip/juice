@@ -491,7 +491,9 @@ send `Authorization: Bearer $JUICE_BACKUP_TOKEN`. The endpoint is registered
 **only when `JUICE_BACKUP_TOKEN` is set** (404 otherwise), so dev/local never
 exposes it.
 
-`make backup` and `make pull-prod` drive the snapshot from a dev machine — see the
+`make backup` and `make pull-prod` drive the snapshot from a dev machine, and
+`make archive` keeps every raw reading there in monthly Parquet files, so that
+pruning production loses nothing (`scripts/archive-readings.py`) — see the
 `juice-ops` skill.
 
 > **Deploy note:** the backup endpoint is disabled until `JUICE_BACKUP_TOKEN`
