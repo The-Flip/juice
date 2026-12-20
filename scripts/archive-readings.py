@@ -47,6 +47,7 @@ def connect(archive: Path) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect()
     con.execute("SET TimeZone='UTC'")
     con.execute("SET threads=8")
+    con.execute("SET enable_progress_bar=false")  # it redraws line by line in a log
     con.execute("SET memory_limit='12GB'")
     con.execute(f"SET temp_directory={quote(archive / '.tmp')}")
     return con
@@ -114,10 +115,12 @@ def archive_month(con: duckdb.DuckDBPyConnection, archive: Path, month: datetime
             raise ArchiveError(
                 f"the columns of readings changed: {dest.name} has {before}, the backup {after}"
             )
-        # By outlet and time, so an overlapping backup adds nothing twice.
+        # Whole rows, counting repeats: an overlapping backup adds nothing twice,
+        # and two readings that share an outlet and a time are both kept.
+        first = con.execute(f"SELECT min(ts) FROM {source}").fetchone()[0]
         con.execute(
-            "CREATE OR REPLACE TEMP TABLE fresh AS "
-            f"SELECT * FROM {source} s ANTI JOIN {old} o USING (plug_id, ts)"
+            f"CREATE OR REPLACE TEMP TABLE fresh AS SELECT * FROM {source} "
+            f"EXCEPT ALL SELECT * FROM {old} WHERE ts >= TIMESTAMP '{first}'"
         )
         added, added_hash = fingerprint(con, "fresh")
         if not added:
@@ -230,6 +233,23 @@ def add_backup(backup: Path, archive: Path, now: datetime) -> bool:
     return False
 
 
+def run(archive: Path, backup: Path | None, days: int | None) -> int:
+    archive.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(UTC).replace(tzinfo=None)
+    with open(archive / ".lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ArchiveError("another archive run is going") from None
+        if backup is not None:
+            return 0 if add_backup(backup.resolve(), archive, now) else 1
+        pulled = pull(days if days is not None else days_to_pull(archive, now))
+        complete = add_backup(pulled, archive, now)
+        # Everything in it is in the archive now, verified.
+        pulled.unlink()
+        return 0 if complete else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     source = parser.add_mutually_exclusive_group()
@@ -237,28 +257,11 @@ def main(argv: list[str] | None = None) -> int:
     source.add_argument("--days", type=int, help="days to pull (default: since the last run)")
     parser.add_argument("--archive", type=Path, default=ROOT / "data" / "archive")
     args = parser.parse_args(argv)
-    archive: Path = args.archive.resolve()
-    archive.mkdir(parents=True, exist_ok=True)
-    now = datetime.now(UTC).replace(tzinfo=None)
-
-    with open(archive / ".lock", "w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("Another archive run is going.", file=sys.stderr)
-            return 2
-        try:
-            if args.backup is not None:
-                return 0 if add_backup(args.backup.resolve(), archive, now) else 1
-            days = args.days if args.days is not None else days_to_pull(archive, now)
-            backup = pull(days)
-            complete = add_backup(backup, archive, now)
-            # Everything in it is in the archive now, verified.
-            backup.unlink()
-            return 0 if complete else 1
-        except (ArchiveError, duckdb.Error) as e:
-            print(f"Not archived: {e}", file=sys.stderr)
-            return 2
+    try:
+        return run(args.archive.resolve(), args.backup, args.days)
+    except (ArchiveError, OSError, duckdb.Error) as e:
+        print(f"Not archived: {e}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

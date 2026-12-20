@@ -210,3 +210,30 @@ class TestPulling:
         script.write_text("#!/bin/sh\nexit 22\n")
         with pytest.raises(archiver.ArchiveError):
             archiver.pull(2, script)
+
+
+def test_readings_sharing_an_outlet_and_time_are_all_kept(tmp_path, seeded) -> None:
+    """Nothing makes (outlet, time) unique, and September 2026 has such rows."""
+    with duckdb.connect(str(tmp_path / "first.duckdb")) as con:
+        con.execute("INSERT INTO readings SELECT * REPLACE (500 AS watts) FROM readings LIMIT 3")
+        con.execute("INSERT INTO readings SELECT * FROM readings WHERE watts = 500 LIMIT 1")
+    with duckdb.connect(str(tmp_path / "first.duckdb"), read_only=True) as con:
+        source = con.execute("SELECT * FROM readings ORDER BY ALL").fetchall()
+    for _ in range(2):
+        assert _run(seeded, "--from", tmp_path / "first.duckdb") == 0
+        with duckdb.connect() as con:
+            kept = con.execute(f"SELECT * FROM '{seeded}/readings-*.parquet' ORDER BY ALL")
+            assert kept.fetchall() == source
+
+
+def test_a_filesystem_error_is_not_mistaken_for_a_hole(tmp_path, seeded, monkeypatch, capsys):
+    def full(*_):
+        raise OSError("No space left on device")
+
+    second = _backup(tmp_path / "second.duckdb", START, START + timedelta(days=6))
+    before = _archived(seeded)
+    monkeypatch.setattr(archiver.os, "replace", full)
+    assert _run(seeded, "--from", second) == 2
+    assert "No space left" in capsys.readouterr().err
+    assert _archived(seeded) == before
+    assert _run(tmp_path / "first.duckdb", "--from", second) == 2  # the archive is a file

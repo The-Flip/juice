@@ -62,7 +62,7 @@ backup:
 	./scripts/backup-prod.sh $(DAYS)
 
 archive:
-	uv run python scripts/archive-readings.py $(if $(FROM),--from $(FROM)) $(if $(DAYS),--days $(DAYS))
+	uv run python scripts/archive-readings.py $(if $(FROM),--from "$(FROM)") $(if $(DAYS),--days $(DAYS))
 
 pull-prod:
 	./scripts/sync-prod-to-dev.sh
