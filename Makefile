@@ -1,4 +1,4 @@
-.PHONY: help test test-js e2e check lint format typecheck quality precommit serve backup archive pull-prod deploy-tap
+.PHONY: help test test-js perf e2e check lint format typecheck quality precommit serve backup archive pull-prod deploy-tap
 
 # scripts/deploy-tap.sh: HOST is a deploy/tap/<HOST>.toml, ACTION one of
 # install|restart|stop|status|logs|pull (DAYS=... for pull).
@@ -10,6 +10,7 @@ help:
 	@echo ""
 	@echo "  make test       - Run the Python test suite"
 	@echo "  make test-js    - Run the JS unit tests (node --test)"
+	@echo "  make perf       - Time real work on a big generated database (ROWS=60000000; 400000000 is production's size)"
 	@echo "  make e2e        - Run the Playwright e2e suite (cloud-free, seeded fixture)"
 	@echo "  make check      - Run both Python and JS tests"
 	@echo "  make lint       - Run ruff linter (auto-fix)"
@@ -26,6 +27,10 @@ help:
 
 test:
 	uv run pytest
+
+ROWS ?= 60000000
+perf:
+	PERF_ROWS=$(ROWS) uv run pytest tests/perf -m perf
 
 node_modules: package-lock.json
 	npm ci
