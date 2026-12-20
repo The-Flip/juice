@@ -119,6 +119,13 @@ async def test_startup_and_the_rollups(store: Store, budget) -> None:
             started = time.perf_counter()
             assert await rollups.refresh()
             budget.check("rollup pass", time.perf_counter() - started, 45)
+            # Back to where production starts: weeks of readings and no minutes.
+            store._conn.execute("DELETE FROM minute_power")
+            store._conn.execute("DELETE FROM minute_power_span")
+            assert await rollups.refresh()
+            started = time.perf_counter()
+            assert await rollups.backfill_minutes()
+            budget.check("minutes, 6 hours back", time.perf_counter() - started, 60)
             started = time.perf_counter()
             await rollups.refresh_baselines()
             budget.check("baselines", time.perf_counter() - started, 15)

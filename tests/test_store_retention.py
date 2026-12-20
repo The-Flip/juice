@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 import duckdb
 import pytest
 
+from juice import minutes
 from juice.rollups import RETRO_PLAY_HOURS_MIGRATION
 from juice.state import Calibration
 from juice.store import MIN_RETENTION_DAYS, Store, _local_hour
@@ -63,6 +64,8 @@ def _seed(store: Store, *, days: int = 45) -> int:
     store.refresh_hourly_strip_peak(lookback_hours=days * 24)
     store.refresh_hourly_circuit_peak(lookback_hours=days * 24)
     store.refresh_hourly_play_seconds(lookback_hours=days * 24)
+    minutes.refresh(store)
+    minutes.backfill(store, reach=timedelta(days=days))
     store.mark_migration(RETRO_PLAY_HOURS_MIGRATION)
     return plug_id
 
@@ -141,6 +144,24 @@ class TestTheGuards:
             "DELETE FROM applied_migrations WHERE name = ?", [RETRO_PLAY_HOURS_MIGRATION]
         )
         assert store.prunable_before(31) is None
+
+    def test_pruning_waits_for_the_minutes_to_reach_the_oldest_reading(self, store: Store) -> None:
+        """They are the only fine detail kept for good, and a new database has
+        weeks of readings from before they existed."""
+        _seed(store)
+        start, _end = store.minutes_covered()
+        store._conn.execute(
+            "UPDATE minute_power_span SET from_minute = ?", [start + timedelta(days=1)]
+        )
+        assert store.prunable_before(31) is None
+        store._conn.execute("DELETE FROM minute_power_span")
+        assert store.prunable_before(31) is None
+
+    def test_pruning_stops_where_the_minutes_do(self, store: Store) -> None:
+        _seed(store)
+        behind = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=40)
+        store._conn.execute("UPDATE minute_power_span SET to_minute = ?", [behind])
+        assert store.prunable_before(31) == behind
 
     def test_an_empty_database_prunes_nothing(self, store: Store) -> None:
         assert store.prunable_before(31) is None
@@ -421,6 +442,8 @@ def _seed_varying(store: Store, *, days: int = 45) -> tuple[int, int]:
     store.refresh_hourly_strip_peak(lookback_hours=days * 24)
     store.refresh_hourly_circuit_peak(lookback_hours=days * 24)
     store.refresh_hourly_play_seconds(lookback_hours=days * 24)
+    minutes.refresh(store)
+    minutes.backfill(store, reach=timedelta(days=days))
     store.mark_migration(RETRO_PLAY_HOURS_MIGRATION)
     return plug_id, machine_id
 

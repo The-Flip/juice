@@ -1,0 +1,116 @@
+# Power graphs
+
+A game page shows what the game draws; a strip page shows what each outlet
+draws, stacked to the strip's total. They replace the old pages' graphs
+(`/old/machine/…`). Built in four steps: the per-minute table, the history
+API, the game graph, the strip graph.
+
+Everything below was settled in a throwaway prototype on a production backup
+(`prototype/power-graphs/` on the local branch `proto/power-graphs`).
+
+## What was asked for
+
+1. A game page has a power graph. A strip page has a stacked graph of each
+   outlet and the total.
+2. It opens on the recent past and updates as readings arrive.
+3. History is easy to rummage through, on a desktop and on a phone.
+
+Nearly always (95%) it is opened to see **the number now**. The rest of the
+design follows from that.
+
+## Decided (December 2026)
+
+**Both graphs**
+
+1. **Everything but the graph is beneath it.** One row: the time on the left,
+   the watts on the right, and the "•••" button and the Live button spaced
+   evenly between. No controls above, no tooltip over the drawing.
+2. **"•••" opens every other control**: how long a stretch to show, earlier and
+   later, a date, and a bar for each day. Too many controls was the complaint
+   about the first version.
+3. **One pixel is one second to begin with**, so each new reading visibly
+   arrives. A phone then shows about six minutes, a desktop about twenty. The
+   original request said an hour; trying it changed that.
+4. **The row always states one moment**: now while Live, or the one pointed at.
+   A tapped moment stays put while time passes.
+5. **The Live light goes out** while an older moment is being read. Tapping
+   Live returns to now; tapping it again returns to one pixel a second.
+
+**A game's graph**
+
+6. **Power events are on it**: a line at the moment, its words turned 90°
+   ("rebooted by william").
+7. **A solid bar along the bottom few pixels** shows the status (playing,
+   attract, off, …) in the status colours.
+8. **Visitors get the graph and the bar, not the events**, which name people.
+
+**A strip's graph**
+
+9. **The scale reaches 1900 W** even when the strip draws less, so a strip near
+   its limit looks near its limit and two strips can be compared by eye. It
+   grows if the draw does.
+10. **No status bars and no events.** Six of each is noise. The statuses stay
+    in the list of outlets under it, which takes the stack's colours and
+    follows the moment being read.
+
+**Accepted limits**
+
+11. Before the per-minute table begins (about 21 September 2026) there are only
+    hourly figures, and no status bar. Nothing is shown from before July 2026:
+    those readings can't be trusted.
+12. This doesn't replace the old pages for usage, cost, air or play hours.
+
+## Why a row a minute
+
+juice keeps raw readings for 90 days, at one a second. Reading them for one
+strip took 0.16 s for a day, 1.1 s for 7 days and 5.1 s for 30. From a row a
+minute, 21 days took 0.01 s and everything since July 0.05 s.
+
+`minute_power` (`juice/minutes.py`) has the average, the peak and the status of
+each outlet for each minute, and is never pruned. About 75,000 rows a day.
+
+- **The peak is kept** because an average hides the surge a graph is often
+  opened to find.
+- **The status is stored**, not worked out when asked: classifying is the slow
+  part (a few seconds for a day of the whole floor).
+- **It isn't rewritten by a later calibration.** It records what juice thought,
+  as play hours are rebuilt but the floor's history never was.
+- **The first fill is done at night**, six hours of readings a minute. Until it
+  reaches the oldest reading, nothing is pruned.
+
+## What the prototype taught us
+
+**The library is ECharts**, not Recharts. The prototype needed pinch, drag and
+flick on a phone, stacking, and thousands of points.
+
+| | Compressed | |
+|---|---|---|
+| ECharts | 188 kB | Does all of it. Loaded only when a graph is shown |
+| Recharts | 135 kB | Draws SVG. Has pinch and drag code but no public way found to enable it |
+| Lightweight Charts | 55 kB | No stacking; requires an attribution |
+| uPlot | 23 kB | Its author rules out stacking and built-in dragging |
+
+**Handle touch ourselves.**
+
+- ECharts' own pinch zooms 10% per event, however far the fingers moved. It
+  also ignores `touchcancel`, so after the page scrolls it believes a finger is
+  still down and the graph sticks to it.
+- What works: our own listeners in the capture phase, `touch-action: pan-y` so
+  the page still scrolls, the moment under the fingers kept under them, and a
+  flick that coasts. `preventDefault` on a tap, or the browser follows it with
+  a pretend mouse click that moves the cursor again.
+
+**Draw the status bar, the events and the cursor on a canvas over the chart**,
+from its `rendered` event. Drawn at any other time they trail it by a frame
+while dragging.
+
+**Live edge.** The outlets of a strip don't report at the same instant. Hold
+the newest 1–3 seconds until all have, or the stack's right edge is ragged.
+
+**Long stretches.** Past three weeks use whole-day averages, or the nights turn
+the graph into a solid block. They include the closed hours, so they look low,
+and the row has to say they are averages.
+
+**Event labels.** Within 15 pixels they share one ("…, and 2 more"). Past three
+days they are hidden. A reboot's off and on are one event, and so is All on or
+All off.

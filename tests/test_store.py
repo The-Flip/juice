@@ -28,6 +28,8 @@ class TestOpen:
                 "plugs",
                 "readings",
                 "machines",
+                "minute_power",
+                "minute_power_span",
                 "assignments",
                 "calibrations",
                 "calibration_segments",

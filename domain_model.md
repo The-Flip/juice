@@ -148,6 +148,7 @@ Precomputed because the raw table is too big to chart directly.
 | `hourly_strip_peak` | strip × hour | peak simultaneous strip draw |
 | `hourly_circuit_peak` | circuit × hour | peak summed draw across the circuit's strips — the breaker-trip number |
 | `hourly_play_seconds` | machine × **local** hour | `play_seconds` / `on_seconds` — numerator and denominator for utilization |
+| `minute_power` | plug × minute | average and peak watts, and the status; for graphs, never pruned |
 
 p99 variants exist to discard inrush spikes so the "peak" number is one you can
 actually plan a breaker against.

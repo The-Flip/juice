@@ -1,0 +1,234 @@
+"""`minute_power`: one row a minute per outlet, for graphs of more than an hour."""
+
+from __future__ import annotations
+
+import math
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from juice import minutes, rollups
+from juice.readings import PlugReading
+from juice.state import Activity, Calibration, classify
+from juice.status import derive_status, read_axes
+from juice.store import Store
+
+T0 = datetime(2026, 12, 1, 18, 0)  # naive UTC, as stored
+CALIBRATION = Calibration(idle_max_rsd=None, play_min_rsd=10.0)
+SECOND, MINUTE, HOUR = timedelta(seconds=1), timedelta(minutes=1), timedelta(hours=1)
+
+
+@pytest.fixture
+def store():
+    with Store(":memory:") as s:
+        yield s
+
+
+@pytest.fixture
+def plug(store: Store) -> int:
+    return store.ensure_plug("STRIP", "00", "Game - M0001", has_emeter=True)
+
+
+def _assign(store: Store, plug: int, asset: str, at: datetime, calibration=CALIBRATION) -> int:
+    game = store.ensure_machine(asset, asset)
+    store.update_assignment(plug, game, at.replace(tzinfo=UTC))
+    store.set_calibration(game, calibration)
+    return game
+
+
+def _read(store, plug, start, watts, *, relay=True, every=SECOND) -> None:
+    # In one statement: a row at a time is a few hundred a second.
+    store._conn.execute(
+        "INSERT INTO readings (ts, plug_id, watts, relay_on) "
+        "SELECT unnest(?::TIMESTAMP[]), ?, unnest(?::FLOAT[]), ?",
+        [[start + i * every for i in range(len(watts))], plug, watts, relay],
+    )
+
+
+def _steady(seconds: int, watts: float = 100.0) -> list[float]:
+    return [watts + (i % 2) * 0.5 for i in range(seconds)]
+
+
+def _busy(seconds: int) -> list[float]:
+    return [150 + 60 * math.sin(i / 3) for i in range(seconds)]
+
+
+def _late(store: Store, oldest: datetime) -> None:
+    store._conn.execute(
+        "INSERT INTO ingest_backfill SELECT coalesce(max(id), 0) + 1, ? FROM ingest_backfill",
+        [oldest],
+    )
+
+
+def _rows(store: Store) -> list[tuple]:
+    return store._conn.execute(
+        "SELECT plug_id, minute, avg_watts, peak_watts, status FROM minute_power ORDER BY ALL"
+    ).fetchall()
+
+
+def _statuses(store: Store) -> dict[datetime, str]:
+    return {r[1]: r[4] for r in _rows(store)}
+
+
+class TestAMinute:
+    def test_has_the_average_the_peak_and_the_status(self, store: Store, plug: int) -> None:
+        _read(store, plug, T0, [100.0] * 59 + [400.0] + [100.0] * 120)
+        minutes.refresh(store)
+        assert _rows(store)[0] == (plug, T0, pytest.approx(105), 400, "powered")
+
+    def test_waits_until_the_next_one_is_over(self, store: Store, plug: int) -> None:
+        _read(store, plug, T0, _steady(119))
+        minutes.refresh(store)
+        assert _rows(store) == []
+        _read(store, plug, T0 + 2 * MINUTE, _steady(1))
+        minutes.refresh(store)
+        assert list(_statuses(store)) == [T0]
+
+    @pytest.mark.parametrize(
+        ("watts", "relay", "status"),
+        [
+            (0.0, False, "off"),
+            (0.0, True, "no_draw"),
+            (None, True, "powered"),
+            # The cloud collector stored no relay, and 0 W for off.
+            (0.0, None, "off"),
+            (0.5, None, "no_draw"),
+        ],
+    )
+    def test_names_what_is_not_an_activity(
+        self, store: Store, plug: int, watts, relay, status
+    ) -> None:
+        _assign(store, plug, "M0001", T0)
+        _read(store, plug, T0, [watts] * 180, relay=relay)
+        minutes.refresh(store)
+        assert set(_statuses(store).values()) == {status}
+
+    def test_without_a_reading_has_no_row(self, store: Store, plug: int) -> None:
+        _read(store, plug, T0, _steady(60))
+        _read(store, plug, T0 + 5 * MINUTE, _steady(180))
+        minutes.refresh(store)
+        assert list(_statuses(store)) == [T0, T0 + 5 * MINUTE]
+
+    def test_of_an_outlet_that_changed_games_uses_the_game_it_held(
+        self, store: Store, plug: int
+    ) -> None:
+        never = Calibration(idle_max_rsd=None, play_min_rsd=10_000.0)
+        _assign(store, plug, "M0001", T0, never)
+        _assign(store, plug, "M0002", T0 + 10 * MINUTE)
+        _read(store, plug, T0, _busy(20 * 60))
+        minutes.refresh(store)
+        got = _statuses(store)
+        assert got[T0 + 5 * MINUTE] == "attract"
+        assert got[T0 + 15 * MINUTE] == "playing"
+
+
+@pytest.mark.parametrize("relay", [True, False])
+@pytest.mark.parametrize("watts", [None, 0.0, 0.5, 80.0])
+@pytest.mark.parametrize("activity", [None, *Activity])
+def test_the_status_is_the_one_the_floor_shows(relay, watts, activity) -> None:
+    """`reading_status` repeats `juice.status` to be fast, so it must agree."""
+    reading = PlugReading(
+        child_id="00", is_on=relay, watts=watts, voltage=120, amps=0, total_kwh=0, alias=""
+    )
+    # The classifier gives no activity to a reading that measured nothing.
+    activity = activity if watts is not None else None
+    axes = read_axes(reading, has_emeter=True, offline=False, activity=activity)
+    assert minutes.reading_status(watts, relay, activity) == derive_status(axes)
+
+
+class TestWhatItCovers:
+    def test_passes_join_up_and_agree_with_classifying_it_all_at_once(
+        self, store: Store, plug: int
+    ) -> None:
+        _assign(store, plug, "M0001", T0)
+        watts = (_steady(300) + _busy(240) + _steady(60)) * 18  # three hours
+        _read(store, plug, T0, watts)
+        minutes.refresh(store)
+        assert min(_statuses(store)) > T0, "the first pass starts recent"
+        while minutes.backfill(store, reach=20 * MINUTE):
+            pass
+
+        activities = classify(watts, CALIBRATION)
+        got = _statuses(store)
+        assert list(got) == [T0 + i * MINUTE for i in range(178)]
+        for i, status in enumerate(got.values()):
+            said = [a.value for a in activities[i * 60 : i * 60 + 60] if a]
+            assert status == max(set(said), key=said.count)
+
+    def test_energy_matches_the_readings(self, store: Store, plug: int) -> None:
+        watts = _busy(3600)
+        _read(store, plug, T0, watts)
+        minutes.refresh(store)
+        assert sum(r[2] for r in _rows(store)) == pytest.approx(sum(watts[:-120]) / 60, rel=1e-4)
+
+    def test_readings_that_arrive_late_are_put_in(self, store: Store, plug: int) -> None:
+        _read(store, plug, T0, _steady(600))
+        _read(store, plug, T0 + HOUR, _steady(600))
+        minutes.refresh(store)
+        gap = T0 + 10 * MINUTE
+        assert gap not in _statuses(store)
+
+        _read(store, plug, gap, _steady(50 * 60))
+        _late(store, gap)
+        minutes.refresh(store)
+        got = [r[1] for r in _rows(store)]
+        assert got == [T0 + i * MINUTE for i in range(68)], "each once, and none missing"
+
+    def test_readings_older_than_all_of_it_are_left_to_the_backfill(
+        self, store: Store, plug: int
+    ) -> None:
+        _read(store, plug, T0, _steady(600))
+        minutes.refresh(store)
+        _read(store, plug, T0 - HOUR, _steady(600))
+        _late(store, T0 - HOUR)
+        minutes.refresh(store)
+        assert min(_statuses(store)) == T0
+        assert minutes.backfill(store)
+        assert min(_statuses(store)) == T0 - HOUR
+        assert not minutes.backfill(store), "there is nothing further back"
+
+    def test_minutes_whose_readings_were_pruned_are_kept(self, store: Store, plug: int) -> None:
+        _read(store, plug, T0, _steady(600))
+        minutes.refresh(store)
+        before = _rows(store)
+        store.prune_readings(T0 + 5 * MINUTE + 30 * SECOND)
+        _late(store, T0)
+        minutes.refresh(store)
+        assert not minutes.backfill(store)
+        assert _rows(store) == before
+
+    def test_the_backfill_waits_for_the_first_pass(self, store: Store) -> None:
+        assert not minutes.backfill(store)
+        assert minutes.refresh(store) == 0
+
+
+@pytest.mark.parametrize(("hour", "closed"), [(22, False), (23, True), (3, True), (8, False)])
+def test_the_museum_is_closed_at_night(hour: int, closed: bool) -> None:
+    local = datetime(2026, 12, 1, hour, 30, tzinfo=minutes._LOCAL_TZ)
+    assert minutes.museum_closed(local.astimezone(UTC)) is closed
+
+
+@pytest.mark.parametrize("closed", [True, False])
+async def test_the_loop_reaches_back_only_while_closed(
+    store: Store, plug: int, monkeypatch, closed: bool
+) -> None:
+    import asyncio
+
+    _read(store, plug, T0, [100.0] * 240, every=MINUTE)
+    monkeypatch.setattr(minutes, "museum_closed", lambda _now: closed)
+    worker = rollups.RollupWorker(store)
+    passes = asyncio.Event()
+    real = worker.refresh_baselines
+
+    async def baselines() -> None:
+        await real()
+        passes.set()
+
+    monkeypatch.setattr(worker, "refresh_baselines", baselines)
+    task = asyncio.create_task(rollups.rollup_loop(store, worker))
+    try:
+        await asyncio.wait_for(passes.wait(), 10)
+    finally:
+        task.cancel()
+        worker.close()
+    assert (min(_statuses(store)) == T0) is closed

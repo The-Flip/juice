@@ -24,6 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
+from juice import minutes
 from juice.calibration_labels import COPY_GIVE_UP
 from juice.floor_layout import DECEMBER_2026
 from juice.state import Calibration
@@ -326,6 +327,9 @@ def seed_fixture_db(path: str) -> None:
         store.refresh_hourly_circuit_peak()
         store.refresh_hourly_play_seconds()
         store.refresh_power_baselines()
+        minutes.refresh(store)
+        while minutes.backfill(store):
+            pass
 
 
 def _seed_floor_layout(store: Store) -> None:

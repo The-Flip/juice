@@ -280,7 +280,8 @@ otherwise clear every machine on the floor.
 `JUICE_RAW_RETENTION_DAYS` on its own periodic task, plus `uv run juice prune
 [--days N] [--dry-run]` by hand. Nearly all of it is refusal: pruning stops at
 the rollups' high-water mark, refuses while any rollup table is empty (circuit
-peaks count only while a strip is on a circuit) or the
+peaks count only while a strip is on a circuit) or
+`minute_power` does not reach back to the oldest reading, or the
 retro play-hours migration has not run, logging which, stops at any ingest backfill the
 rollups have not covered yet (a tap catching up writes rows *older* than the
 high-water mark, so nothing else holds the cutoff back from them), and floors at
@@ -343,6 +344,7 @@ alias would reassign the floor of the copy.
 - **`juice/collector_tap.py`** — The tap collector's juice side: the `devices` roster projection (`apply_devices`, assignment), the `live` projection (`LiveProjector`, `cache_reading`/`update_buffer`, offline-by-absence), `TapControl`/`TapPlug` for power commands, and the startup + housekeeping loops `serve` runs. `FloorState` hydration (`hydrate_assignments`) lives here too.
 - **`juice/overload.py`** — The overload window and modes (pure, backtestable by `overload-report`), and the guard the live projection feeds every reading to: `check_overload` starts a shutdown on its own task, files the FlipFix report, and `configure_overload_mode` reads `JUICE_OVERLOAD_PROTECTION`.
 - **`juice/rollups.py`** — The periodic rollup *driver* (the `refresh_hourly_*` implementations stay in `store.py`): which refreshes run and how far back, the one-off retro play-hours migration, the baseline recompute, and the single worker thread and task they all run on. Split out of the recorder because none of it is about collecting: the poll loop went away at tap cutover and the rollups did not. It is its **own task**, not a step in the collector's loop — awaiting a pass there stalls the collector for the pass's whole duration (~44s on a one-day ingest backfill) even with the work on a thread. Every writer of a rollup table goes through the one worker, including the calibration and circuit handlers, because two connections rewriting those rows lose the race destructively.
+- **`juice/minutes.py`** — `minute_power`: each outlet's average, peak and status a minute, never pruned, for graphs of more than an hour. Filled on the rollup worker, with the first fill reaching back while the museum is closed. Why, and the graphs it is for: `docs/app-v2/power_graphs.md`.
 - **`juice/perf.py`** — juice's measurements of its own speed and the limits on them (`LIMITS`): `record` is called where the timed work is, `perf_loop` writes the totals to `perf_hourly` each minute, `juice perf-report` judges a day of them. alfred runs it every morning on the night's archive and emails what broke a limit; see the `juice-ops` skill.
 - **`juice/calibration_labels.py`** — Labelled calibration data (`docs/app-v2/calibration.md`): the one way a calibration session starts, switches, stops, is cancelled or is discarded (forgotten after `MAX_SESSION`, or its game moved), and the copy of kept segments' readings into `calibration_samples` — out of reach of retention — that the minute's housekeeping runs. Collects data for a better classifier; changes nothing about today's.
 - **`juice/state.py`** — Classifies machine states (OFF, ATTRACT, PLAYING) from power readings using rolling statistics.

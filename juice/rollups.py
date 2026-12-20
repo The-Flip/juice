@@ -36,12 +36,12 @@ import contextlib
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import duckdb
 
-from juice import perf
+from juice import minutes, perf
 from juice.store import MAX_ROLLUP_LOOKBACK_HOURS, Store
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -117,6 +117,7 @@ def catch_up_rollups(store: Store, span_hours: int, conn: duckdb.DuckDBPyConnect
             "hourly_circuit_peak",
             lambda: store.refresh_hourly_circuit_peak(lookback_hours=span_hours, conn=conn),
         ),
+        ("minute_power", lambda: minutes.refresh(store, conn)),
     ):
         try:
             refresh()
@@ -141,7 +142,7 @@ def catch_up_rollups(store: Store, span_hours: int, conn: duckdb.DuckDBPyConnect
 
 
 def refresh_rollups(store: Store, conn: duckdb.DuckDBPyConnection | None = None) -> bool:
-    """Refresh the four hourly rollups. Returns True if all four succeeded.
+    """Refresh the rollups. Returns True if every one succeeded.
 
     Each is wrapped separately so one failing cannot stop the others, matching
     every other periodic job.
@@ -151,7 +152,7 @@ def refresh_rollups(store: Store, conn: duckdb.DuckDBPyConnection | None = None)
     rollup" -- which is exactly what a collector catching up after an outage
     delivers -- fall outside the trailing window and are never rolled up. The
     refresh reports success either way, so the only symptom is charts that stay
-    blank. The mark is retired only when all four have actually run, so a
+    blank. The mark is retired only when all of them have actually run, so a
     failure leaves the work outstanding rather than silently dropping it.
     """
     # Captured before the refreshes, not after: the mark is what we are about to
@@ -200,6 +201,7 @@ def refresh_rollups(store: Store, conn: duckdb.DuckDBPyConnection | None = None)
             "hourly_play_seconds",
             lambda: store.refresh_hourly_play_seconds(lookback_hours=play_lookback, conn=conn),
         ),
+        ("minute_power", lambda: minutes.refresh(store, conn)),
     ):
         try:
             refresh()
@@ -345,6 +347,14 @@ class RollupWorker:
     def _rebuild_circuit_peak(self) -> int:
         return self._run(self._store.rebuild_hourly_circuit_peak)
 
+    async def backfill_minutes(self) -> bool:
+        """Take `minute_power` a few hours further back. False when it is done."""
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(self._pool, self._backfill_minutes)
+
+    def _backfill_minutes(self) -> bool:
+        return self._run(lambda conn: minutes.backfill(self._store, conn))
+
     async def refresh_baselines(self) -> None:
         """Recompute the per-machine overload baselines on the worker thread.
 
@@ -455,6 +465,12 @@ async def rollup_loop(
             await worker.refresh()
         except Exception:  # noqa: BLE001 - a failed pass must not kill the server
             log.warning("rollup pass failed", exc_info=True)
+        # Seconds of work a pass, and weeks of it to do the first time.
+        if minutes.museum_closed(datetime.now(UTC)):
+            try:
+                await worker.backfill_minutes()
+            except Exception:  # noqa: BLE001 - nor must this
+                log.warning("minute_power backfill failed", exc_info=True)
         if elapsed_since_baseline >= baseline_interval:
             await refresh_baselines_into(store, worker, floor_state)
             elapsed_since_baseline = 0.0

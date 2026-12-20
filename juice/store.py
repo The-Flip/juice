@@ -275,6 +275,24 @@ CREATE TABLE IF NOT EXISTS raw_prune_mark (
     pruned_before TIMESTAMP NOT NULL
 );
 
+-- What each outlet drew and was doing, a minute at a time (juice/minutes.py).
+-- No key: an index over tens of millions of rows costs more than it gives, and
+-- one writer replaces whole stretches of it.
+CREATE TABLE IF NOT EXISTS minute_power (
+    plug_id    SMALLINT  NOT NULL,
+    minute     TIMESTAMP NOT NULL,
+    avg_watts  FLOAT,
+    peak_watts FLOAT,
+    status     VARCHAR   NOT NULL
+);
+
+-- The unbroken stretch `minute_power` covers: [from_minute, to_minute).
+CREATE TABLE IF NOT EXISTS minute_power_span (
+    id          INTEGER   PRIMARY KEY,
+    from_minute TIMESTAMP NOT NULL,
+    to_minute   TIMESTAMP NOT NULL
+);
+
 -- What juice measured about its own speed (juice/perf.py): per hour and server
 -- start, how many, their sum, the largest, and how many fell in each of
 -- `perf.EDGES`' buckets. `detail` is the route of a request, '' otherwise.
@@ -1336,6 +1354,30 @@ class Store:
             oldest = row[0] if oldest is None else min(oldest, row[0])
         return oldest
 
+    def minutes_covered(
+        self, conn: duckdb.DuckDBPyConnection | None = None
+    ) -> tuple[datetime, datetime] | None:
+        """The stretch `minute_power` covers, or None before its first pass."""
+        rows = (
+            self._require_conn(conn)
+            .execute("SELECT from_minute, to_minute FROM minute_power_span")
+            .fetchall()
+        )
+        return rows[0] if rows else None
+
+    def first_whole_minute(self, conn: duckdb.DuckDBPyConnection | None = None) -> datetime:
+        """The first minute raw readings can still give in full. Needs a reading.
+
+        A prune cuts through a minute, as it does an hour
+        (`_first_recomputable_hour`); the start of history cuts through none.
+        """
+        c = self._require_conn(conn)
+        first = c.execute("SELECT MIN(ts) FROM readings").fetchall()[0][0]
+        cut = self._unrecomputable_before(conn)
+        if cut is not None and cut > first.replace(second=0, microsecond=0):
+            first = cut + timedelta(minutes=1) - timedelta.resolution
+        return first.replace(second=0, microsecond=0)
+
     def prunable_before(
         self,
         retention_days: int,
@@ -1379,6 +1421,17 @@ class Store:
 
         moment = (now or datetime.now(UTC)).replace(tzinfo=None)
         cutoff = min(moment - timedelta(days=retention_days), high_water)
+
+        # The minutes are the only fine detail that outlives raw, and reach back
+        # to it over a night or two (`juice.minutes.backfill`).
+        minutes = self.minutes_covered(conn)
+        if minutes is None or minutes[0] > self.first_whole_minute(conn):
+            log.info(
+                "not pruning raw readings: minute_power only reaches back to %s",
+                minutes[0] if minutes else "nothing yet",
+            )
+            return None
+        cutoff = min(cutoff, minutes[1])
 
         # A tap catching up after an outage writes rows *older* than the
         # high-water mark -- that is what backfill is -- so neither bound above
