@@ -1,5 +1,6 @@
-// The drawing behind <PowerGraph>: ECharts, our own touch handling, and a
-// canvas over it for the status bar, the event labels and the cursor. Loaded
+// The drawing behind the power graphs: ECharts, our own touch handling, and a
+// canvas over it for a game's status bar and event labels and the cursor. A
+// game's graph has one lane; a strip's, one per outlet, stacked. Loaded
 // only when a graph is shown (docs/app-v2/power_graphs.md says why each part
 // is the way it is). The arithmetic is in src/domain/power.ts.
 import { LineChart } from 'echarts/charts'
@@ -10,6 +11,7 @@ import {
   DAY,
   FIRST,
   type GraphEvent,
+  type Lane,
   type Power,
   type Readout,
   type Sample,
@@ -28,10 +30,12 @@ import {
   readout,
   scaleFor,
   showsEvents,
+  wattsShown,
   statusRuns,
   stepFor,
 } from '@/domain/power'
 import { statusColour } from '@/domain/status'
+import { stripReadout, stripTotal } from '@/domain/stripPower'
 
 echarts.use([LineChart, GridComponent, DataZoomComponent, CanvasRenderer])
 
@@ -50,21 +54,27 @@ export interface GraphState {
   end: number
   /** Whether the view is narrow enough to show events, and so to read them. */
   showsEvents: boolean
+  /** A strip's: each outlet's watts as the row beneath says its total, by lane key. */
+  values: ReadonlyMap<string, number | null>
   /** Why the graph couldn't be read, or null. */
   problem: string | null
 }
 
+
 export interface GraphOptions {
   chart: HTMLElement
   overlay: HTMLCanvasElement
-  read: (start: number, end: number, step: number) => Promise<Power>
+  read: (start: number, end: number, step: number) => Promise<Lane[]>
+  /** A strip's outlets, stacked with their total on top, or a game's one lane. */
+  stacked: boolean
   /** The browser's clock. The graph keeps the server's, by how far apart they were at the last read. */
   now: () => number
   /**
-   * The game's reading as the floor has it now. The stream sends a game only
-   * when it changes, so a steady game's is heard once, before the graph read.
+   * A lane's game's reading as the floor has it now, or null for an outlet
+   * with no game. The stream sends a game only when it changes, so a steady
+   * game's is heard once, before the graph read.
    */
-  current: () => Omit<Sample, 'at'> | null
+  current: (key: string) => Omit<Sample, 'at'> | null
   onState: (state: GraphState) => void
 }
 
@@ -79,8 +89,8 @@ export interface Graph {
   /** Show the same span ending at `end`. */
   endAt: (end: number) => void
   setEvents: (events: readonly GraphEvent[]) => void
-  /** A reading from the stream, as it arrives. */
-  hear: (reading: Omit<Sample, 'at'>) => void
+  /** A reading from the stream for a lane's game, as it arrives. */
+  hear: (key: string, reading: Omit<Sample, 'at'>) => void
   /**
    * Whether the stream is up: while it is, what it last said holds until now.
    * Down, it holds only until `since`, the last tick; back up, the graph reads
@@ -90,22 +100,24 @@ export interface Graph {
   destroy: () => void
 }
 
-// The plot within the chart, in pixels; under it, the status bar.
+// The plot within the chart, in pixels; under a game's, the status bar.
 const LEFT = 46
 const RIGHT = 10
 const TOP = 8
 const BAR = 8
 // Between the plot's 0 W and the bar, or a game drawing nothing merges into an Off bar.
 const GAP = 4
-const LANES = GAP + BAR + 2
 const LABELS = 22
+// Outlets with no game are not on the stream: a live strip reads again this often.
+const STRIP_REREAD = 15_000
 
 const css = (value: string) => {
   const name = /^var\((--[\w-]+)\)$/.exec(value)?.[1]
   return name ? getComputedStyle(document.documentElement).getPropertyValue(name).trim() : value
 }
 
-export function createGraph({ chart: el, overlay, read, now: clock, current, onState }: GraphOptions): Graph {
+export function createGraph({ chart: el, overlay, read, stacked, now: clock, current, onState }: GraphOptions): Graph {
+  const LANES = stacked ? 2 : GAP + BAR + 2
   // The buckets are the server's time and the stream's readings the browser's:
   // a phone's clock a few seconds out would put the live edge in the wrong place.
   let skew = 0
@@ -116,9 +128,11 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
   const near = () => width() * 1000 // a pixel a second: every reading shows
   let view: View = { from: now() - near(), to: now() }
   let live = true
-  let data: Power | null = null
-  let shown: Power | null = null
-  let samples: Sample[] = []
+  let data: Lane[] | null = null
+  let shown: Lane[] | null = null
+  // The newest read's: every lane's shares it.
+  let frame: Power | null = null
+  let samples = new Map<string, Sample[]>()
   // While the stream is down, since when: what it last said holds only until then.
   let streamDownAt: number | null = null
   // Back after being down: what it missed is read again before anything holds past it.
@@ -183,23 +197,47 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
 
   /** `read`: a read just landed, the one a zoom out may be waiting on to fit. */
   function draw(read = false) {
-    if (data === null) return
-    shown = extend(data, samples, Math.max(data.readAt, streamDownAt ?? now()))
-    const { start, step } = shown
+    if (data === null || frame === null) return
+    const until = Math.max(frame.readAt, streamDownAt ?? now())
+    shown = data.map((lane) => ({ ...lane, power: extend(lane.power, samples.get(lane.key) ?? [], until) }))
+    const { start, step } = frame
     const at = (i: number) => start + (i + 0.5) * step
     const base = { type: 'line', symbol: 'none', step: step === DAY ? 'middle' : false, silent: true }
-    chart.setOption({
-      series: [
-        { ...base, id: 'peak', lineStyle: { width: 1, color: ink(), opacity: 0.35 }, data: shown.peak.map((w, i) => [at(i), w]) },
+    const game = shown[0]
+    if (stacked) {
+      const total = stripTotal(shown.map((lane) => lane.power))
+      const bg = css('var(--background)')
+      chart.setOption(
         {
-          ...base,
-          id: 'avg',
-          areaStyle: { color: ink(), opacity: 0.08 },
-          lineStyle: { width: 2, color: ink() },
-          data: shown.avg.map((w, i) => [at(i), w]),
+          series: [
+            // A hairline of the page between the outlets, so their colours never touch.
+            ...shown.map((lane) => ({
+              ...base,
+              id: lane.key,
+              stack: 'outlets',
+              areaStyle: { color: css(lane.colour), opacity: 0.9 },
+              lineStyle: { width: 1, color: bg },
+              data: lane.power.avg.map((w, i) => [at(i), total[i] === null ? null : (w ?? 0)]),
+            })),
+            { ...base, id: 'total', z: 5, lineStyle: { width: 2, color: ink() }, data: total.map((w, i) => [at(i), w]) },
+          ],
         },
-      ],
-    })
+        { replaceMerge: ['series'] },
+      )
+    } else if (game) {
+      chart.setOption({
+        series: [
+          { ...base, id: 'peak', lineStyle: { width: 1, color: ink(), opacity: 0.35 }, data: game.power.peak.map((w, i) => [at(i), w]) },
+          {
+            ...base,
+            id: 'avg',
+            areaStyle: { color: ink(), opacity: 0.08 },
+            lineStyle: { width: 2, color: ink() },
+            data: game.power.avg.map((w, i) => [at(i), w]),
+          },
+        ],
+      })
+    }
     rescale(read && fitOnRead ? 'fit' : 'hold')
     if (read) fitOnRead = false
     tell()
@@ -210,9 +248,18 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
   // read for it lands; anything else holds it (growing only to keep the line
   // on the graph): zooming in, dragging, Live, and time passing.
   let fitOnRead = true
+  // What the scale fits: a game's peaks, or a strip's total.
+  function scaled(): Power | null {
+    const first = shown?.[0]
+    if (!shown || !first) return null
+    if (!stacked) return first.power
+    const total = stripTotal(shown.map((lane) => lane.power))
+    return { ...first.power, avg: total, peak: total }
+  }
   function rescale(mode: 'fit' | 'hold') {
-    if (shown === null) return
-    const next = scaleFor(shown, view, scale, false, mode)
+    const power = scaled()
+    if (power === null) return
+    const next = scaleFor(power, view, scale, stacked, mode)
     if (next === null) return
     scale = next
     chart.setOption({ yAxis: { max: next.max, interval: next.interval } })
@@ -233,8 +280,9 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
     const bottom = h - LABELS - LANES
     const fg = ink()
     const bg = css('var(--background)')
-    if (shown) {
-      for (const run of statusRuns(shown, view)) {
+    const game = stacked ? null : shown?.[0]
+    if (game) {
+      for (const run of statusRuns(game.power, view)) {
         const x0 = Math.max(LEFT, xOf(run.from))
         const x1 = Math.min(right, xOf(run.to))
         pen.fillStyle = css(statusColour(run.status))
@@ -284,8 +332,22 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
 
   function tell() {
     const isLive = live && cursorAt() === null
+    const at = cursorAt()
+    const lanes = shown ?? []
+    const game = lanes[0]
     onState({
-      readout: shown && readout(shown, view, cursorAt(), live, now()),
+      readout: stacked
+        ? stripReadout(
+            lanes.map((lane) => lane.power),
+            view,
+            at,
+            live,
+            now(),
+          )
+        : game
+          ? readout(game.power, view, at, live, now())
+          : null,
+      values: new Map(stacked ? lanes.map((lane) => [lane.key, wattsShown(lane.power, view, at, live)]) : []),
       live: isLive,
       span: spanName(),
       near: `${Math.round(near() / 60_000)} min`,
@@ -306,7 +368,9 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
     // One read at a time at a step: a live graph moves every second, and a newer
     // read would otherwise replace a slow one before it could answer or fail.
     if (reading?.step === step) return
-    if (!reconnected && problem === null && !needsRead(data, view, step, live)) return
+    // A live strip's outlets with no game are heard only by reading.
+    const stale = stacked && live && frame !== null && now() - frame.readAt > STRIP_REREAD
+    if (!reconnected && !stale && problem === null && !needsRead(frame, view, step, live)) return
     const { start, end } = readRange(view, now())
     const asked = { step, start, end }
     reading = asked
@@ -316,14 +380,27 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
       reading = null
       problem = null
       failures = 0
-      skew = got.readAt - clock()
+      const first = got[0]
+      if (!first) {
+        problem = 'There is nothing on this to graph.'
+        tell()
+        return
+      }
+      frame = first.power
+      skew = frame.readAt - clock()
       data = got
       if (reconnected) {
         reconnected = false
         streamDownAt = null
       }
-      const heard = current()
-      samples = [...(heard ? [{ ...heard, at: got.readAt }] : []), ...samples.filter((s) => s.at > got.readAt)]
+      const readAt = frame.readAt
+      samples = new Map(
+        got.map((lane) => {
+          const heard = current(lane.key)
+          const since = (samples.get(lane.key) ?? []).filter((s) => s.at > readAt)
+          return [lane.key, [...(heard ? [{ ...heard, at: readAt }] : []), ...since]]
+        }),
+      )
       draw(true)
       // The view may have moved on while this read was under way, past what it asked for.
       soon()
@@ -579,8 +656,10 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
       events = next
       paint()
     },
-    hear: (reading) => {
-      samples.push({ ...reading, at: now() })
+    hear: (key, reading) => {
+      const heard = samples.get(key)
+      if (!heard) return // not a lane of this graph, or not read yet: the next read hears it
+      heard.push({ ...reading, at: now() })
       // A hidden page draws nothing; the tick draws it all when it is shown.
       if (data && !document.hidden) draw()
     },
@@ -593,7 +672,7 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
         void load()
       } else {
         reconnected = false
-        streamDownAt = since === null ? (data?.readAt ?? now()) : since + skew
+        streamDownAt = since === null ? (frame?.readAt ?? now()) : since + skew
         if (data) draw()
       }
     },

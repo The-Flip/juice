@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { signInHref, type Session } from '@/domain/session'
 import { StatusChip } from '@/components/StatusChip'
 import { SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { openOutletText, outletDrawText, outletTitle, stripLine, type Outlet, type Strip } from '@/domain/strips'
+import { openOutletText, outletDrawText, outletTitle, stripLine, type Outlet, type Strip, outletThenText } from '@/domain/strips'
 import { statusColour, statusLabel, statusTextColour } from '@/domain/status'
 import { useOutletNow } from '@/floor/store'
 
@@ -81,7 +81,20 @@ export function StripsNotShown({ session }: { session: Session | undefined }) {
 }
 
 /** One outlet in the strip's list: its number in its game's status colour, what is on it, and what it draws. */
-export function OutletRow({ outlet, onOpen }: { outlet: Outlet; onOpen: () => void }) {
+/**
+ * An outlet in its strip's list. `graph`, on the strip's own page: its colour
+ * on the graph, and what it drew at the moment the graph shows when that
+ * isn't now (`then`, undefined while live).
+ */
+export function OutletRow({
+  outlet,
+  onOpen,
+  graph,
+}: {
+  outlet: Outlet
+  onOpen: () => void
+  graph?: { colour: string; then: number | null | undefined }
+}) {
   const now = useOutletNow(outlet)
   const game = outlet.machine
   const status = statusLabel(now.status)
@@ -90,8 +103,10 @@ export function OutletRow({ outlet, onOpen }: { outlet: Outlet; onOpen: () => vo
       type="button"
       aria-haspopup="dialog"
       onClick={onOpen}
-      className="flex min-h-15 w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+      className="relative flex min-h-15 w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
     >
+      {/* Its colour on the graph above: a bar, so it is never taken for the status square. */}
+      {graph && <span aria-hidden className="absolute inset-y-1 left-0 w-1.5 rounded-r-sm" style={{ backgroundColor: graph.colour }} />}
       {game ? (
         <span
           aria-hidden
@@ -111,7 +126,14 @@ export function OutletRow({ outlet, onOpen }: { outlet: Outlet; onOpen: () => vo
         <span className={`block truncate ${game ? 'font-medium' : 'text-muted-foreground'}`}>{game ? game.name : 'Open'}</span>
         <span className="block truncate text-sm text-muted-foreground">{game ? status : `${openOutletText(outlet)} · ${status.toLowerCase()}`}</span>
       </span>
-      <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{outletDrawText(now.status, now.draw_watts)}</span>
+      {graph?.then !== undefined ? (
+        <span className="flex shrink-0 flex-col items-end text-sm tabular-nums">
+          <span>{outletThenText(graph.then)}</span>
+          <span className="text-muted-foreground">then</span>
+        </span>
+      ) : (
+        <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{outletDrawText(now.status, now.draw_watts)}</span>
+      )}
     </button>
   )
 }

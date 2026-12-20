@@ -53,6 +53,15 @@
   --status-playing: #34c759;
   --status-abandoned: #f5c41a;
 
+  /* A strip's outlets on its graph, by outlet number, in this order (the dataviz
+     skill's validated categorical slots; the outlet list beside it is their labels). */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+
   /* The room on the floor map, behind its tiles, inside its dark walls. */
   --floor: #e6e7eb;
   /* The dot on a tile the floor map editor has moved and not yet saved. Its

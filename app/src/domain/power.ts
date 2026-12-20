@@ -50,6 +50,14 @@ export interface Power {
   readAt: number
 }
 
+/** One line of a graph: a game, or one of a strip's outlets. */
+export interface Lane {
+  key: string
+  power: Power
+  /** A strip's outlet's colour; a game's is the ink. */
+  colour: string
+}
+
 /** A reading from the stream, as it came. */
 export interface Sample {
   at: number
@@ -114,11 +122,11 @@ export function extend(power: Power, samples: readonly Sample[], until: number):
   const avg = [...power.avg]
   const peak = [...power.peak]
   const status = power.status && [...power.status]
-  const sums = new Map<number, { total: number; count: number; peak: number | null; last: Sample }>()
   // The stream says only what changed: until it does, what was last heard holds.
   // That is the newest bucket read, or a reading heard in it after it was read
   // (the floor's own, at `readAt`, for a game whose draw hasn't changed).
   let held: Sample | null = latest(power)
+  const sums = new Map<number, { total: number; count: number; peak: number | null; last: Sample }>()
   for (const sample of samples) {
     const i = index(sample.at)
     if (i < first) {
@@ -188,18 +196,12 @@ export interface Readout {
  */
 export function readout(power: Power, view: View, cursor: number | null, live: boolean, now: number): Readout {
   const { step } = power
-  const index = (at: number) => Math.floor((at - power.start) / step)
-  const statusAt = (i: number) => power.status?.[i] ?? null
+  const watts = wattsShown(power, view, cursor, live)
+  const i = bucketShown(power, cursor, live)
+  const status = i === null ? null : (power.status?.[i] ?? null)
   let when: string
   let whenNote: string
-  let watts: number | null
-  let wattsNote: string | null
   if (cursor !== null) {
-    // A moment outside what was read has no reading yet, not the nearest one read.
-    const i = index(cursor)
-    watts = power.avg[i] ?? null
-    const status = statusAt(i)
-    wattsNote = status && statusLabel(status)
     if (step === DAY) {
       when = dayName(cursor)
       whenNote = 'average that day'
@@ -208,12 +210,6 @@ export function readout(power: Power, view: View, cursor: number | null, live: b
       whenNote = dayName(cursor)
     }
   } else if (live) {
-    let i = power.avg.length - 1
-    const oldest = Math.max(0, power.avg.length - 1 - Math.ceil(LATEST_WITHIN / step))
-    while (i > oldest && power.avg[i] === null) i--
-    watts = power.avg[i] ?? null
-    const status = statusAt(i)
-    wattsNote = status && statusLabel(status)
     if (step === DAY) {
       when = 'Today so far'
       whenNote = 'average'
@@ -225,10 +221,6 @@ export function readout(power: Power, view: View, cursor: number | null, live: b
       whenNote = dayName(now)
     }
   } else {
-    const within = (i: number) => Math.min(Math.max(i, 0), power.avg.length)
-    const shown = power.avg.slice(within(index(view.from)), within(index(view.to - 1) + 1)).filter((w) => w !== null)
-    watts = shown.length ? shown.reduce((a, b) => a + b, 0) / shown.length : null
-    wattsNote = 'average'
     const last = view.to - 1
     const oneDay = dateKey(view.from) === dateKey(last)
     if (oneDay && view.to - view.from >= DAY - HOUR) {
@@ -243,7 +235,32 @@ export function readout(power: Power, view: View, cursor: number | null, live: b
     }
   }
   if (watts === null) return { when, whenNote, watts: '–', wattsNote: 'no reading' }
-  return { when, whenNote, watts: wattsText(watts), wattsNote: wattsNote ?? 'average' }
+  return { when, whenNote, watts: wattsText(watts), wattsNote: status ? statusLabel(status) : 'average' }
+}
+
+/**
+ * The bucket the number beneath the graph is about: the moment pointed at,
+ * or while live the newest with a reading; null when it is the view's average.
+ */
+function bucketShown(power: Power, cursor: number | null, live: boolean): number | null {
+  const last = power.avg.length - 1
+  // A moment outside what was read has no reading yet, not the nearest one read.
+  if (cursor !== null) return Math.floor((cursor - power.start) / power.step)
+  if (!live) return null
+  const oldest = Math.max(0, last - Math.ceil(LATEST_WITHIN / power.step))
+  let i = last
+  while (i > oldest && power.avg[i] === null) i--
+  return i
+}
+
+/** The watts beneath the graph: at the moment pointed at; else, while live, the newest; else the view's average. */
+export function wattsShown(power: Power, view: View, cursor: number | null, live: boolean): number | null {
+  const i = bucketShown(power, cursor, live)
+  if (i !== null) return power.avg[i] ?? null
+  const index = (at: number) => Math.floor((at - power.start) / power.step)
+  const within = (i: number) => Math.min(Math.max(i, 0), power.avg.length)
+  const shown = power.avg.slice(within(index(view.from)), within(index(view.to - 1) + 1)).filter((w) => w !== null)
+  return shown.length ? shown.reduce((a, b) => a + b, 0) / shown.length : null
 }
 
 export interface Scale {

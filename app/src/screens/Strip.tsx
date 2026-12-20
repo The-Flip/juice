@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft } from 'lucide-react'
 import { Link, useParams } from 'react-router'
@@ -12,6 +12,8 @@ import { GameSheetGame } from '@/components/GameSheet'
 import { LoadError } from '@/components/LoadError'
 import { OutletActions } from '@/components/OutletActions'
 import { ChangeSent, ConfirmChange, MoveList, NameOutlet, OutletLabel, PutList, RelabelLine, type SheetStep } from '@/components/OutletChanges'
+import { LazyStripPowerGraph } from '@/components/LazyPowerGraph'
+import type { StripMoment } from '@/components/PowerGraph'
 import { OutletContents, OutletRow, StripsNotShown } from '@/components/StripParts'
 import { StripsMap } from '@/components/StripsMap'
 import { Button } from '@/components/ui/button'
@@ -21,6 +23,7 @@ import { gamePath } from '@/domain/games'
 import { changeAbout, openOutletsByStrip, relabelRefusalText } from '@/domain/relabels'
 import {
   isPlug,
+  outletColour,
   stripDrawText,
   stripName,
   stripPlace,
@@ -102,6 +105,9 @@ function Details({
   const [open, setOpen] = useState<number | null>(null)
   const [step, setStep] = useState<SheetStep>({ kind: 'outlet' })
   const [renaming, setRenaming] = useState(false)
+  // What the graph shows for each outlet when it isn't now; null while live.
+  const [moment, setMoment] = useState<StripMoment>(null)
+  const onGraph = useMemo(() => new Map(strip.outlets.map((each) => [each.plug_id, each.machine?.asset_id ?? null])), [strip.outlets])
   const outlet = strip.outlets.find((each) => each.plug_id === open) ?? null
   const plug = isPlug(strip)
   // Only while the sheet still asks that question: one closed or moved on mid-send stays as it is.
@@ -148,10 +154,20 @@ function Details({
       <div className="mt-4">
         <RelabelLine strips={strips} />
       </div>
+      {/* A plug with no meter has nothing to draw. */}
+      {strip.outlets.some((each) => each.has_emeter) && (
+        <div className="mb-4">
+          <LazyStripPowerGraph deviceId={strip.device_id} name={stripName(strip)} outlets={onGraph} onMoment={setMoment} />
+        </div>
+      )}
       <ul aria-label="Outlets" className="divide-y rounded-md border">
         {strip.outlets.map((each) => (
           <li key={each.plug_id}>
-            <OutletRow outlet={each} onOpen={() => openSheet(each.plug_id)} />
+            <OutletRow
+              outlet={each}
+              onOpen={() => openSheet(each.plug_id)}
+              graph={{ colour: outletColour(each.outlet), then: moment === null ? undefined : (moment.get(each.plug_id) ?? null) }}
+            />
           </li>
         ))}
       </ul>

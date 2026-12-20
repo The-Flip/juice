@@ -18,4 +18,7 @@ Element.prototype.scrollIntoView = () => {}
 // The power graph draws with ECharts on a canvas, and jsdom has neither the
 // canvas nor ResizeObserver it needs. It is tested in src/domain/power.test.ts
 // and e2e/power.spec.ts; in a screen's tests it stands in as the region it is.
-vi.mock('@/components/LazyPowerGraph', () => ({ LazyPowerGraph: () => createElement('section', { 'aria-label': 'Power' }) }))
+vi.mock('@/components/LazyPowerGraph', () => ({
+  LazyPowerGraph: () => createElement('section', { 'aria-label': 'Power' }),
+  LazyStripPowerGraph: () => createElement('section', { 'aria-label': 'Power' }),
+}))

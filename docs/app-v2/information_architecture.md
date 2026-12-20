@@ -276,7 +276,11 @@ sees it, since strips are wiring. The design is in `outlet_assignment.md`
   through its games, then every strip from the top of the map down, then the
   plugs with one outlet. No order to keep: a strip is placed by its games.
 - **Strip** (`/outlets/:device_id`): whether juice can reach it, what the Kasa
-  app calls it, its outlets in order, and where it is on the map. An outlet
+  app calls it, a live graph of its outlets' power stacked with their total
+  (as a game's graph, without the status bar or events; not for a plug with
+  no meter), its outlets in order, each beside its colour on the graph and,
+  when the graph is away from now, saying what it drew then, and where it is
+  on the map. An outlet
   opens a sheet: the game on it with the game's own buttons, or what the
   outlet is when it has none, with On and Off. Under either, **This outlet**:
   its Kasa label, and for anyone who can control power, Move to another
