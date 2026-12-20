@@ -2286,6 +2286,9 @@ class Store:
         NOT an on/relay signal: relay state isn't persisted, so on-ness must come
         from a live reading, not history.
         """
+        # Both scans stop at the cutoff: an outlet that qualifies has a reading
+        # after it, so its latest is there too.
+        cutoff = _naive_utc(datetime.now(UTC) - timedelta(seconds=recent_seconds))
         rows = self._conn.execute(
             """
             WITH recent_power AS (
@@ -2296,6 +2299,7 @@ class Store:
             ), latest AS (
                 SELECT plug_id, MAX(ts) AS max_ts
                 FROM readings
+                WHERE ts >= ?
                 GROUP BY plug_id
             )
             SELECT
@@ -2318,7 +2322,7 @@ class Store:
               )
             ORDER BY p.plug_id
             """,
-            [_naive_utc(datetime.now(UTC) - timedelta(seconds=recent_seconds))],
+            [cutoff, cutoff],
         ).fetchall()
         return [(int(pid), did, alias, drawing) for pid, did, alias, drawing in rows]
 

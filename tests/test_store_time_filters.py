@@ -10,7 +10,7 @@ rollup pass.
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -105,5 +105,6 @@ def test_the_window_is_the_same_instant_in_any_zone(store: Store) -> None:
     naive = store.get_readings_since(1, since.replace(tzinfo=None))
     assert len(naive) == 30
     assert store.get_readings_since(1, since) == naive
-    assert store.get_readings_since(1, since.astimezone()) == naive
+    central = timezone(timedelta(hours=-6))  # not the host's zone, which is UTC in CI
+    assert store.get_readings_since(1, since.astimezone(central)) == naive
     assert len(store.get_recent_watts(1, seconds=1830)) in (30, 31)
