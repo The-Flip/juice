@@ -14,8 +14,10 @@ export interface OutletSeries {
 export function fromStripPower(wire: StripPower): OutletSeries[] {
   const start = Date.parse(wire.start)
   const readAt = Date.parse(wire.now)
-  // Stacked by outlet number: a plug juice met late has a later id, not a later outlet.
-  const byOutlet = [...wire.outlets].sort((a, b) => (a.outlet ?? 0) - (b.outlet ?? 0))
+  // By outlet number, the highest first: the stack builds up from the first, so
+  // outlet 1 is on top, as it is at the top of the list beneath. By number, not
+  // plug: a plug juice met late has a later id, not a later outlet.
+  const byOutlet = [...wire.outlets].sort((a, b) => (b.outlet ?? 0) - (a.outlet ?? 0))
   return byOutlet.map((outlet) => ({
     plugId: outlet.plug_id,
     outlet: outlet.outlet,

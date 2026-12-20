@@ -12,7 +12,7 @@ function power(avg: (number | null)[]): Power {
 }
 
 describe('fromStripPower', () => {
-  it('is a stretch of power for each outlet, in the order they came, by plug', () => {
+  it('is a stretch of power for each outlet, stacked from outlet 6 up, so outlet 1 is on top like the list below', () => {
     const wire: StripPower = {
       device_id: 'D1',
       start: '2026-12-20T18:00:00+00:00',
@@ -25,10 +25,10 @@ describe('fromStripPower', () => {
       ],
     }
     const got = fromStripPower(wire)
-    expect(got.map((o) => o.plugId)).toEqual([7, 8])
-    // Stacked by outlet number, whatever order the plugs came in.
-    expect(fromStripPower({ ...wire, outlets: [...wire.outlets].reverse() }).map((o) => o.outlet)).toEqual([1, 2])
-    expect(got[1]?.power).toEqual({ start: T0, step: 60 * SECOND, avg: [5, null], peak: [5, null], status: null, readAt: T0 + 2 * 60 * SECOND })
+    expect(got.map((o) => o.plugId)).toEqual([8, 7])
+    // By outlet number, whatever order the plugs came in.
+    expect(fromStripPower({ ...wire, outlets: [...wire.outlets].reverse() }).map((o) => o.outlet)).toEqual([2, 1])
+    expect(got[0]?.power).toEqual({ start: T0, step: 60 * SECOND, avg: [5, null], peak: [5, null], status: null, readAt: T0 + 2 * 60 * SECOND })
   })
 })
 

@@ -191,7 +191,9 @@ the two were at the last read.
 ## The strip graph (December 20)
 
 - **One drawing for both.** A game's graph is one lane; a strip's is one per
-  outlet, stacked by outlet number, with the total on top in the ink. A
+  outlet, stacked by outlet number with outlet 1 on top, as it is at the top
+  of the outlet list beneath (decided after trying it on a phone), and the
+  total on top in the ink. A
   hairline of the page between outlets keeps their colours apart.
 - **Colours follow the outlet number**, never its place in a list
   (`outletColour`): the dataviz skill's six validated categorical slots,
