@@ -15,6 +15,7 @@ import contextlib
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import duckdb
 import pytest
 
 from juice.rollups import RETRO_PLAY_HOURS_MIGRATION
@@ -569,7 +570,7 @@ class TestThePruneRunsOffTheEventLoop:
         connection left open holds the database file."""
         import asyncio
 
-        opened: list[object] = []
+        opened: list[duckdb.DuckDBPyConnection] = []
         real_new = store.new_connection
 
         def spy_new():
@@ -585,8 +586,17 @@ class TestThePruneRunsOffTheEventLoop:
             await task
 
         assert opened, "the loop must have opened a worker connection"
-        with pytest.raises(Exception):  # noqa: B017 - duckdb raises its own type
-            opened[0].execute("SELECT 1")
+
+        # The loop queues the close on its worker thread and does not wait for it.
+        async def refuses_work() -> None:
+            while True:
+                try:
+                    opened[0].execute("SELECT 1")
+                except duckdb.ConnectionException:
+                    return
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(refuses_work(), timeout=5)
 
     async def test_cancelling_mid_prune_does_not_close_the_connection_underneath(
         self, store: Store, monkeypatch
