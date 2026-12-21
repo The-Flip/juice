@@ -2434,6 +2434,67 @@ class TestAirReadings:
         count = store._conn.execute("SELECT COUNT(*) FROM air_readings").fetchone()[0]
         assert count == 1
 
+    def test_insert_returns_only_the_new_rows(self, store: Store) -> None:
+        # The backfill re-fetches a window it mostly holds; what it reports
+        # must be what it added, or the log can't tell a filled hole from a
+        # re-fetch.
+        t0 = datetime(2026, 6, 20, 12, 0, 0, tzinfo=UTC)
+        t1 = t0 + timedelta(minutes=15)
+        assert store.insert_air_readings([self._row(t0)]) == [("MAC1", t0.replace(tzinfo=None))]
+        new = store.insert_air_readings([self._row(t0), self._row(t1), self._row(t0, mac="MAC2")])
+        assert sorted(new) == [
+            ("MAC1", t1.replace(tzinfo=None)),
+            ("MAC2", t0.replace(tzinfo=None)),
+        ]
+        assert store.insert_air_readings([]) == []
+
+    def test_insert_keeps_every_metric(self, store: Store) -> None:
+        t0 = datetime(2026, 6, 20, 12, 0, 0, tzinfo=UTC)
+        store.insert_air_readings([(t0, "MAC1", 22.5, 45.0, 600.0, 8.0, 12.0, None, 70.0, 88.0)])
+        hist = store.air_history("MAC1", t0, t0 + timedelta(minutes=1))
+        assert hist == [
+            {
+                "ts": t0.replace(tzinfo=None),
+                "temperature": 22.5,
+                "humidity": 45.0,
+                "co2": 600.0,
+                "pm25": 8.0,
+                "pm10": 12.0,
+                "tvoc": None,
+                "noise": 70.0,
+                "battery": 88.0,
+            }
+        ]
+
+    def test_gaps_finds_holes_over_the_minimum(self, store: Store) -> None:
+        base = datetime(2026, 6, 20, 0, 0, 0, tzinfo=UTC)
+        offsets = [0, 15, 45, 60, 300, 315]  # a 30-min step, then a 4 h hole
+        store.insert_air_readings([self._row(base + timedelta(minutes=m)) for m in offsets])
+        store.insert_air_readings([self._row(base + timedelta(minutes=500), mac="MAC2")])
+        gaps = store.air_gaps("MAC1", base, base + timedelta(days=1), timedelta(hours=1))
+        assert gaps == [
+            (
+                (base + timedelta(minutes=60)).replace(tzinfo=None),
+                (base + timedelta(minutes=300)).replace(tzinfo=None),
+            ),
+        ]
+
+    def test_gaps_ignore_the_window_edges(self, store: Store) -> None:
+        # A hole is between two readings; the time before the first and after
+        # the last is not one (the sensor may not have existed, or is offline
+        # now, which the offline line reports).
+        base = datetime(2026, 6, 20, 0, 0, 0, tzinfo=UTC)
+        store.insert_air_readings([self._row(base + timedelta(hours=5))])
+        assert store.air_gaps("MAC1", base, base + timedelta(days=1), timedelta(hours=1)) == []
+
+    def test_sensor_online_reads_the_stored_flag(self, store: Store) -> None:
+        t0 = datetime(2026, 6, 20, 12, 0, 0, tzinfo=UTC)
+        assert store.air_sensor_online("MAC1") is None
+        store.ensure_air_sensor("MAC1", "Front", online=False, seen_ts=t0)
+        assert store.air_sensor_online("MAC1") is False
+        store.ensure_air_sensor("MAC1", "Front", online=True, seen_ts=t0)
+        assert store.air_sensor_online("MAC1") is True
+
     def test_history_window(self, store: Store) -> None:
         base = datetime(2026, 6, 20, 12, 0, 0, tzinfo=UTC)
         rows_in = [self._row(base + timedelta(minutes=15 * i), co2=600 + i) for i in range(4)]

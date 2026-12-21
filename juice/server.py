@@ -7669,6 +7669,9 @@ const PRIMARY = ['noise','temperature','humidity','co2','pm25','pm10'];
 // falls back to PALETTE by position. The card swatch + legend reuse colorFor().
 const ROLE_COLORS = { front: '#34c759', back: '#007aff', workshop: '#ff9500' };
 const PALETTE = ['#af52de','#ff2d55','#5ac8fa','#ffcc00','#30b0c7','#8e8e93'];
+// Readings further apart than this are not joined by a line: three missed
+// 15-minute reports, the same limit as the stale label.
+const MAX_GAP = 45 * 60 * 1000;
 // Selectable history windows (the range control).
 const RANGES = [{label:'1D',days:1},{label:'2D',days:2},{label:'7D',days:7},
                 {label:'14D',days:14},{label:'30D',days:30}];
@@ -7897,9 +7900,19 @@ function drawPanel(metric, xExtent, devices, showXAxis) {
     g.append('g').attr('class', 'axis').attr('transform', `translate(0,${ih})`).call(ax);
   }
 
+  // One path per run of readings; nothing is drawn across a hole longer than
+  // MAX_GAP (splitAtGaps, air.js), and a lone reading gets a dot, since a
+  // one-point path draws nothing.
   const line = d3.line().x(d => x(d.t)).y(d => y(d.v)).curve(d3.curveMonotoneX);
-  series.forEach(se => g.append('path').datum(se.pts).attr('fill', 'none')
-    .attr('stroke', se.color).attr('stroke-width', 1.8).attr('d', line));
+  series.forEach(se => splitAtGaps(se.pts, MAX_GAP).forEach(run => {
+    if (run.length === 1) {
+      g.append('circle').attr('cx', x(run[0].t)).attr('cy', y(run[0].v)).attr('r', 2)
+        .attr('fill', se.color);
+    } else {
+      g.append('path').datum(run).attr('fill', 'none')
+        .attr('stroke', se.color).attr('stroke-width', 1.8).attr('d', line);
+    }
+  }));
 
   // Hover: a crosshair at the nearest reading + a tooltip listing each sensor's
   // value at that time. The overlay is added last so it captures the pointer.
