@@ -169,20 +169,38 @@ async def timing_middleware(
 async def perf_loop(
     store: Store, worker: RollupWorker, *, interval: float = WRITE_INTERVAL_S
 ) -> None:
-    """Sample the CPU and the pinned memory, and write the totals, forever."""
-    wall, cpu = time.monotonic(), time.process_time()
-    while True:
-        await asyncio.sleep(interval)
-        now, used = time.monotonic(), time.process_time()
-        record("cpu", (used - cpu) / (now - wall))
-        wall, cpu = now, used
+    """Sample the CPU and the pinned memory, and write the totals, forever.
+
+    The write runs beside the sampling, never in it: one waiting behind a long
+    rollup would stretch that CPU sample, and the report counts every sample
+    alike. A write still under way when the next is due is not doubled.
+    """
+
+    async def save() -> None:
         try:
-            record("pinned", store.pinned_transaction_bytes() / 1e6)
             rows = recorder.rows()
             await worker.save_perf(rows, datetime.now(UTC) - timedelta(days=KEEP_DAYS))
             recorder.written(rows)
         except Exception:  # noqa: BLE001 - measuring must never stop the server
             log.warning("could not save the performance measurements", exc_info=True)
+
+    saving: asyncio.Task[None] | None = None
+    wall, cpu = time.monotonic(), time.process_time()
+    try:
+        while True:
+            await asyncio.sleep(interval)
+            now, used = time.monotonic(), time.process_time()
+            record("cpu", (used - cpu) / (now - wall))
+            wall, cpu = now, used
+            try:
+                record("pinned", store.pinned_transaction_bytes() / 1e6)
+            except Exception:  # noqa: BLE001 - as above
+                log.warning("could not measure the pinned memory", exc_info=True)
+            if saving is None or saving.done():
+                saving = asyncio.create_task(save())
+    finally:
+        if saving is not None:
+            saving.cancel()
 
 
 # --- the report ------------------------------------------------------------
@@ -244,7 +262,8 @@ def report(rows: list[Row], now: datetime, hours: int = 24) -> Report:
     recent = [r for r in rows if r[0] >= start]
     week = [r for r in rows if start - timedelta(days=7) <= r[0] < start]
     out = Report([], [], [])
-    newest = max((r[0] for r in rows), default=None)
+    # A row's time is its hour's start; measurements go on to the hour's end.
+    newest = max((r[0] + timedelta(hours=1) for r in rows), default=None)
     if newest is None or now - newest > STALE_AFTER or not recent:
         when = "ever" if newest is None else f"since {_local(newest)}"
         out.missing.append(f"nothing recorded {when}")

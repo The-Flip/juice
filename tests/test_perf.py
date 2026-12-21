@@ -15,6 +15,7 @@ from click.testing import CliRunner
 from juice import perf
 from juice.cli import cli
 from juice.collector_tap import GapMeter, TapControl
+from juice.control import actuate
 from juice.floor_state import FloorState
 from juice.loopwatch import stall_monitor
 from juice.rollups import RollupWorker
@@ -162,6 +163,19 @@ class TestTheTable:
         assert "could not save the performance measurements" in caplog.text
         assert {"cpu", "pinned"} <= {m for m, _ in _measured(recorder)}
 
+    async def test_a_slow_save_does_not_stretch_the_cpu_sample(self, recorder) -> None:
+        class Slow:
+            async def save_perf(self, rows, forget_before) -> None:
+                await asyncio.sleep(0.3)
+
+        with Store(":memory:") as store:
+            task = asyncio.create_task(perf.perf_loop(store, Slow(), interval=0.02))  # type: ignore[arg-type]
+            await asyncio.sleep(0.35)
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        assert _measured(recorder)["cpu", ""][4] >= 8, "a sample every interval, save or no save"
+
 
 class TestWhatIsMeasured:
     async def test_requests_by_route_but_not_streams(self, recorder) -> None:
@@ -195,13 +209,46 @@ class TestWhatIsMeasured:
         meter.observe(rows, at + timedelta(seconds=6))
         assert _measured(recorder)["live_gap", ""][4:7] == (1, 6.0, 6.0)
 
+    def test_a_silence_still_going_on(self, recorder) -> None:
+        meter = GapMeter()
+        rows = [[0, "DEV", "00", 1, 0, 0, 0, 0]]
+        at = NOW.replace(tzinfo=UTC)
+        meter.observe(rows, at)
+        meter.silence(at + timedelta(seconds=1))
+        assert _measured(recorder) == {}, "a second between frames is no silence"
+        meter.silence(at + timedelta(seconds=7))
+        assert _measured(recorder)["live_gap", ""][4:7] == (1, 7.0, 7.0)
+        meter.silence(at + timedelta(seconds=8))
+        assert _measured(recorder)["live_gap", ""][4] == 1, "not once a second"
+        meter.silence(at + timedelta(minutes=10))
+        assert _measured(recorder)["live_gap", ""][6] == 600.0
+
+    def test_no_silence_before_the_first_frame(self, recorder) -> None:
+        GapMeter().silence(NOW.replace(tzinfo=UTC))
+        assert _measured(recorder) == {}
+
+    async def test_a_command_is_timed_once_with_its_retries(self, recorder) -> None:
+        tries = 0
+
+        async def turn_on() -> None:
+            nonlocal tries
+            tries += 1
+            if tries == 1:
+                raise TimeoutError("tap gave no answer")
+
+        await actuate(turn_on)
+        assert tries == 2
+        n, _, peak = _measured(recorder)["command", ""][4:7]
+        assert n == 1, "one intent, one measurement"
+        assert peak >= 0.5, "the wait between tries is the operator's too"
+
     async def test_a_command_that_is_never_answered(self, recorder) -> None:
         async def send(_frame) -> None: ...
 
         control = TapControl(result_timeout=0.05)
         control.connect("tap", send)
         with pytest.raises(TimeoutError):
-            await control.command("turn_on", "DEV", "DEV00")
+            await actuate(lambda: control.command("turn_on", "DEV", "DEV00"), max_attempts=1)
         assert _measured(recorder)["command", ""][6] >= 0.05
 
     async def test_writing_a_label_is_not_a_power_command(self, recorder) -> None:
@@ -295,7 +342,11 @@ class TestTheReport:
     def test_nothing_in_the_hours_asked_for_is_not_health(self) -> None:
         result = perf.report(_days(until=NOW - timedelta(hours=1)), NOW, hours=1)
         assert result.exit_code == 2
-        assert result.missing == ["nothing recorded since Mon Dec 21 3:00 AM"]
+        assert result.missing == ["nothing recorded since Mon Dec 21 4:00 AM"]
+
+    def test_fresh_is_counted_from_the_end_of_the_newest_hour(self) -> None:
+        rows = _days(until=NOW - timedelta(hours=2))  # the last hour began at 8:00
+        assert perf.report(rows, NOW + timedelta(minutes=30)).missing == []
 
 
 class TestTheCommand:

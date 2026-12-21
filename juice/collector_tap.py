@@ -595,6 +595,12 @@ def publish_readings(state: FloorState) -> bool:
     return True
 
 
+# Frames come once a second: longer than this without one is a silence worth
+# recording before it ends, every so often while it lasts.
+SILENT_AFTER_S = 2.0
+SILENCE_RECORD_S = 30.0
+
+
 class GapMeter:
     """Per-outlet inter-arrival across consecutive live frames, against the
     overload gap bound.
@@ -610,6 +616,8 @@ class GapMeter:
     def __init__(self) -> None:
         # outlet -> (when, in which frame)
         self._seen: dict[tuple[str, str], tuple[datetime, int]] = {}
+        self._last_frame: datetime | None = None
+        self._silence_recorded: datetime | None = None
         self._gaps: deque[float] = deque(maxlen=LIVE_GAP_SAMPLES)
         self.frames = 0
         self.over_bound = 0
@@ -617,6 +625,8 @@ class GapMeter:
 
     def observe(self, rows: list[list], now: datetime) -> None:
         self.frames += 1
+        self._last_frame = now
+        self._silence_recorded = None
         longest: float | None = None
         for row in rows:
             try:
@@ -638,6 +648,23 @@ class GapMeter:
                 self.over_bound += 1
         if longest is not None:
             perf.record("live_gap", longest)
+
+    def silence(self, now: datetime) -> None:
+        """Measure a gap that has not ended: frames that stopped and have not
+        come back are recorded only when they do, which a report read during
+        the outage would never see. Once every `SILENCE_RECORD_S` while it
+        lasts; the frame that ends it records the whole gap as usual."""
+        if self._last_frame is None:
+            return
+        gap = (now - self._last_frame).total_seconds()
+        if gap <= SILENT_AFTER_S:
+            return
+        if self._silence_recorded is not None and (
+            (now - self._silence_recorded).total_seconds() < SILENCE_RECORD_S
+        ):
+            return
+        self._silence_recorded = now
+        perf.record("live_gap", gap)
 
     def describe(self) -> str:
         if not self._gaps:
@@ -879,6 +906,7 @@ class LiveProjector:
         """Take devices unseen for `LIVE_STALE_S` offline. True if any changed."""
         now = now or self._now()
         self.sweeps += 1
+        self.gaps.silence(now)
         state = self._state
         if (
             self._inflight is not None
@@ -1196,9 +1224,6 @@ class TapControl:
             raise TimeoutError(f"tap {owner}: {type(exc).__name__}: {exc}") from exc
         finally:
             self._pending.pop(command_id, None)
-            # An answer that never came counts as the wait the operator had.
-            if kind != "set_alias":  # the limit is about power
-                perf.record("command", time.monotonic() - started)
 
         elapsed_ms = (time.monotonic() - started) * 1000
         self._latency_ms.append(elapsed_ms)

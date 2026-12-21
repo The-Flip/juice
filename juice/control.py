@@ -19,10 +19,13 @@ try cannot change.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Awaitable, Callable
 from typing import Protocol, runtime_checkable
 
 import aiohttp
+
+from juice import perf
 
 
 @runtime_checkable
@@ -98,3 +101,24 @@ async def call_with_retry[T](
                 step = min(_RETRY_SLEEP_TICK, remaining)
                 await asyncio.sleep(step)
                 remaining -= step
+
+
+async def actuate(
+    fn: Callable[[], Awaitable[None]],
+    *,
+    should_stop: Callable[[], bool] | None = None,
+    max_attempts: int | None = None,
+    on_retry: Callable[[int, BaseException, float], None] | None = None,
+) -> None:
+    """Move a relay through `call_with_retry`, timed once for the whole intent.
+
+    The "Power command" limit is about how long someone waits, which includes
+    every retry and the backoff between them, and a failure is waited for too.
+    """
+    started = time.monotonic()
+    try:
+        await call_with_retry(
+            fn, should_stop=should_stop, max_attempts=max_attempts, on_retry=on_retry
+        )
+    finally:
+        perf.record("command", time.monotonic() - started)
