@@ -30,10 +30,12 @@ import duckdb
 
 from juice.state import OFF_WATTS, Activity, Calibration, classify
 from juice.status import Status
-from juice.store import MINUTES_WARMUP, Store
+from juice.store import MINUTES_HORIZON, MINUTES_WARMUP, Store
 
 MINUTE = timedelta(minutes=1)
-# Classified from the hour before, as the floor is (`store.MINUTES_WARMUP`).
+# Classified from the hour before, as the floor is, and read from a little
+# further back for the readings that smooth a dip (`store.MINUTES_WARMUP`).
+HORIZON = MINUTES_HORIZON
 WARMUP = MINUTES_WARMUP
 # What a database without any gets at once; `backfill` does the rest.
 FIRST_PASS = timedelta(hours=2)
@@ -155,7 +157,7 @@ def _minutes(
     end: datetime,
 ) -> list[_Row]:
     activities = (
-        classify(watts, calibration, times=times, horizon=WARMUP)
+        classify(watts, calibration, times=times, horizon=HORIZON)
         if calibration
         else [None] * len(watts)
     )

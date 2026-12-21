@@ -196,6 +196,26 @@ class TestWhatItCovers:
             minutes.refresh(other)  # a pass that starts near the resumed readings
             assert _statuses(other)[_minute(resumed)] == in_one
 
+    def test_a_pass_reads_what_its_first_readings_are_despiked_from(
+        self, store: Store, plug: int
+    ) -> None:
+        # A dip is smoothed by the readings either side of it, so the readings
+        # at the start of a pass's warm-up need the ones before it too.
+        _assign(store, plug, "M0001", T0)
+        every = 15 * SECOND  # an outlet reporting slowly
+        at = T0 + 2 * HOUR  # the minute in question
+        edge = at - minutes.HORIZON
+        _read(store, plug, edge - 5 * every, [100.0] * 5 + [20.0], every=every)
+        _read(store, plug, edge + every, [0.0] * 239, every=every)  # an hour of nothing
+        _read(store, plug, at, [100.0])
+        _read(store, plug, at + MINUTE, [0.0] * 3, every=MINUTE)
+
+        def status(start: datetime) -> str:
+            rows = minutes._rows(store._conn, start, at + MINUTE)
+            return next(r[4] for r in rows if r[1] == at)
+
+        assert status(at) == status(at - HOUR)
+
     def test_energy_matches_the_readings(self, store: Store, plug: int) -> None:
         watts = _busy(3600)
         _read(store, plug, T0, watts)

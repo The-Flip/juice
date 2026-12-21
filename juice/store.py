@@ -379,11 +379,14 @@ def _local_hour(ts: datetime, local_tz: ZoneInfo) -> datetime:
 # primed at the inner-window boundary. The classifier uses a 30-sample
 # rolling window of non-zero readings; an hour of warmup is generous.
 _PLAY_HOURS_WARMUP = timedelta(hours=1)
-# How far before its first minute `juice.minutes` classifies from. The
-# classifier keeps its last 30 drawing samples across any stretch of zeros, so
-# the floor's own hour of buffer is what makes a stored minute what juice
-# thought then, wherever a pass happened to start.
-MINUTES_WARMUP = timedelta(hours=1)
+# How far back `juice.minutes` classifies a reading from: the floor's own hour
+# of buffer, which makes a stored minute what juice thought then, wherever a
+# pass happened to start.
+MINUTES_HORIZON = timedelta(hours=1)
+# And how far before its first minute a pass reads: the horizon, and the
+# readings either side that smooth a dip at its start (`state._despike`, five
+# readings: ten minutes is two minutes a reading).
+MINUTES_WARMUP = MINUTES_HORIZON + timedelta(minutes=10)
 
 
 def _kept_for_backfill(pending: datetime) -> datetime:
