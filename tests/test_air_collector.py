@@ -578,3 +578,27 @@ class TestAirLogging:
             "Air backfill: 0 new over 14 d across 2 sensors"
             " | Front online, last reading 4 min ago | Back offline, last reading 41.2 h ago",
         ]
+
+    @pytest.mark.asyncio
+    async def test_no_hole_is_blamed_on_qingping_after_a_failed_fetch(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # The fetch never asked Qingping, so a hole it leaves says nothing
+        # about what Qingping holds; the failure line is the whole story.
+        from juice.air_collector import _air_backfill_safe
+
+        back = AirSensor(mac="MAC2", name="Back", online=True)
+        acct = MagicMock()
+        acct.devices = AsyncMock(return_value=[(back, AirReading("MAC2", self.NOW))])
+        acct.history = AsyncMock(side_effect=TimeoutError())
+        with Store(":memory:") as store:
+            store.insert_air_readings(
+                [
+                    _row(self.NOW - timedelta(days=3), "MAC2"),
+                    _row(self.NOW - timedelta(minutes=5), "MAC2"),
+                ]
+            )
+            with caplog.at_level(logging.INFO, "juice.air_collector"):
+                await _air_backfill_safe(acct, store, days=30, now=self.NOW, report_holes=True)
+        assert not any("hole" in m for m in _messages(caplog))
+        assert _messages(caplog)[0] == "Air backfill failed for Back (MAC2): TimeoutError: "

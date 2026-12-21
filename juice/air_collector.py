@@ -402,6 +402,7 @@ async def air_backfill(
     sensors: list[AirSensor],
     now: datetime,
     days: int = AIR_BACKFILL_LOOKBACK_DAYS,
+    failed: set[str] | None = None,
 ) -> int:
     """Re-fetch the last `days` of each monitor's history; returns how many were new.
 
@@ -411,7 +412,8 @@ async def air_backfill(
     the newest reading skipped every outage. Inserts dedupe on (ts, mac), so
     re-fetching what is held costs a few requests and nothing else. Each
     sensor's new readings are logged with their span; a per-sensor failure is
-    logged and skipped rather than aborting the whole backfill.
+    logged and skipped rather than aborting the whole backfill, and its mac is
+    added to `failed` when one is given.
     """
     end_unix = int(now.timestamp())
     start_unix = end_unix - days * 86_400
@@ -423,6 +425,8 @@ async def air_backfill(
             log.warning(
                 "Air backfill failed for %s: %s", _label(sensor), _reason(exc), exc_info=True
             )
+            if failed is not None:
+                failed.add(sensor.mac)
             continue
         new = store.insert_air_readings([_air_row(r) for r in readings])
         if new:
@@ -451,12 +455,14 @@ async def _air_backfill_safe(
 
     `report_holes` (startup) also logs every hole longer than AIR_HOLE_MIN left
     in the window: the backfill has just fetched all Qingping has for it, so
-    what remains is the monitor's own missing data, not juice's.
+    what remains is the monitor's own missing data, not juice's. A sensor whose
+    fetch failed is left out, since nobody asked Qingping.
     """
     try:
         now = now or datetime.now(UTC)
         sensors = [s for s, _ in await air_account.devices()]
-        n = await air_backfill(air_account, store, sensors, now, days)
+        failed: set[str] = set()
+        n = await air_backfill(air_account, store, sensors, now, days, failed)
         states = []
         for s in sensors:
             last = store.air_last_ts(s.mac)
@@ -470,7 +476,7 @@ async def _air_backfill_safe(
             "".join(f" | {state}" for state in states),
         )
         if report_holes:
-            for s in sensors:
+            for s in (s for s in sensors if s.mac not in failed):
                 for before, after in store.air_gaps(
                     s.mac, now - timedelta(days=days), now, AIR_HOLE_MIN
                 ):
