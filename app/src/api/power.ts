@@ -33,6 +33,29 @@ export function gameEventsPath(assetId: string, since: number, until: number): s
   return `/api/v2/power-events?asset_id=${encodeURIComponent(assetId)}&since=${iso(since)}&until=${iso(until)}&limit=${GRAPH_EVENTS}`
 }
 
-export function readGameEvents(path: string): Promise<PowerEventList> {
-  return getJson<PowerEventList>(path)
+// Four days of a busy museum is a few hundred. Past this many, the newest are marked.
+const MOST_EVENT_PAGES = 10
+
+/**
+ * Every event `path` asks for, following its cursor: a page is only the newest
+ * 200, and no more than the newest 2000. Fails, to be said, if it takes
+ * over 20 s in all or `signal` aborts.
+ */
+export async function readGameEvents(path: string, signal: AbortSignal): Promise<PowerEventList> {
+  const deadline = new AbortController()
+  const timer = setTimeout(() => deadline.abort(new DOMException('the events took too long to read', 'TimeoutError')), READ_TIMEOUT_MS)
+  const both = AbortSignal.any([signal, deadline.signal])
+  try {
+    const events: PowerEventList['events'] = []
+    let before: number | null = null
+    for (let page = 0; page < MOST_EVENT_PAGES; page++) {
+      const got: PowerEventList = await getJson<PowerEventList>(before === null ? path : `${path}&before=${before}`, { signal: both })
+      events.push(...got.events)
+      before = got.next_before
+      if (before === null) break
+    }
+    return { events, next_before: before }
+  } finally {
+    clearTimeout(timer)
+  }
 }

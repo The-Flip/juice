@@ -115,9 +115,16 @@ export function extend(power: Power, samples: readonly Sample[], until: number):
   const peak = [...power.peak]
   const status = power.status && [...power.status]
   const sums = new Map<number, { total: number; count: number; peak: number | null; last: Sample }>()
+  // The stream says only what changed: until it does, what was last heard holds.
+  // That is the newest bucket read, or a reading heard in it after it was read
+  // (the floor's own, at `readAt`, for a game whose draw hasn't changed).
+  let held: Sample | null = latest(power)
   for (const sample of samples) {
     const i = index(sample.at)
-    if (i < first) continue
+    if (i < first) {
+      if (held === null || sample.at >= held.at) held = sample
+      continue
+    }
     const sum = sums.get(i) ?? { total: 0, count: 0, peak: null, last: sample }
     if (sample.watts !== null) {
       sum.total += sample.watts
@@ -127,8 +134,6 @@ export function extend(power: Power, samples: readonly Sample[], until: number):
     sum.last = sample
     sums.set(i, sum)
   }
-  // The stream says only what changed: until it does, what was last heard holds.
-  let held: Sample | null = latest(power)
   for (let i = first; i <= last; i++) {
     const sum = sums.get(i)
     if (sum) {
@@ -190,7 +195,8 @@ export function readout(power: Power, view: View, cursor: number | null, live: b
   let watts: number | null
   let wattsNote: string | null
   if (cursor !== null) {
-    const i = Math.min(index(cursor), power.avg.length - 1)
+    // A moment outside what was read has no reading yet, not the nearest one read.
+    const i = index(cursor)
     watts = power.avg[i] ?? null
     const status = statusAt(i)
     wattsNote = status && statusLabel(status)
@@ -219,7 +225,8 @@ export function readout(power: Power, view: View, cursor: number | null, live: b
       whenNote = dayName(now)
     }
   } else {
-    const shown = power.avg.slice(Math.max(0, index(view.from)), index(view.to - 1) + 1).filter((w) => w !== null)
+    const within = (i: number) => Math.min(Math.max(i, 0), power.avg.length)
+    const shown = power.avg.slice(within(index(view.from)), within(index(view.to - 1) + 1)).filter((w) => w !== null)
     watts = shown.length ? shown.reduce((a, b) => a + b, 0) / shown.length : null
     wattsNote = 'average'
     const last = view.to - 1
@@ -343,9 +350,33 @@ export function axisLabel(at: number, span: number): string {
 
 /** Midnight at the museum on `day` (YYYY-MM-DD), for "go to a day". */
 export function midnight(day: string): number {
-  const noonUtc = Date.parse(`${day}T12:00:00Z`)
-  const hours = Number(format({ hour: 'numeric', hourCycle: 'h23' })(noonUtc))
-  return Date.parse(`${day}T00:00:00Z`) + (12 - hours) * HOUR
+  // The museum's clock at `at`, read as if it were UTC: the offset is the difference.
+  const wall = (at: number) => {
+    const parts = wallParts.formatToParts(at)
+    const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value)
+    return Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'))
+  }
+  // The offset at midnight itself, which is not the one at noon on the days the clocks change.
+  const utc = Date.parse(`${day}T00:00:00Z`)
+  let at = utc
+  for (let k = 0; k < 2; k++) at = utc - (wall(at) - at)
+  return at
+}
+const wallParts = new Intl.DateTimeFormat('en-US', {
+  timeZone: TZ,
+  hourCycle: 'h23',
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: 'numeric',
+  second: 'numeric',
+})
+
+/** The midnight that ends `day`: 23 or 25 hours after it begins when the clocks change. */
+export function midnightAfter(day: string): number {
+  const next = new Date(Date.parse(`${day}T00:00:00Z`) + DAY).toISOString().slice(0, 10)
+  return midnight(next)
 }
 
 /** `at`'s day at the museum, as YYYY-MM-DD: the date input's value. */

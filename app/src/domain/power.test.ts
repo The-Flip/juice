@@ -10,6 +10,8 @@ import {
   eventMarks,
   extend,
   fromMachinePower,
+  midnight,
+  midnightAfter,
   needsRead,
   readRange,
   readout,
@@ -111,6 +113,13 @@ describe('extend: the stream\u2019s readings after the last read', () => {
     expect(got.avg).toHaveLength(3 * 3600)
     expect(performance.now() - started).toBeLessThan(100)
   })
+  it('holds the floor’s reading heard in the last bucket read, though that bucket was only partly over', () => {
+    // A steady game sends no change: what the floor had when the graph read is all it will hear.
+    const read = { ...power([null], SECOND, [null]), readAt: T0 + 500 }
+    const got = extend(read, [{ at: T0 + 500, watts: 220, status: 'attract' }], T0 + 2 * SECOND)
+    expect(got.avg).toEqual([null, 220])
+    expect(got.status).toEqual([null, 'attract'])
+  })
   it('changes nothing already read', () => {
     const got = extend(power([5, 6]), [{ at: T0, watts: 50, status: null }], T0 + 2 * SECOND)
     expect(got.avg).toEqual([5, 6])
@@ -134,6 +143,14 @@ describe('readout', () => {
     const midnight = Date.parse('2026-12-20T06:00:00Z')
     const got = readout({ ...day, start: midnight }, { from: midnight, to: midnight + DAY }, midnight + HOUR, false, now)
     expect(got).toMatchObject({ when: 'Sun, Dec 20', whenNote: 'average that day' })
+  })
+  it('says no reading for a view that ends before what was read, while its read is under way', () => {
+    expect(readout(data, { from: T0 - 5 * SECOND, to: T0 - 2 * SECOND }, null, false, now)).toMatchObject({ watts: '–' })
+  })
+  it('says no reading for a moment pointed at past what was read, rather than the last one read', () => {
+    const read = power([100, 110, 120], SECOND, ['attract', 'attract', 'playing'])
+    expect(readout(read, { from: T0, to: T0 + 20 * SECOND }, T0 + 10 * SECOND, false, now)).toMatchObject({ watts: '–', wattsNote: 'no reading' })
+    expect(readout(read, { from: T0 - 5 * SECOND, to: T0 + 4 * SECOND }, T0 - 2 * SECOND, false, now)).toMatchObject({ watts: '–' })
   })
   it('says when there is no reading', () => {
     expect(readout(power([null]), { from: T0, to: T0 + SECOND }, T0, false, now)).toMatchObject({ watts: '–', wattsNote: 'no reading' })
@@ -210,5 +227,17 @@ describe('eventMarks', () => {
   it('are shown, and so read, only for less than three days', () => {
     expect(showsEvents({ from: T0 - 2 * DAY, to: T0 })).toBe(true)
     expect(showsEvents({ from: T0 - 3 * DAY, to: T0 })).toBe(false)
+  })
+})
+
+describe('a day at the museum', () => {
+  it('begins at its own midnight on the days the clocks change', () => {
+    expect(new Date(midnight('2026-11-01')).toISOString()).toBe('2026-11-01T05:00:00.000Z')
+    expect(new Date(midnight('2027-03-14')).toISOString()).toBe('2027-03-14T06:00:00.000Z')
+  })
+  it('lasts until the next midnight: 25 hours when the clocks go back, 23 when they go forward', () => {
+    expect(midnightAfter('2026-11-01') - midnight('2026-11-01')).toBe(25 * HOUR)
+    expect(midnightAfter('2027-03-14') - midnight('2027-03-14')).toBe(23 * HOUR)
+    expect(midnightAfter('2026-12-31')).toBe(midnight('2027-01-01'))
   })
 })

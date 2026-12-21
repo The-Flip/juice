@@ -48,8 +48,9 @@ test('a day can be gone to by its date', async ({ page }) => {
   await page.goto('/m/M0021')
   await graph(page).getByRole('button', { name: 'More controls' }).click()
   const date = graph(page).getByLabel('Go to a day')
-  const yesterday = new Date(Date.now() - 86_400_000).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })
-  await date.fill(yesterday)
+  // Two days ago: just after midnight, yesterday ends close enough to now to be live.
+  const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })
+  await date.fill(twoDaysAgo)
   await expect(liveButton(page)).toHaveAttribute('aria-pressed', 'false')
   await expect(graph(page).getByText(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [A-Z][a-z]{2} \d{1,2}$/)).toBeVisible()
 })
@@ -77,6 +78,39 @@ test('back from a dropped stream, the graph reads what it missed', async ({ page
   await context.setOffline(false)
   await read
   await expect(graph(page).getByText(/^\d+(\.\d)? k?W$/)).toBeVisible()
+})
+
+test('back from a dropped stream while a read is under way, it still reads what it missed', async ({ page, context }) => {
+  // The stream stays down until let back; one read is held until let go.
+  let streamDown = false
+  await page.route('**/api/v2/stream*', (route) => (streamDown ? route.abort() : route.fallback()))
+  let letGo = () => {}
+  let hold = false
+  await page.route('**/api/v2/machines/M0021/power?**', async (route) => {
+    if (hold) {
+      hold = false
+      await new Promise<void>((resolve) => (letGo = resolve))
+    }
+    await route.fallback()
+  })
+  await page.goto('/m/M0021')
+  await expect(graph(page).getByText(/^\d+(\.\d)? k?W$/)).toBeVisible()
+  streamDown = true
+  await context.setOffline(true)
+  await expect(page.getByRole('status').filter({ hasText: 'Not live' })).toBeVisible()
+  await context.setOffline(false)
+  // A read that starts while the stream is down: zooming out reads at a new step.
+  hold = true
+  const held = page.waitForRequest((r) => r.url().includes('/power?'))
+  await graph(page).getByRole('slider', { name: /Comet.*power/ }).press('-')
+  await held
+  // The stream comes back while that read is still under way, and then it lands:
+  // a read follows, for what was missed since the held one was asked.
+  const after = page.waitForRequest((r) => r.url().includes('/power?'), { timeout: 20_000 })
+  streamDown = false
+  await expect(page.getByRole('status').filter({ hasText: 'Not live' })).toHaveCount(0, { timeout: 15_000 })
+  letGo()
+  await after
 })
 
 test('a graph that can’t be read says so, and tries again on its own', async ({ page }) => {
@@ -115,6 +149,21 @@ test('signed in, events that can’t be read are said to be missing, not shown a
   await page.route('**/api/v2/power-events?*since=*', (route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'boom' } } }))
   await page.reload()
   await expect(graph(page).getByText('Couldn’t read what was done to this game, so none of it is marked.')).toBeVisible({ timeout: 15_000 })
+})
+
+test('a session that ends says so, not that what was done to the game couldn’t be read', async ({ page, context }) => {
+  await page.goto('/m/M0021')
+  await signIn(page)
+  await expect(liveButton(page)).toBeEnabled()
+  await context.clearCookies()
+  // Another day's events: a read the server now refuses.
+  const refused = page.waitForResponse((r) => r.url().includes('/power-events?') && r.url().includes('since=') && r.status() === 401)
+  await graph(page).getByRole('button', { name: 'More controls' }).click()
+  const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })
+  await graph(page).getByLabel('Go to a day').fill(twoDaysAgo)
+  await refused
+  await expect(page.getByText('Your session ended')).toBeVisible()
+  await expect(graph(page).getByText(/Couldn’t read what was done/)).toHaveCount(0)
 })
 
 test('moved again and again while a slow read is under way, it reads what is in view once that read lands', async ({ page }) => {

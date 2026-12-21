@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { gameEventsPath, readGameEvents, readGamePower } from '@/api/power'
+import { requestProblem } from '@/api/client'
 import { EVENTS_KEY } from '@/api/events'
 import { useSession } from '@/api/me'
 import { recentEntries } from '@/domain/events'
@@ -59,10 +60,11 @@ export default function PowerGraph({ assetId, name }: { assetId: string; name: s
   const lastTick = useLastTickWhileDown()
   // Again once the drawing has loaded (`ready`): it may come after both.
   const ready = state !== null
-  useEffect(() => graphRef.current?.setStreamLive(streaming, lastTick), [streaming, lastTick, ready])
+  // `assetId`: a new game's graph starts knowing nothing of the stream, so it is told again.
+  useEffect(() => graphRef.current?.setStreamLive(streaming, lastTick), [streaming, lastTick, ready, assetId])
 
   const { events, failed: eventsFailed } = useGraphEvents(assetId, state?.showsEvents ? state.day : null)
-  useEffect(() => graphRef.current?.setEvents(events), [events, ready])
+  useEffect(() => graphRef.current?.setEvents(events), [events, ready, assetId])
 
   const readout = state?.readout
   const live = state?.live ?? true
@@ -181,12 +183,23 @@ function useGraphEvents(assetId: string, day: string | null): { events: readonly
   const path = around === null ? null : gameEventsPath(assetId, around - 2 * DAY, around + 2 * DAY)
   const events = useQuery({
     queryKey: [...EVENTS_KEY, assetId, 'graph', around],
-    queryFn: () => readGameEvents(path ?? ''),
+    queryFn: ({ signal }) => readGameEvents(path ?? '', signal),
     enabled: signedIn && path !== null,
   })
   const marks = useMemo(
-    () => (events.data ? recentEntries(events.data.events, me, events.data.events.length).map((e) => ({ at: e.at, text: e.text })) : []),
-    [events.data, me],
+    // A disabled query keeps what it read: once the session ends, its names are not shown.
+    () =>
+      signedIn && events.data
+        ? recentEntries(events.data.events, me, events.data.events.length).map((e) => ({ at: e.at, text: e.text }))
+        : [],
+    [events.data, me, signedIn],
   )
-  return { events: marks, failed: events.isError }
+  // A session that ended asks who is looking again, so the shell says so at once.
+  const client = useQueryClient()
+  const sessionEnded = requestProblem(events.error).kind === 'session_ended'
+  useEffect(() => {
+    if (sessionEnded) void client.invalidateQueries({ queryKey: ['me'] })
+  }, [sessionEnded, client])
+  // Said only to someone signed in: an ended session is the shell's to say, and a visitor reads no events.
+  return { events: marks, failed: signedIn && events.isError && !sessionEnded }
 }

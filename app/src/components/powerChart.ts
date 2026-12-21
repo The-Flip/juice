@@ -22,6 +22,7 @@ import {
   eventMarks,
   extend,
   midnight,
+  midnightAfter,
   needsRead,
   readRange,
   readout,
@@ -137,7 +138,9 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
   const cursorAt = () => {
     if (cursor === null) return null
     const at = 'at' in cursor ? cursor.at : timeAt(cursor.x)
-    return at < view.from - 1000 || at > view.to + 1000 ? null : at
+    if (at < view.from - 1000 || at > view.to + 1000) return null
+    // A finger just outside the plot means its edge.
+    return Math.min(Math.max(at, view.from), view.to - 1)
   }
 
   const ink = () => css('var(--foreground)')
@@ -564,7 +567,7 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
     goToDay: (day) => {
       cursor = null
       const start = midnight(day)
-      show(start, Math.min(start + DAY, now()), false, 'fit')
+      show(start, Math.min(midnightAfter(day), now()), false, 'fit')
     },
     key: (key) => {
       const act = keys[key]
@@ -585,6 +588,8 @@ export function createGraph({ chart: el, overlay, read, now: clock, current, onS
       if (isLive) {
         if (streamDownAt === null) return
         reconnected = true
+        // A read under way was asked before the stream came back, and may not cover what it missed.
+        reading = null
         void load()
       } else {
         reconnected = false
