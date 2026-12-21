@@ -163,19 +163,35 @@ class TestTheTable:
         assert "could not save the performance measurements" in caplog.text
         assert {"cpu", "pinned"} <= {m for m, _ in _measured(recorder)}
 
-    async def test_a_late_cpu_sample_counts_for_its_time(self, recorder) -> None:
+    async def test_cpu_is_averaged_over_time(self, recorder, monkeypatch) -> None:
+        # (wall, cpu) seconds: 2 CPUs for 60 s, then 4 CPUs for 89 s.
+        clock = iter([(0.0, 0.0), (60.0, 120.0), (149.0, 476.0)])
+        now = next(clock)
+
+        class Time:
+            @staticmethod
+            def monotonic() -> float:
+                return now[0]
+
+            @staticmethod
+            def process_time() -> float:
+                return now[1]
+
         class Quick:
             async def save_perf(self, rows, forget_before) -> None: ...
 
+        monkeypatch.setattr(perf, "time", Time)
         with Store(":memory:") as store:
-            task = asyncio.create_task(perf.perf_loop(store, Quick(), interval=0.05))  # type: ignore[arg-type]
-            await asyncio.sleep(0.07)
-            time.sleep(0.5)  # noqa: ASYNC251 - a freeze holds the sample back
-            await asyncio.sleep(0.08)
+            task = asyncio.create_task(perf.perf_loop(store, Quick(), interval=0.01))  # type: ignore[arg-type]
+            await asyncio.sleep(0)  # its first reading, at 0
+            for now in clock:  # noqa: B007 - read by Time
+                await asyncio.sleep(0.015)
+            await asyncio.sleep(0.005)
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
-        assert _measured(recorder)["cpu", ""][4] >= 10, "one per interval it covered"
+        n, total = _measured(recorder)["cpu", ""][4:6]
+        assert total / n == pytest.approx(476 / 149, rel=1e-3)
 
     async def test_a_slow_save_does_not_stretch_the_cpu_sample(self, recorder) -> None:
         class Slow:
@@ -188,7 +204,7 @@ class TestTheTable:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
-        assert _measured(recorder)["cpu", ""][4] >= 8, "a sample every interval, save or no save"
+        assert _measured(recorder)["pinned", ""][4] >= 8, "a sample every interval, save or no save"
 
 
 class TestWhatIsMeasured:
@@ -244,6 +260,14 @@ class TestWhatIsMeasured:
         meter.silence(at + timedelta(seconds=3))
         meter.silence(at + timedelta(seconds=6))
         assert _measured(recorder)["live_gap", ""][4:7:2] == (2, 6.0), "past the limit at once"
+
+    def test_a_silence_ended_by_a_frame_of_other_outlets(self, recorder) -> None:
+        meter = GapMeter()
+        at = NOW.replace(tzinfo=UTC)
+        meter.observe([[0, "DEV", "00", 1, 0, 0, 0, 0]], at)
+        meter.silence(at + timedelta(seconds=3))
+        meter.observe([[0, "OTHER", "00", 1, 0, 0, 0, 0]], at + timedelta(seconds=5.5))
+        assert _measured(recorder)["live_gap", ""][6] == 5.5
 
     def test_no_silence_before_the_first_frame(self, recorder) -> None:
         GapMeter().silence(NOW.replace(tzinfo=UTC))

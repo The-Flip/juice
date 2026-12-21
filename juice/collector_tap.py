@@ -626,6 +626,9 @@ class GapMeter:
 
     def observe(self, rows: list[list], now: datetime) -> None:
         self.frames += 1
+        # The silence this frame ends, should no outlet in it have been in the
+        # last frame to measure it by.
+        silent = None if self._last_frame is None else (now - self._last_frame).total_seconds()
         self._last_frame = now
         self._silence_recorded = None
         longest: float | None = None
@@ -647,6 +650,8 @@ class GapMeter:
             longest = gap if longest is None else max(longest, gap)
             if gap > MAX_GAP_S:
                 self.over_bound += 1
+        if longest is None and silent is not None and silent > SILENT_AFTER_S:
+            longest = silent
         if longest is not None:
             perf.record("live_gap", longest)
 

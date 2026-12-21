@@ -76,11 +76,11 @@ class Tally:
     peak: float = 0.0
     buckets: list[int] = field(default_factory=lambda: [0] * (len(EDGES) + 1))
 
-    def add(self, value: float) -> None:
-        self.n += 1
-        self.total += value
+    def add(self, value: float, times: int = 1) -> None:
+        self.n += times
+        self.total += value * times
         self.peak = max(self.peak, value)
-        self.buckets[bisect_left(EDGES, value)] += 1
+        self.buckets[bisect_left(EDGES, value)] += times
 
     def merge(self, other: Tally) -> None:
         self.n += other.n
@@ -108,10 +108,10 @@ class Recorder:
     def _hour(self) -> datetime:
         return self._clock().replace(minute=0, second=0, microsecond=0, tzinfo=None)
 
-    def record(self, measure: str, value: float, detail: str = "") -> None:
+    def record(self, measure: str, value: float, detail: str = "", times: int = 1) -> None:
         with self._lock:
             hour = self._hours.setdefault(self._hour(), {})
-            hour.setdefault((measure, detail), Tally()).add(value)
+            hour.setdefault((measure, detail), Tally()).add(value, times)
             if len(self._hours) > MAX_HELD_HOURS:
                 del self._hours[min(self._hours)]
 
@@ -143,8 +143,10 @@ class Recorder:
 recorder = Recorder()  # the process's own, like a logger
 
 
-def record(measure: str, value: float, detail: str = "") -> None:
-    recorder.record(measure, value, detail)
+def record(measure: str, value: float, detail: str = "", times: int = 1) -> None:
+    """`times` counts one value as that many: the CPU weights each sample by
+    the milliseconds it covered, so its mean is over time, not samples."""
+    recorder.record(measure, value, detail, times)
 
 
 # Open for as long as the client likes, or as long as a copy of the database.
@@ -171,11 +173,10 @@ async def perf_loop(
 ) -> None:
     """Sample the CPU and the pinned memory, and write the totals, forever.
 
-    The report averages CPU samples alike, so each should cover the same
-    time. The write runs beside the sampling, never in it, so one waiting
-    behind a long rollup cannot stretch a sample; and a sample a freeze held
-    back counts once for each interval it covered. A write still under way
-    when the next is due is not doubled.
+    A CPU sample counts once for each millisecond it covered, so the day's
+    average is over time even when a freeze holds a sample back. The write runs
+    beside the sampling, never in it, so the pinned memory is sampled on time
+    too; a write still under way when the next is due is not doubled.
     """
 
     async def save() -> None:
@@ -192,9 +193,9 @@ async def perf_loop(
         while True:
             await asyncio.sleep(interval)
             now, used = time.monotonic(), time.process_time()
-            for _ in range(max(1, round((now - wall) / interval))):
-                record("cpu", (used - cpu) / (now - wall))
-            wall, cpu = now, used
+            if (ms := round((now - wall) * 1000)) > 0:
+                record("cpu", (used - cpu) / (now - wall), times=ms)
+                wall, cpu = now, used
             try:
                 record("pinned", store.pinned_transaction_bytes() / 1e6)
             except Exception:  # noqa: BLE001 - as above
