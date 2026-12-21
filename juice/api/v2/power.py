@@ -31,7 +31,10 @@ def _instant(request: web.Request, key: str) -> datetime:
         raise ValueError(f"'{key}' must be an ISO 8601 time") from None
     if value.tzinfo is None:
         raise ValueError(f"'{key}' must say its offset from UTC, as 2026-12-20T18:00:00Z does")
-    return value.astimezone(UTC).replace(tzinfo=None)
+    try:
+        return value.astimezone(UTC).replace(tzinfo=None)
+    except OverflowError:  # the year 1, or 9999, by its offset
+        raise ValueError(f"'{key}' is out of range") from None
 
 
 def _window(request: web.Request) -> tuple[datetime, datetime, int]:
@@ -44,7 +47,7 @@ def _window(request: web.Request) -> tuple[datetime, datetime, int]:
         raise ValueError(f"'step' must be one of {', '.join(map(str, power_history.STEPS))}")
     if end <= start:
         raise ValueError("'end' must be after 'start'")
-    if (end - start).total_seconds() / step > power_history.MAX_POINTS:
+    if power_history.count(start, end, step) > power_history.MAX_POINTS:
         raise ValueError(f"at most {power_history.MAX_POINTS} steps: widen 'step'")
     return start, end, step
 

@@ -820,13 +820,16 @@ GET /api/v2/strips/{device_id}/power    ?start=…&end=…&step=<seconds>   sign
 `start` and `end` are ISO 8601 times with their offset (`…Z`). `step` is the
 bucket size, one of 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600,
 7200, 10800, 21600, 43200 or 86400 seconds, and at most 6000 buckets may be
-asked for: a 400 otherwise, never a clamp. Buckets are counted from midnight
+asked for, counted from where the first one begins and with a part of one
+counting: a 400 otherwise, never a clamp. Buckets are counted from midnight
 Chicago standard time, so a day's bucket is a day at the museum (1 AM to 1 AM
 in summer, when it is shut).
 
 The answer says where its buckets are: bucket `i` begins `start + i * step`,
-where `start` is the one asked for moved back to a bucket's start, and not
-before 1 July 2026, before which nothing can be trusted. The arrays stop at
+where `start` is the one asked for moved back to a bucket's start, to the
+whole second. Nothing from before 1 July 2026 is counted, since none of it can
+be trusted, though the first bucket can begin before it (a day's begins at
+6 AM UTC). The arrays stop at
 the bucket `now` is in. `detailed_from` is where minute detail begins: before
 it, buckets of an hour or more come from hourly totals, without a status, and
 shorter ones are empty.
@@ -839,7 +842,10 @@ shorter ones are empty.
  "status": ["attract", "attract", "playing", "playing"]}
 ```
 
-A game's history follows it between outlets. `status` is what most of the
+A game's history follows it between outlets. A stored minute or hour belongs
+to the game whose time its middle falls in, so a move mid-minute gives that
+minute to whichever game had most of it; raw readings belong to the game whose
+time they fall in. `status` is what most of the
 bucket was, in the status vocabulary (§3); for half a day or more, what most of
 its time *on* was, so a day of attract and a night off reads `attract`.
 `unreachable` is a bucket with no reading while the game was on an outlet, and
@@ -851,9 +857,11 @@ A strip's answer has `device_id` and `outlets`, each with `plug_id`, `outlet`,
 `peak_watts`, whatever game each outlet had. No statuses.
 
 Under a minute, the buckets come from raw readings, kept 90 days, and a reading
-stands for up to 90 s until the next: the old collector wrote an idle outlet
-about once a minute. A minute or more comes from a table of minutes kept for
-good. 503 `busy` when too many graphs are being drawn at once: try again.
+stands for up to 90 s until the next, but not past its game's leaving: the old
+collector wrote an idle outlet about once a minute. A minute or more comes from
+a table of minutes kept for good; a bucket of an hour or more reaching back
+before them takes the hours it can't get from them from hourly totals, each
+weighed as sixty minutes. 503 `busy` when too many graphs are being drawn at once: try again.
 
 ### Metrics — one window convention
 

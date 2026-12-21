@@ -237,6 +237,13 @@ class TestAGame:
             (f"start={_z(T0)}&end={_z(T0 + HOUR)}&step=7", "'step' must be one of"),
             (f"start={_z(T0)}&end={_z(T0)}&step=60", "after"),
             (f"start={_z(T0)}&end={_z(T0 + (MAX_POINTS + 1) * SECOND)}&step=1", "widen"),
+            (f"start=0001-01-01T00:00:00%2B01:00&end={_z(T0)}&step=60", "'start'"),
+            (f"start={_z(T0)}&end=9999-12-31T23:30:00-01:00&step=60", "'end'"),
+            # Counted once aligned: back to 18:00:00, that is one more.
+            (
+                f"start={_z(T0 + SECOND)}&end={_z(T0 + SECOND + MAX_POINTS * MINUTE)}&step=60",
+                "widen",
+            ),
         ],
     )
     async def test_a_bad_question_is_a_400(self, store: Store, query: str, says: str) -> None:
@@ -244,6 +251,92 @@ class TestAGame:
         status, body = await _get(store, f"/api/v2/machines/M0001/power?{query}")
         assert status == 400
         assert says in body["error"]["message"]
+
+    async def test_as_many_steps_as_allowed_once_aligned(self, store: Store) -> None:
+        store.ensure_machine("M0001", "Game")
+        end = T0 + MAX_POINTS * MINUTE
+        status, got = await _get(store, _power(end=end, step=60), now=end)
+        assert status == 200 and len(got.avg_watts) == MAX_POINTS
+
+    async def test_part_seconds_at_either_end(self, store: Store) -> None:
+        plug = _plug(store, 0)
+        _game(store, plug, "M0001", T0 - HOUR)
+        _read(store, plug, T0, [100.0] * 180)
+        minutes.refresh(store)
+        half = timedelta(milliseconds=500)
+        path = f"/api/v2/machines/M0001/power?start={_z(T0 + half)}&end={_z(T0 + MINUTE + half)}&step=60"
+        _, got = await _get(store, path, now=T0 + HOUR)
+        assert got.start == "2026-12-01T18:00:00+00:00", "on the grid, without the half second"
+        assert got.avg_watts == [100, 100], "and the minute the half second reaches into"
+
+    async def test_nothing_before_july_when_a_day_begins_before_it(self, store: Store) -> None:
+        plug = _plug(store, 0)
+        _game(store, plug, "M0001", FIRST - 48 * HOUR)
+        _read(store, plug, FIRST - 5 * HOUR, [900.0] * 5 * 60, every=MINUTE)  # not to be trusted
+        _read(store, plug, FIRST, [100.0] * 20 * 60, every=MINUTE)
+        store.refresh_hourly_usage(lookback_hours=30)
+        _, got = await _get(
+            store, _power(start=FIRST, end=FIRST + 20 * HOUR, step=86400), now=FIRST + 20 * HOUR
+        )
+        # Days from 6 AM UTC: the first began on June 30, and has July's first hour.
+        assert got.avg_watts == pytest.approx([100, 100], abs=0.5)
+        assert got.peak_watts == pytest.approx([100, 100], abs=0.5)
+
+    async def test_a_day_the_minutes_begin_in_counts_its_hours_by_time(self, store: Store) -> None:
+        plug = _plug(store, 0)
+        _game(store, plug, "M0001", T0 - 48 * HOUR)
+        day = align(T0 - 24 * HOUR, 86400)
+        begins = day + 6 * HOUR
+        store._conn.execute(
+            "INSERT INTO hourly_usage SELECT ?, ? + to_hours(h), 0.1, 60, "
+            "CASE h WHEN 2 THEN 900 ELSE 150 END, 150 FROM range(6) t(h)",
+            [plug, day],
+        )
+        store._conn.execute(
+            "INSERT INTO minute_power SELECT ?, ? + to_minutes(m), 200, 200, 'attract' "
+            "FROM range(1080) t(m)",
+            [plug, begins],
+        )
+        store._conn.execute(
+            "INSERT INTO minute_power_span VALUES (1, ?, ?)", [begins, day + 24 * HOUR]
+        )
+        _, got = await _get(
+            store, _power(start=day, end=day + 24 * HOUR, step=86400), now=day + 30 * HOUR
+        )
+        assert got.avg_watts == pytest.approx([175], abs=0.1), "6 hours at 100, 18 at 200"
+        assert got.peak_watts == [900], "a surge in those hours is kept"
+
+    async def test_a_move_mid_minute_gives_the_minute_to_who_had_most_of_it(
+        self, store: Store
+    ) -> None:
+        plug = _plug(store, 0)
+        moved = T0 + 20 * SECOND
+        _game(store, plug, "M0001", T0 - HOUR, until=moved)
+        _game(store, plug, "M0002", moved)
+        store._conn.execute(
+            "INSERT INTO minute_power VALUES (?, ?, 100, 100, 'attract'), "
+            "(?, ?, 200, 200, 'attract'), (?, ?, 300, 300, 'attract')",
+            [plug, T0 - MINUTE, plug, T0, plug, T0 + MINUTE],
+        )
+        store._conn.execute(
+            "INSERT INTO minute_power_span VALUES (1, ?, ?)", [T0 - HOUR, T0 + HOUR]
+        )
+        start, end = T0 - MINUTE, T0 + 2 * MINUTE
+        _, first = await _get(store, _power("M0001", start, end, 60), now=T0 + 2 * HOUR)
+        _, second = await _get(store, _power("M0002", start, end, 60), now=T0 + 2 * HOUR)
+        assert first.avg_watts == [100, None, None]
+        assert second.avg_watts == [None, 200, 300]
+
+    async def test_a_reading_stands_only_while_the_game_was_there(self, store: Store) -> None:
+        plug = _plug(store, 0)
+        _game(store, plug, "M0002", T0 - HOUR, until=T0 + MINUTE)
+        _game(store, plug, "M0001", T0 + MINUTE, until=T0 + 2 * MINUTE)
+        _read(store, plug, T0, [300.0] * 60)  # M0002's
+        _read(store, plug, T0 + MINUTE, [100.0] * 60)
+        _, got = await _get(store, _power(end=T0 + 3 * MINUTE, step=10), now=T0 + HOUR)
+        assert got.avg_watts[:6] == [None] * 6, "not the game before it"
+        assert got.avg_watts[6:12] == [100] * 6
+        assert got.avg_watts[12:] == [None] * 6, "not held past its leaving"
 
     async def test_an_unknown_game_is_a_404(self, store: Store) -> None:
         status, body = await _get(store, _power(asset="M0999"))
@@ -279,6 +372,12 @@ class TestAStrip:
         assert strip.outlets[0].avg_watts == game.avg_watts
         assert strip.outlets[0].peak_watts == game.peak_watts
         assert strip.outlets[1].avg_watts == [0] * 6 + [50] * 9 + [None] * 15
+
+    async def test_an_unmeasured_reading_is_not_held_as_the_one_before(self, store: Store) -> None:
+        plug = _plug(store, 0, "Game - M0001")
+        _read(store, plug, T0, [100.0, None])  # the meter failed on the second
+        _, got = await _get(store, self._path(step=2, end=T0 + 8 * SECOND), now=T0 + HOUR)
+        assert got.outlets[0].avg_watts == [100, None, None, None]
 
     async def test_is_for_people_signed_in(self, store: Store) -> None:
         _plug(store, 0)
@@ -318,6 +417,10 @@ async def test_power_events_can_be_asked_for_a_stretch_of_time(store: Store) -> 
         )
         got = msgspec.json.decode(await resp.read(), type=RESPONSES["GET /api/v2/power-events"])
         bad = await client.get("/api/v2/power-events", params={"since": "2026-12-01T18:00:00"})
+        far = await client.get(
+            "/api/v2/power-events", params={"since": "0001-01-01T00:00:00+01:00"}
+        )
+    assert far.status == 400, "a time past the calendar's edge is a bad question too"
     assert [e.ts for e in got.events] == [
         "2026-12-01T18:02:00+00:00",
         "2026-12-01T18:01:00+00:00",

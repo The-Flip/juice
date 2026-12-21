@@ -334,7 +334,10 @@ async def handle_power_events(request: web.Request) -> web.Response:
             return errors.error(
                 400, errors.BAD_REQUEST, f"'{key}' must be an ISO 8601 time with its offset"
             )
-        bounds[key] = None if moment is None else moment.astimezone(UTC).replace(tzinfo=None)
+        try:
+            bounds[key] = None if moment is None else moment.astimezone(UTC).replace(tzinfo=None)
+        except OverflowError:  # the year 1, or 9999, by its offset
+            return errors.error(400, errors.BAD_REQUEST, f"'{key}' is out of range")
 
     # By machine, not by its outlet: a machine moved onto an outlet would
     # otherwise show what was done to the machine there before it.

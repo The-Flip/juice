@@ -172,7 +172,8 @@ async def test_every_page(watched: Watched) -> None:
         "tail": "anything",
         "now": _z(datetime.now(UTC)),
         "day": _z(datetime.now(UTC) - timedelta(days=1)),
-        "recent": _z(datetime.now(UTC) - timedelta(hours=50)),
+        # The most a graph asks for at 30 s, once its first bucket is aligned.
+        "recent": _z(datetime.now(UTC) - timedelta(hours=49)),
     }
     app = create_app(state, store, dev_auth=True, tap_control=TapControl())
     wide: dict[str, list[str]] = {}
