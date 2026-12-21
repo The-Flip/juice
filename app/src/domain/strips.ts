@@ -152,6 +152,20 @@ export function outletDrawText(status: Status, watts: number | null): string {
   return status === 'unreachable' ? '' : drawText(watts)
 }
 
+/**
+ * An outlet's colour on its strip's graph and beside it in the list: by its
+ * number, never its place in a list, so a colour always means the same
+ * outlet. A strip has at most six.
+ */
+export function outletColour(outlet: number | null): string {
+  return `var(--series-${(((outlet ?? 1) - 1) % 6) + 1})`
+}
+
+/** What an outlet drew as the strip's graph shows it, beside it in the list: at a moment ("then"), or the view's average. */
+export function outletThenText(watts: number | null, shown: 'moment' | 'average'): { watts: string; note: string } {
+  return { watts: watts === null ? '–' : `${Math.round(watts)} W`, note: shown === 'moment' ? 'then' : 'average' }
+}
+
 /** Why a rename came to nothing, and what to do. */
 export function whyNotRenamed(error: unknown): string {
   const problem = requestProblem(error)

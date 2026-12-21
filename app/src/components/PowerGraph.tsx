@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { MOST_GRAPH_EVENTS, gameEventsPath, readGameEvents, readGamePower } from '@/api/power'
+import { MOST_GRAPH_EVENTS, gameEventsPath, readGameEvents, readGamePower, readStripPower } from '@/api/power'
 import { requestProblem } from '@/api/client'
 import { EVENTS_KEY } from '@/api/events'
 import { useSession } from '@/api/me'
 import { recentEntries } from '@/domain/events'
-import { DAY, FIRST, type GraphEvent, SPANS, dayOf, midnight } from '@/domain/power'
+import { DAY, FIRST, type GraphEvent, type Lane, SPANS, dayOf, midnight } from '@/domain/power'
+import type { ValuesShown } from '@/domain/stripPower'
 import { useConnection, useFloor, useLastTickWhileDown } from '@/floor/store'
 import { useNow } from '@/lib/useNow'
 import { cn } from '@/lib/utils'
@@ -17,54 +18,165 @@ import { type Graph, type GraphState, createGraph } from './powerChart'
  * get the graph and the status bar; the events name people, so not those.
  */
 export default function PowerGraph({ assetId, name }: { assetId: string; name: string }) {
+  const client = useQueryClient()
+  const games = useMemo(() => new Map([[assetId, assetId]]), [assetId])
+  const [day, setDay] = useState<string | null>(null)
+  const { events, failed, partial } = useGraphEvents(assetId, day)
+  return (
+    <GraphView
+      label={`${name}’s power over time`}
+      source={assetId}
+      stacked={false}
+      read={(start, end, step) => readGamePower(client, assetId, start, end, step)}
+      games={games}
+      events={events}
+      onState={(state) => setDay(state.showsEvents ? state.day : null)}
+    >
+      {failed && <p className="mt-1 text-destructive">Couldn’t read what was done to this game, so none of it is marked.</p>}
+      {partial && <p className="mt-1 text-muted-foreground">Only the newest {MOST_GRAPH_EVENTS} things done to this game are marked.</p>}
+    </GraphView>
+  )
+}
+
+/** What a strip's graph shows for each outlet, by plug, for its outlet list; null while live. */
+export type StripMoment = { values: ReadonlyMap<number, number | null>; shown: ValuesShown } | null
+
+/**
+ * A strip's outlets over time, stacked, with their total on top: no status
+ * bar and no events. `outlets` maps each outlet's plug to the game on it, if
+ * any; `onMoment` tells the page's outlet list what to show for each.
+ */
+export function StripPowerGraph({
+  deviceId,
+  name,
+  outlets,
+  onMoment,
+}: {
+  deviceId: string
+  name: string
+  outlets: ReadonlyMap<number, string | null>
+  onMoment: (moment: StripMoment) => void
+}) {
+  const client = useQueryClient()
+  const sent = useRef<StripMoment>(null)
+  const games = useMemo(() => {
+    const byLane = new Map<string, string>()
+    for (const [plugId, assetId] of outlets) if (assetId) byLane.set(String(plugId), assetId)
+    return byLane
+  }, [outlets])
+  return (
+    <GraphView
+      label={`${name}’s power over time`}
+      source={deviceId}
+      stacked
+      read={(start, end, step) => readStripPower(client, deviceId, start, end, step)}
+      games={games}
+      events={NO_EVENTS}
+      onState={(state) => {
+        const next = state.live ? null : { values: new Map([...state.values].map(([key, w]) => [Number(key), w])), shown: state.valuesShown }
+        // Every tick and mouse move tells it again: the page hears only a change.
+        if (sameMoment(next, sent.current)) return
+        sent.current = next
+        onMoment(next)
+      }}
+    />
+  )
+}
+
+const NO_EVENTS: readonly GraphEvent[] = []
+
+function sameMoment(a: StripMoment, b: StripMoment): boolean {
+  if (a === null || b === null) return a === b
+  return a.shown === b.shown && a.values.size === b.values.size && [...a.values].every(([plug, w]) => b.values.get(plug) === w)
+}
+
+/**
+ * The graph and the row beneath it. `source` names what is graphed: the graph
+ * starts again when it changes. `games` maps a lane to the game whose stream
+ * readings it hears.
+ */
+function GraphView({
+  label,
+  source,
+  stacked,
+  read,
+  games,
+  events,
+  onState,
+  children,
+}: {
+  label: string
+  source: string
+  stacked: boolean
+  read: (start: number, end: number, step: number) => Promise<Lane[]>
+  games: ReadonlyMap<string, string>
+  events: readonly GraphEvent[]
+  onState?: (state: GraphState) => void
+  children?: React.ReactNode
+}) {
   const chartRef = useRef<HTMLDivElement>(null)
   const overlayRef = useRef<HTMLCanvasElement>(null)
   const graphRef = useRef<Graph | null>(null)
   const [state, setState] = useState<GraphState | null>(null)
   const [open, setOpen] = useState(false)
-  const client = useQueryClient()
   const panelId = useId()
   const now = useNow()
+  // Read through refs, so a new function or map from a render doesn't start the graph again.
+  const latest = useRef({ read, games, onState })
+  useEffect(() => {
+    const before = latest.current.games
+    latest.current = { read, games, onState }
+    // A lane that now shows another game starts from that game's reading: the stream sends it only when it changes.
+    for (const [key, assetId] of games) {
+      const live = before.get(key) === assetId ? undefined : useFloor.getState().live[assetId]
+      if (live) graphRef.current?.hear(key, { watts: live.draw_watts, status: stacked ? null : live.status })
+    }
+  })
 
   useEffect(() => {
     if (!chartRef.current || !overlayRef.current) return
     const graph = createGraph({
       chart: chartRef.current,
       overlay: overlayRef.current,
-      read: (start, end, step) => readGamePower(client, assetId, start, end, step),
+      read: (start, end, step) => latest.current.read(start, end, step),
+      stacked,
       now: () => Date.now(),
-      current: () => {
-        const live = useFloor.getState().live[assetId]
-        return live ? { watts: live.draw_watts, status: live.status } : null
+      current: (key) => {
+        const assetId = latest.current.games.get(key)
+        const live = assetId === undefined ? undefined : useFloor.getState().live[assetId]
+        return live ? { watts: live.draw_watts, status: stacked ? null : live.status } : null
       },
-      onState: setState,
+      onState: (next) => {
+        setState(next)
+        latest.current.onState?.(next)
+      },
     })
     graphRef.current = graph
     return () => {
       graph.destroy()
       graphRef.current = null
     }
-  }, [assetId, client])
+  }, [source, stacked])
 
   // The stream's readings, as they come: it sends a game's only when they change.
   useEffect(
     () =>
       useFloor.subscribe((floor, before) => {
-        const now = floor.live[assetId]
-        if (now && now !== before.live[assetId]) graphRef.current?.hear({ watts: now.draw_watts, status: now.status })
+        for (const [key, assetId] of latest.current.games) {
+          const now = floor.live[assetId]
+          if (now && now !== before.live[assetId]) graphRef.current?.hear(key, { watts: now.draw_watts, status: stacked ? null : now.status })
+        }
       }),
-    [assetId],
+    [stacked],
   )
   // 'connecting' is how every page starts: only a stream that dropped is down.
   const streaming = useConnection() !== 'down'
   const lastTick = useLastTickWhileDown()
   // Again once the drawing has loaded (`ready`): it may come after both.
   const ready = state !== null
-  // `assetId`: a new game's graph starts knowing nothing of the stream, so it is told again.
-  useEffect(() => graphRef.current?.setStreamLive(streaming, lastTick), [streaming, lastTick, ready, assetId])
-
-  const { events, failed: eventsFailed, partial: eventsPartial } = useGraphEvents(assetId, state?.showsEvents ? state.day : null)
-  useEffect(() => graphRef.current?.setEvents(events), [events, ready, assetId])
+  // `source`: a new graph starts knowing nothing of the stream, so it is told again.
+  useEffect(() => graphRef.current?.setStreamLive(streaming, lastTick), [streaming, lastTick, ready, source])
+  useEffect(() => graphRef.current?.setEvents(events), [events, ready, source])
 
   const readout = state?.readout
   const live = state?.live ?? true
@@ -75,7 +187,7 @@ export default function PowerGraph({ assetId, name }: { assetId: string; name: s
         <input
           type="range"
           disabled={!ready}
-          aria-label={`${name}’s power over time`}
+          aria-label={label}
           min={FIRST}
           max={Math.max(now, state?.end ?? now)}
           value={state?.end ?? now}
@@ -94,8 +206,7 @@ export default function PowerGraph({ assetId, name }: { assetId: string; name: s
         <canvas ref={overlayRef} aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" />
       </div>
       {state?.problem && <p className="mt-1 text-destructive">{state.problem}</p>}
-      {eventsFailed && <p className="mt-1 text-destructive">Couldn’t read what was done to this game, so none of it is marked.</p>}
-      {eventsPartial && <p className="mt-1 text-muted-foreground">Only the newest {MOST_GRAPH_EVENTS} things done to this game are marked.</p>}
+      {children}
       <div className="mt-1 flex items-center justify-between gap-2">
         <p className="flex min-w-0 flex-col leading-tight">
           <span className="font-semibold tabular-nums">{readout?.when ?? 'Reading…'}</span>
@@ -187,8 +298,8 @@ function useGraphEvents(assetId: string, day: string | null): { events: readonly
     queryFn: ({ signal }) => readGameEvents(path ?? '', signal),
     enabled: signedIn && path !== null,
   })
+  // A disabled query keeps what it read: once the session ends, its names are not shown.
   const marks = useMemo(
-    // A disabled query keeps what it read: once the session ends, its names are not shown.
     () =>
       signedIn && events.data
         ? recentEntries(events.data.events, me, events.data.events.length).map((e) => ({ at: e.at, text: e.text }))

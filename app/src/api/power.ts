@@ -2,26 +2,47 @@
 // the events to mark on it. Read through TanStack Query's client, by the graph,
 // as it is moved: what it needs depends on where it is looking.
 import type { QueryClient } from '@tanstack/react-query'
-import type { MachinePower, PowerEventList } from '@/api/schema'
+import type { MachinePower, PowerEventList, StripPower } from '@/api/schema'
 import { getJson } from '@/api/client'
-import { type Power, fromMachinePower } from '@/domain/power'
+import { type Lane, type Power, SLOWEST_READ, fromMachinePower } from '@/domain/power'
+import { fromStripPower } from '@/domain/stripPower'
+import { outletColour } from '@/domain/strips'
 
 const iso = (at: number) => new Date(at).toISOString()
-const READ_TIMEOUT_MS = 20_000
+const READ_TIMEOUT_MS = SLOWEST_READ
 
 /** The game's power from `start` to `end`, in buckets of `step` (all ms). */
-export function readGamePower(client: QueryClient, assetId: string, start: number, end: number, step: number): Promise<Power> {
+export function readGamePower(client: QueryClient, assetId: string, start: number, end: number, step: number): Promise<Lane[]> {
   const path = `/api/v2/machines/${encodeURIComponent(assetId)}/power?start=${iso(start)}&end=${iso(end)}&step=${step / 1000}`
   return client.fetchQuery({
     queryKey: ['power', assetId, start, end, step],
     // A read that hangs would hold up the graph's next at its step: past 20 s it has failed.
-    queryFn: async ({ signal }) =>
-      fromMachinePower(await getJson<MachinePower>(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(READ_TIMEOUT_MS)]) })),
+    queryFn: async ({ signal }): Promise<Lane[]> => {
+      const power: Power = fromMachinePower(
+        await getJson<MachinePower>(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(READ_TIMEOUT_MS)]) }),
+      )
+      return [{ key: assetId, power }]
+    },
     // The live edge comes from the stream; a stretch once read is kept as read.
     staleTime: Infinity,
     // The graph tries again itself, more slowly, and says so meanwhile.
     retry: false,
     gcTime: 60_000,
+  })
+}
+
+/** A strip's outlets' power from `start` to `end`, in buckets of `step` (all ms), one lane per outlet keyed by its plug. */
+export function readStripPower(client: QueryClient, deviceId: string, start: number, end: number, step: number): Promise<Lane[]> {
+  const path = `/api/v2/strips/${encodeURIComponent(deviceId)}/power?start=${iso(start)}&end=${iso(end)}&step=${step / 1000}`
+  return client.fetchQuery({
+    queryKey: ['strip-power', deviceId, start, end, step],
+    queryFn: async ({ signal }) =>
+      fromStripPower(await getJson<StripPower>(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(READ_TIMEOUT_MS)]) })).map(
+        (outlet) => ({ key: String(outlet.plugId), power: outlet.power, colour: outletColour(outlet.outlet) }),
+      ),
+    staleTime: Infinity,
+    gcTime: 60_000,
+    retry: false,
   })
 }
 

@@ -102,6 +102,11 @@ describe('extend: the stream\u2019s readings after the last read', () => {
     expect(got.avg).toEqual([5, 20])
     expect(got.peak).toEqual([6, 30])
   })
+  it('extends a read of now that the server was slow to answer: its buckets end before it answered', () => {
+    const slow = { ...power([100, 100], SECOND, ['attract', 'attract']), readAt: T0 + 5 * SECOND }
+    const got = extend(slow, [{ at: T0 + 5 * SECOND, watts: 220, status: 'attract' }], T0 + 6 * SECOND)
+    expect(got.avg.at(-1)).toBe(220)
+  })
   it('leaves a stretch read in the past alone: the stream is about now', () => {
     const past = { ...power([5, 6]), readAt: T0 + DAY }
     expect(extend(past, [], T0 + DAY)).toBe(past)
@@ -183,6 +188,10 @@ describe('scaleFor', () => {
   })
   it('still grows when held, rather than run the line off the top', () => {
     expect(scaleFor(power([100, 2400]), view, { max: 2000, interval: 500 }, false, 'hold')).toEqual({ max: 3000, interval: 1000 })
+  })
+  it('holds a strip\u2019s too, as live or zoomed in, so it doesn\u2019t flip at the soft max', () => {
+    expect(scaleFor(power([100, 1200]), view, { max: 3000, interval: 1000 }, true, 'hold')).toBeNull()
+    expect(scaleFor(power([100, 1950]), view, { max: 3000, interval: 1000 }, true, 'hold')).toBeNull()
   })
   it('is 1900 W for a strip that draws less, so strips compare by eye', () => {
     expect(scaleFor(power([100, 200]), view, null, true)).toEqual({ max: 1900, interval: 500 })

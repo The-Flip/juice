@@ -187,3 +187,29 @@ the two were at the last read.
   the graph.
 - **A gap between the plot and the status bar** (4 px), or a game drawing
   0 W merges into a black Off bar.
+
+## The strip graph (December 20)
+
+- **One drawing for both.** A game's graph is one lane; a strip's is one per
+  outlet, stacked by outlet number with outlet 1 on top, as it is at the top
+  of the outlet list beneath (decided after trying it on a phone), and the
+  total on top in the ink. A
+  hairline of the page between outlets keeps their colours apart.
+- **Colours follow the outlet number**, never its place in a list
+  (`outletColour`): the dataviz skill's six validated categorical slots,
+  `--series-1`…`--series-6`. Four are under 3:1 against white, so the outlet
+  list beside the graph is their labels: each row has its colour as a bar at
+  its edge (a bar, so it is never taken for the status square) and its watts.
+- **The list follows the graph.** Live, a row shows the outlet now, as
+  before. At a moment pointed at, its watts then, marked "then", and they add
+  up to the total beneath the graph; otherwise its average over what is in
+  view, marked "average". Its status stays the one now: a strip's history
+  has none.
+- **Its scale holds as a game's does**, with 1900 W as its floor: Live,
+  zooming in and dragging never shrink it, or a strip near 1.9 kW would flip
+  between scales as play spikes.
+- **Live, without a stream for every outlet.** The stream carries games, so
+  outlets with a game follow it; an outlet with no game holds its last
+  reading, and a live strip reads again every 15 s, or every bucket when
+  that is longer.
+- **No graph for a plug with no meter**: there is nothing to draw.
