@@ -39,6 +39,9 @@ for (const screen of SCREENS) {
     const shot = async (state: string) => {
       // Not while a read is still on its way: the screen as it is once loaded.
       await expect(page.getByText(/^Loading /)).toHaveCount(0)
+      // A power graph loads its code after the page around it: once it has, Live works.
+      const graph = page.getByRole('region', { name: 'Power' })
+      if (await graph.count()) await expect(graph.getByRole('button', { name: /live/i })).toBeEnabled()
       const viewport = page.viewportSize()
       if (!viewport) throw new Error('screenshots need a fixed viewport')
       const height = await page.evaluate(() => document.documentElement.scrollHeight)
