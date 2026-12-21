@@ -587,6 +587,22 @@ export interface MachineList {
   machines: Machine[]
 }
 /**
+ * A game's power, across every outlet it has been on.
+ *
+ * This interface was referenced by `JuiceApiV2`'s JSON-Schema
+ * via the `definition` "MachinePower".
+ */
+export interface MachinePower {
+  asset_id: string
+  avg_watts: (number | null)[]
+  detailed_from: string | null
+  now: string
+  peak_watts: (number | null)[]
+  start: string
+  status: (('abandoned' | 'attract' | 'no_draw' | 'off' | 'playing' | 'powered' | 'unreachable') | null)[]
+  step: number
+}
+/**
  * Which audience the caller is in (api_v2.md §8). Never a 401.
  *
  * This interface was referenced by `JuiceApiV2`'s JSON-Schema
@@ -675,6 +691,20 @@ export interface OutletLabelEdit {
  */
 export interface OutletList {
   outlets: Outlet[]
+}
+/**
+ * One outlet on a strip, whatever game it had.
+ *
+ * This interface was referenced by `JuiceApiV2`'s JSON-Schema
+ * via the `definition` "OutletPower".
+ */
+export interface OutletPower {
+  alias: string
+  avg_watts: (number | null)[]
+  machine: OutletMachine | null
+  outlet: number | null
+  peak_watts: (number | null)[]
+  plug_id: number
 }
 /**
  * One row of the audit log: who did what to an outlet, and how it went.
@@ -830,4 +860,16 @@ export interface StripList {
  */
 export interface StripNameEdit {
   name: string
+}
+/**
+ * This interface was referenced by `JuiceApiV2`'s JSON-Schema
+ * via the `definition` "StripPower".
+ */
+export interface StripPower {
+  detailed_from: string | null
+  device_id: string
+  now: string
+  outlets: OutletPower[]
+  start: string
+  step: number
 }

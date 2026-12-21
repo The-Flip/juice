@@ -50,7 +50,7 @@ Neither is a reason to change the stack. Both are reasons to change the setup.
 | Routing | **React Router 7** | Proven in the prototype; covers the IA's URL scheme | TanStack Router: typed routes, marginal gain |
 | Live state | **Zustand**, one floor store fed by SSE | Components subscribe to the machines they show through selectors, so a tick re-renders only what changed | React context (the prototype): rebuilds everything on every tick. Plain `useSyncExternalStore`: enough for a small store, but Zustand's selectors are the pattern agents know |
 | REST reads | **TanStack Query** | Caching, refetch and loading states without hand-written effects, which removes the most common agent mistake | Hand-rolled `useEffect` fetches (the prototype) |
-| Charts | **Recharts** | Worked in the prototype | — |
+| Charts | **ECharts**, loaded only by a page with a graph | Pinch, drag and flick on a phone, stacking, and thousands of points; see `power_graphs.md` | Recharts (the first prototype): no public way to enable its pinch and drag. Lightweight Charts, uPlot: no stacking |
 
 ---
 
