@@ -15,6 +15,7 @@ import random
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from juice import minutes
 from juice.calibration_labels import COPY_GIVE_UP
 from juice.rollups import RETRO_PLAY_HOURS_MIGRATION
 from juice.store import Store
@@ -68,6 +69,16 @@ FROM range(date_trunc('hour', ?::TIMESTAMP), ?::TIMESTAMP, INTERVAL 1 HOUR) t(ts
 """
 
 
+# Production has done its backfill, and classifying 90 days here would take minutes.
+_MINUTES = """
+INSERT INTO minute_power
+SELECT plug_id, date_trunc('minute', ts) AS minute, avg(watts), max(watts),
+       CASE WHEN max(watts) = 0 THEN 'off' ELSE 'attract' END
+FROM readings WHERE ts < ?::TIMESTAMP
+GROUP BY ALL ORDER BY minute, plug_id
+"""
+
+
 def build(path: str, shape: Shape, now: datetime | None = None) -> None:
     """Write the database to `path`, which must not exist."""
     now = (now or datetime.now(UTC)).replace(microsecond=0)
@@ -100,6 +111,15 @@ def build(path: str, shape: Shape, now: datetime | None = None) -> None:
             conn.execute(_PLAY, [_naive(start_of_all), _naive(now - timedelta(days=2))])
         store.refresh_hourly_play_seconds()
         store.refresh_power_baselines()
+        if shape.days > 2:
+            upto = _naive((now - timedelta(days=2)).replace(second=0))
+            conn.execute(_MINUTES, [upto])
+            conn.execute(
+                "INSERT INTO minute_power_span SELECT 1, date_trunc('minute', min(ts)), ? "
+                "FROM readings",
+                [upto],
+            )
+        minutes.refresh(store)
         # Long done in production; left unset, startup would rebuild everything.
         store.mark_migration(RETRO_PLAY_HOURS_MIGRATION)
         conn.execute("CHECKPOINT")

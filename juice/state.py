@@ -14,8 +14,10 @@ don't know" with "we classified it". See status_vocabulary.md §3.
 from __future__ import annotations
 
 import math
+from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from enum import Enum
 
 # Below this many watts a reading counts as no draw — the machine is off,
@@ -104,24 +106,41 @@ def _despike(
     return result
 
 
-def _rolling_ma_sd(watts: Sequence[float | None], window: int) -> list[tuple[float, float, int]]:
+def _rolling_ma_sd(
+    watts: Sequence[float | None],
+    window: int,
+    times: Sequence[datetime] | None = None,
+    horizon: timedelta | None = None,
+) -> list[tuple[float, float, int]]:
     """Compute rolling mean, std dev, and buffer size, skipping zero-watt readings.
 
     An unmeasured reading (`None`) contributes nothing to the window, the same
     as a zero, but still gets a row in the result so the output stays aligned
     with the input.
+
+    With `times` and `horizon`, a reading older than `horizon` leaves the
+    window too: the floor's buffer holds an hour, and a classification of
+    hours at once has to forget what the floor forgot.
     """
     result: list[tuple[float, float, int]] = []
-    buf: list[float] = []
+    buf: deque[tuple[datetime | None, float]] = deque()
     total = 0.0
     total_sq = 0.0
-    for w in watts:
+    for i, w in enumerate(watts):
+        at = times[i] if times is not None else None
+        if at is not None and horizon is not None:
+            while buf and (seen := buf[0][0]) is not None and at - seen > horizon:
+                old = buf.popleft()[1]
+                total -= old
+                total_sq -= old * old
+            if not buf:
+                total = total_sq = 0.0  # no drift from a long run of sums
         if w is not None and w > 0:
-            buf.append(w)
+            buf.append((at, w))
             total += w
             total_sq += w * w
             if len(buf) > window:
-                old = buf.pop(0)
+                old = buf.popleft()[1]
                 total -= old
                 total_sq -= old * old
         n = len(buf)
@@ -138,6 +157,9 @@ def classify(
     watts: Sequence[float | None],
     calibration: Calibration,
     window: int = 30,
+    *,
+    times: Sequence[datetime] | None = None,
+    horizon: timedelta | None = None,
 ) -> list[Activity | None]:
     """Classify each reading into an activity, or None where we cannot say.
 
@@ -145,9 +167,12 @@ def classify(
     meter read failed while the rest of its sweep succeeded -- and classifies
     as `None`, the same "we cannot say" the vocabulary uses for a machine that
     is not drawing (`status_vocabulary.md` §3). It is not a zero.
+
+    `times` and `horizon` bound how far back the window remembers (see
+    `_rolling_ma_sd`); the live floor needs neither, its buffer being the bound.
     """
     watts = _despike(watts)
-    stats = _rolling_ma_sd(watts, window)
+    stats = _rolling_ma_sd(watts, window, times, horizon)
     states: list[Activity | None] = []
     for w, (mean, sd, buf_size) in zip(watts, stats, strict=False):
         # Check the raw watt value first — a reading below OFF_WATTS has no

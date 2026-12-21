@@ -275,6 +275,24 @@ CREATE TABLE IF NOT EXISTS raw_prune_mark (
     pruned_before TIMESTAMP NOT NULL
 );
 
+-- What each outlet drew and was doing, a minute at a time (juice/minutes.py).
+-- No key: an index over tens of millions of rows costs more than it gives, and
+-- one writer replaces whole stretches of it.
+CREATE TABLE IF NOT EXISTS minute_power (
+    plug_id    SMALLINT  NOT NULL,
+    minute     TIMESTAMP NOT NULL,
+    avg_watts  FLOAT,
+    peak_watts FLOAT,
+    status     VARCHAR   NOT NULL
+);
+
+-- The unbroken stretch `minute_power` covers: [from_minute, to_minute).
+CREATE TABLE IF NOT EXISTS minute_power_span (
+    id          INTEGER   PRIMARY KEY,
+    from_minute TIMESTAMP NOT NULL,
+    to_minute   TIMESTAMP NOT NULL
+);
+
 -- What juice measured about its own speed (juice/perf.py): per hour and server
 -- start, how many, their sum, the largest, and how many fell in each of
 -- `perf.EDGES`' buckets. `detail` is the route of a request, '' otherwise.
@@ -361,6 +379,24 @@ def _local_hour(ts: datetime, local_tz: ZoneInfo) -> datetime:
 # primed at the inner-window boundary. The classifier uses a 30-sample
 # rolling window of non-zero readings; an hour of warmup is generous.
 _PLAY_HOURS_WARMUP = timedelta(hours=1)
+# How far back `juice.minutes` classifies a reading from: the floor's own hour
+# of buffer, which makes a stored minute what juice thought then, wherever a
+# pass happened to start.
+MINUTES_HORIZON = timedelta(hours=1)
+# And how far before its first minute a pass reads: the horizon, and the
+# readings either side that smooth a dip at its start (`state._despike`, five
+# readings: ten minutes is two minutes a reading).
+MINUTES_DESPIKE = timedelta(minutes=10)
+MINUTES_WARMUP = MINUTES_HORIZON + MINUTES_DESPIKE
+
+
+def _kept_for_backfill(pending: datetime) -> datetime:
+    """The oldest reading the refresh after a backfill to `pending` reads: the
+    whole hour it sits in, and the warm-up of the minutes it rewrites
+    (`juice.minutes.rewrite_from`)."""
+    rewrite = pending.replace(second=0, microsecond=0) - MINUTES_DESPIKE
+    return min(pending.replace(minute=0, second=0, microsecond=0), rewrite - MINUTES_WARMUP)
+
 
 # Max gap between consecutive readings to attribute energy across.
 # Matches juice.collector_tap.IDLE_RECHECK_SECONDS — a longer gap means the
@@ -1336,6 +1372,30 @@ class Store:
             oldest = row[0] if oldest is None else min(oldest, row[0])
         return oldest
 
+    def minutes_covered(
+        self, conn: duckdb.DuckDBPyConnection | None = None
+    ) -> tuple[datetime, datetime] | None:
+        """The stretch `minute_power` covers, or None before its first pass."""
+        rows = (
+            self._require_conn(conn)
+            .execute("SELECT from_minute, to_minute FROM minute_power_span")
+            .fetchall()
+        )
+        return rows[0] if rows else None
+
+    def first_whole_minute(self, conn: duckdb.DuckDBPyConnection | None = None) -> datetime:
+        """The first minute raw readings can still give in full. Needs a reading.
+
+        A prune cuts through a minute, as it does an hour
+        (`_first_recomputable_hour`); the start of history cuts through none.
+        """
+        c = self._require_conn(conn)
+        first = c.execute("SELECT MIN(ts) FROM readings").fetchall()[0][0]
+        cut = self._unrecomputable_before(conn)
+        if cut is not None and cut > first.replace(second=0, microsecond=0):
+            first = cut + timedelta(minutes=1) - timedelta.resolution
+        return first.replace(second=0, microsecond=0)
+
     def prunable_before(
         self,
         retention_days: int,
@@ -1380,6 +1440,17 @@ class Store:
         moment = (now or datetime.now(UTC)).replace(tzinfo=None)
         cutoff = min(moment - timedelta(days=retention_days), high_water)
 
+        # The minutes are the only fine detail that outlives raw, and reach back
+        # to it over a night or two (`juice.minutes.backfill`).
+        minutes = self.minutes_covered(conn)
+        if minutes is None or minutes[0] > self.first_whole_minute(conn):
+            log.info(
+                "not pruning raw readings: minute_power only reaches back to %s",
+                minutes[0] if minutes else "nothing yet",
+            )
+            return None
+        cutoff = min(cutoff, minutes[1])
+
         # A tap catching up after an outage writes rows *older* than the
         # high-water mark -- that is what backfill is -- so neither bound above
         # holds the cutoff back from them, and the delete would take rows no
@@ -1393,7 +1464,7 @@ class Store:
         # would leave the hour intact-looking and quietly short.
         pending = self.pending_backfill_start(conn)
         if pending is not None:
-            cutoff = min(cutoff, pending.replace(minute=0, second=0, microsecond=0))
+            cutoff = min(cutoff, _kept_for_backfill(pending))
 
         if cutoff > oldest:
             return cutoff
@@ -1430,26 +1501,34 @@ class Store:
         # delete rows the next rollup refresh is on its way to read. Refusing
         # costs one skipped pass -- the next one recomputes a cutoff that
         # respects the new mark.
-        pending = self.pending_backfill_start(conn)
-        if pending is not None and pending < before:
-            log.info(
-                "not pruning to %s: ingest backfilled to %s and the rollups have "
-                "not covered it yet",
-                before,
-                pending,
-            )
-            return 0
-        deleted = c.execute("SELECT count(*) FROM readings WHERE ts < ?", [before]).fetchone()[0]
-        if not deleted:
-            return 0
-        # One transaction, because a delete that lands without its mark is
-        # worse than either alone: the raw is gone and nothing records that it
-        # went, so `_unrecomputable_before()` reports a cutoff older than what
-        # actually survives and the next rebuild deletes rollup history it
-        # cannot regenerate -- reporting success as it does. DuckDB
-        # auto-commits each statement, so this has to be asked for.
+        #
+        # One transaction, the re-check included, because a delete that lands
+        # without its mark is worse than either alone: the raw is gone and
+        # nothing records that it went, so `_unrecomputable_before()` reports a
+        # cutoff older than what actually survives and the next rebuild deletes
+        # rollup history it cannot regenerate -- reporting success as it does.
+        # And the re-check reads the snapshot the delete deletes from: a
+        # backfill committed after it is invisible to both, so its rows
+        # survive. DuckDB auto-commits each statement, so this has to be asked
+        # for.
         c.execute("BEGIN TRANSACTION")
         try:
+            pending = self.pending_backfill_start(c)
+            if pending is not None and before > _kept_for_backfill(pending):
+                c.execute("ROLLBACK")
+                log.info(
+                    "not pruning to %s: ingest backfilled to %s and the rollups have "
+                    "not covered it yet",
+                    before,
+                    pending,
+                )
+                return 0
+            deleted = c.execute("SELECT count(*) FROM readings WHERE ts < ?", [before]).fetchone()[
+                0
+            ]
+            if not deleted:
+                c.execute("ROLLBACK")
+                return 0
             c.execute("DELETE FROM readings WHERE ts < ?", [before])
             # The mark is what later tells a rebuild that the hour containing
             # `before` is a cut rather than the start of history.
