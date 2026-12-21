@@ -2270,7 +2270,7 @@ class Store:
         return rows.fetchall()
 
     def list_unassigned_outlets(
-        self, recent_seconds: int = 24 * 3600
+        self, recent_seconds: int = 24 * 3600, *, conn: duckdb.DuckDBPyConnection | None = None
     ) -> list[tuple[int, str, str, bool | None]]:
         """List plugs that recently drew power but aren't assigned to a machine.
 
@@ -2289,8 +2289,10 @@ class Store:
         # Both scans stop at the cutoff: an outlet that qualifies has a reading
         # after it, so its latest is there too.
         cutoff = _naive_utc(datetime.now(UTC) - timedelta(seconds=recent_seconds))
-        rows = self._conn.execute(
-            """
+        rows = (
+            self._require_conn(conn)
+            .execute(
+                """
             WITH recent_power AS (
                 SELECT DISTINCT plug_id
                 FROM readings
@@ -2322,8 +2324,10 @@ class Store:
               )
             ORDER BY p.plug_id
             """,
-            [cutoff, cutoff],
-        ).fetchall()
+                [cutoff, cutoff],
+            )
+            .fetchall()
+        )
         return [(int(pid), did, alias, drawing) for pid, did, alias, drawing in rows]
 
     def list_open_assignments(self) -> list[tuple[int, str, str, str, bool, str, str]]:
@@ -2518,14 +2522,16 @@ class Store:
             if first_full is not None and window_start < first_full:
                 window_start = first_full
 
-        # Include the most recent reading strictly BEFORE the window as a
-        # one-row-per-plug "anchor" so LAG has a predecessor for the boundary
-        # row inside the window. Without this, the boundary row's prev_dt
-        # is NULL, its energy contribution to the boundary hour is dropped,
-        # and the destructive upsert overwrites the prior correct value.
-        # We can't just widen the window by dt_cap — when polling is sparse
-        # (or there's been a recorder gap > dt_cap), the actual predecessor
-        # may be much further back.
+        # Each plug's boundary row needs a predecessor for LAG. Without one its
+        # prev_dt is NULL, its energy is dropped from the boundary hour, and the
+        # destructive upsert overwrites the prior correct value. Any reading in
+        # the hour before the window will do. A plug quiet for longer than that
+        # needs only to have been read before, because dt is capped at
+        # _USAGE_DT_CAP_SECONDS; its earlier hours in this table say so. Finding
+        # its real last reading meant reading the whole table, every minute.
+        # (An outlet whose only earlier reading was its first ever has no hour
+        # there, and loses the one row: that is the price.)
+        pre_start = window_start - timedelta(hours=1)
         c.execute(
             """
             INSERT INTO hourly_usage (plug_id, hour_ts, kwh, samples, peak_watts, peak_watts_p99)
@@ -2539,15 +2545,15 @@ class Store:
                   AND ts >= ?
             ),
             pre_window AS (
-                SELECT ts, plug_id, watts FROM (
-                    SELECT ts, plug_id, COALESCE(watts, 0) AS watts,
-                           ROW_NUMBER() OVER (
-                               PARTITION BY plug_id ORDER BY ts DESC
-                           ) AS rn
-                    FROM readings
-                    WHERE plug_id IN (SELECT plug_id FROM eligible)
-                      AND ts < ?
-                ) ranked WHERE rn = 1
+                SELECT max(ts) AS ts, plug_id, 0 AS watts
+                FROM readings
+                WHERE plug_id IN (SELECT plug_id FROM eligible)
+                  AND ts >= ? AND ts < ?
+                GROUP BY plug_id
+                UNION ALL
+                SELECT DISTINCT ?::TIMESTAMP, plug_id, 0
+                FROM hourly_usage
+                WHERE hour_ts + INTERVAL 1 HOUR <= ?
             ),
             relevant AS (
                 SELECT ts, plug_id, watts FROM in_window
@@ -2577,7 +2583,15 @@ class Store:
                 peak_watts = excluded.peak_watts,
                 peak_watts_p99 = excluded.peak_watts_p99
             """,
-            [window_start, window_start, _USAGE_DT_CAP_SECONDS, window_start],
+            [
+                window_start,
+                pre_start,
+                window_start,
+                pre_start,
+                window_start,
+                _USAGE_DT_CAP_SECONDS,
+                window_start,
+            ],
         )
         # DuckDB's execute() doesn't reliably return a rowcount for INSERT
         # ... ON CONFLICT; just report the size of the affected window.

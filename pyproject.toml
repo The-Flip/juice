@@ -101,3 +101,5 @@ timeout = 120
 # signal-based alarms do not interrupt a wedged event loop; only killing the
 # process does.
 timeout_method = "thread"
+markers = ["perf: times real work on a big generated database; run by `make perf`"]
+addopts = "-m 'not perf'"

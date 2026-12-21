@@ -17,6 +17,15 @@ synthesizes the readings, tuned to the live prod profile (`make backup` +
 `FIXTURE_PROBLEMS` names the games `--with-problems` puts in trouble. The CI
 `e2e` job is **advisory** until proven stable.
 
+**Performance** (`tests/perf/`). The tests in plain `pytest` count the rows of
+`readings` each statement reads, from DuckDB's profiler, on a generated 90-day
+database: startup, the periodic work and every GET route. One fails when a
+query for recent data reads the whole table (a time filter that casts `ts` does
+it silently) or the event loop's thread reads much at all. A new route is
+covered by itself (one that needs a query string goes in `NEEDS`); a query that must read widely runs on a worker and goes in
+`WIDE` with its reason. `make perf` times the heavy work on 60M rows
+(`ROWS=400000000` is production's size) and is an advisory CI job.
+
 ## The `/api/v2` rebuild
 
 The web UI is being rebuilt. Four documents in the repo root are the authority,

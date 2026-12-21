@@ -60,6 +60,27 @@ jobs:
       - name: Run tests
         run: uv run pytest
 
+  # Times real work (startup, rollups, prune, backup) on a big generated
+  # database. ADVISORY: the runners' speed varies. What doesn't depend on speed,
+  # the rows each query reads, is in `quality` with the rest of the tests.
+  perf:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python 3.14
+        run: uv python install 3.14.3
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Run performance tests
+        run: make perf
+
   # Playwright e2e against the cloud-free seeded server. Separate job so the fast
   # quality gate stays fast. ADVISORY for now (continue-on-error) — promote to a
   # required check once it has proven stable over a few runs.

@@ -1417,6 +1417,22 @@ class TestRefreshHourlyUsage:
                 f"hour {hour} undercounted on re-refresh: baseline={kwh} new={after[hour]}"
             )
 
+    def test_a_long_quiet_before_the_window_loses_nothing(self, store: Store) -> None:
+        """The outlet's last reading before the window is hours back: too far for
+        the refresh to look, so it goes by the hours already rolled up."""
+        pid = store.ensure_plug("d1", "c1", "P", has_emeter=True)
+        base = datetime(2026, 5, 25, 6, 0, 0, tzinfo=UTC)
+        for offset_s in (0, 30, 5 * 3600, 5 * 3600 + 30, 6 * 3600):
+            _insert_reading(store, pid, base + timedelta(seconds=offset_s), 200.0)
+        query = "SELECT hour_ts, kwh, samples FROM hourly_usage ORDER BY hour_ts"
+
+        store.refresh_hourly_usage()
+        full = store._conn.execute(query).fetchall()
+        store.refresh_hourly_usage(lookback_hours=2)  # from 10:00; nothing since 06:00:30
+
+        assert store._conn.execute(query).fetchall() == full
+        assert [samples for _, _, samples in full] == [1, 2, 1]
+
     def test_refreshes_current_hour_on_repeat_calls(self, store: Store) -> None:
         """A second refresh after new samples in the same hour updates the row."""
         pid = store.ensure_plug("d1", "c1", "P", has_emeter=True)

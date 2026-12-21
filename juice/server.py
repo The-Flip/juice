@@ -292,8 +292,16 @@ async def handle_outlets(request: web.Request) -> web.Response:
     state: FloorState = request.app["floor_state"]
     store: Store = request.app["store"]
 
+    # On a thread with its own connection: it reads a day of raw readings.
+    def query() -> list[tuple[int, str, str, bool | None]]:
+        conn = store.new_connection()
+        try:
+            return store.list_unassigned_outlets(conn=conn)
+        finally:
+            conn.close()
+
     outlets = []
-    for plug_id, device_id, alias, drawing_db in store.list_unassigned_outlets():
+    for plug_id, device_id, alias, drawing_db in await asyncio.to_thread(query):
         # Prefer the live relay state when the recorder has a reading, so the tile
         # agrees with all-off (which also keys on the relay via _build_targets) and
         # an energized but no-draw outlet reads as on. With no live reading we can't
