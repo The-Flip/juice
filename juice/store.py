@@ -386,14 +386,15 @@ MINUTES_HORIZON = timedelta(hours=1)
 # And how far before its first minute a pass reads: the horizon, and the
 # readings either side that smooth a dip at its start (`state._despike`, five
 # readings: ten minutes is two minutes a reading).
-MINUTES_WARMUP = MINUTES_HORIZON + timedelta(minutes=10)
+MINUTES_DESPIKE = timedelta(minutes=10)
+MINUTES_WARMUP = MINUTES_HORIZON + MINUTES_DESPIKE
 
 
 def _kept_for_backfill(pending: datetime) -> datetime:
     """The oldest reading the refresh after a backfill to `pending` reads: the
-    whole hour it sits in, and the warm-up of the minutes it rewrites, which
-    start a minute before it."""
-    rewrite = pending.replace(second=0, microsecond=0) - timedelta(minutes=1)
+    whole hour it sits in, and the warm-up of the minutes it rewrites
+    (`juice.minutes.rewrite_from`)."""
+    rewrite = pending.replace(second=0, microsecond=0) - MINUTES_DESPIKE
     return min(pending.replace(minute=0, second=0, microsecond=0), rewrite - MINUTES_WARMUP)
 
 
@@ -1500,26 +1501,34 @@ class Store:
         # delete rows the next rollup refresh is on its way to read. Refusing
         # costs one skipped pass -- the next one recomputes a cutoff that
         # respects the new mark.
-        pending = self.pending_backfill_start(conn)
-        if pending is not None and before > _kept_for_backfill(pending):
-            log.info(
-                "not pruning to %s: ingest backfilled to %s and the rollups have "
-                "not covered it yet",
-                before,
-                pending,
-            )
-            return 0
-        deleted = c.execute("SELECT count(*) FROM readings WHERE ts < ?", [before]).fetchone()[0]
-        if not deleted:
-            return 0
-        # One transaction, because a delete that lands without its mark is
-        # worse than either alone: the raw is gone and nothing records that it
-        # went, so `_unrecomputable_before()` reports a cutoff older than what
-        # actually survives and the next rebuild deletes rollup history it
-        # cannot regenerate -- reporting success as it does. DuckDB
-        # auto-commits each statement, so this has to be asked for.
+        #
+        # One transaction, the re-check included, because a delete that lands
+        # without its mark is worse than either alone: the raw is gone and
+        # nothing records that it went, so `_unrecomputable_before()` reports a
+        # cutoff older than what actually survives and the next rebuild deletes
+        # rollup history it cannot regenerate -- reporting success as it does.
+        # And the re-check reads the snapshot the delete deletes from: a
+        # backfill committed after it is invisible to both, so its rows
+        # survive. DuckDB auto-commits each statement, so this has to be asked
+        # for.
         c.execute("BEGIN TRANSACTION")
         try:
+            pending = self.pending_backfill_start(c)
+            if pending is not None and before > _kept_for_backfill(pending):
+                c.execute("ROLLBACK")
+                log.info(
+                    "not pruning to %s: ingest backfilled to %s and the rollups have "
+                    "not covered it yet",
+                    before,
+                    pending,
+                )
+                return 0
+            deleted = c.execute("SELECT count(*) FROM readings WHERE ts < ?", [before]).fetchone()[
+                0
+            ]
+            if not deleted:
+                c.execute("ROLLBACK")
+                return 0
             c.execute("DELETE FROM readings WHERE ts < ?", [before])
             # The mark is what later tells a rebuild that the hour containing
             # `before` is a cut rather than the start of history.

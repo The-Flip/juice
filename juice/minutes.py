@@ -30,7 +30,7 @@ import duckdb
 
 from juice.state import OFF_WATTS, Activity, Calibration, classify
 from juice.status import Status
-from juice.store import MINUTES_HORIZON, MINUTES_WARMUP, Store
+from juice.store import MINUTES_DESPIKE, MINUTES_HORIZON, MINUTES_WARMUP, Store
 
 MINUTE = timedelta(minutes=1)
 # Classified from the hour before, as the floor is, and read from a little
@@ -68,6 +68,12 @@ ORDER BY minute, plug_id
 _Period = tuple[datetime, datetime, Calibration]
 
 
+def rewrite_from(late: datetime) -> datetime:
+    """The first minute a reading arriving late can change: a dip is smoothed
+    by the readings after it too (`MINUTES_DESPIKE`)."""
+    return _minute(late) - MINUTES_DESPIKE
+
+
 def museum_closed(now: datetime) -> bool:
     hour = now.astimezone(_LOCAL_TZ).hour
     return hour >= _CLOSED_FROM or hour < _CLOSED_UNTIL
@@ -90,7 +96,7 @@ def refresh(store: Store, conn: duckdb.DuckDBPyConnection | None = None) -> int:
         start = span[1]
         late = store.pending_backfill_start(c)
         if late is not None:
-            start = min(start, _minute(late) - MINUTE)
+            start = min(start, rewrite_from(late))
         start = max(start, span[0], first)
     written = 0
     while start < end:

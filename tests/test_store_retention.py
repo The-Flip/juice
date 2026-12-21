@@ -194,8 +194,8 @@ class TestTheGuards:
         assert cutoff <= backfilled.replace(minute=0, second=0, microsecond=0)
 
     def test_a_backfill_leaves_what_its_minutes_are_classified_from(self, store: Store) -> None:
-        """The minutes a late reading rewrites start a minute before it and
-        read `minutes.WARMUP` further back: those readings survive too."""
+        """The minutes a late reading rewrites (`minutes.rewrite_from`) read
+        `minutes.WARMUP` further back: those readings survive too."""
         _seed(store)
         backfilled = (datetime.now(UTC).replace(tzinfo=None) - timedelta(days=38)).replace(
             minute=5  # early in its hour, where flooring to the hour isn't enough
@@ -205,8 +205,7 @@ class TestTheGuards:
         )
         cutoff = store.prunable_before(31)
         assert cutoff is not None
-        rewrite = backfilled.replace(second=0, microsecond=0) - timedelta(minutes=1)
-        assert cutoff <= rewrite - minutes.WARMUP
+        assert cutoff <= minutes.rewrite_from(backfilled) - minutes.WARMUP
 
     def test_a_backfill_landing_after_the_cutoff_was_computed_stops_the_delete(
         self, store: Store
@@ -237,6 +236,40 @@ class TestTheGuards:
             ]
             > 0
         )
+
+    def test_a_backfill_committed_as_the_delete_begins_survives(self, tmp_path) -> None:
+        """The re-check and the delete see one snapshot: ingest committing
+        between them is invisible to the delete, or the re-check sees it."""
+        with Store(str(tmp_path / "race.duckdb")) as store:
+            plug = _seed(store)
+            before = store.prunable_before(31)
+            assert before is not None
+            landed = before - timedelta(days=3, minutes=7)
+            ingest = store._conn.cursor()
+
+            class Racy:
+                def __init__(self, real) -> None:
+                    self.real = real
+
+                def execute(self, sql, *args):
+                    if sql.startswith("BEGIN"):  # a tap catching up, just now
+                        ingest.execute(
+                            "INSERT INTO readings (ts, plug_id, watts) VALUES (?, ?, 1.0)",
+                            [landed, plug],
+                        )
+                        ingest.execute(
+                            "INSERT INTO ingest_backfill (id, oldest_ts) VALUES (1, ?)", [landed]
+                        )
+                    return self.real.execute(sql, *args)
+
+                def __getattr__(self, name):
+                    return getattr(self.real, name)
+
+            store.prune_readings(before, conn=Racy(store._conn.cursor()))  # type: ignore[arg-type]
+            survived = store._conn.execute(
+                "SELECT count(*) FROM readings WHERE ts = ?", [landed]
+            ).fetchone()[0]
+            assert survived == 1
 
     def test_a_retired_backfill_mark_stops_holding_the_cutoff_back(self, store: Store) -> None:
         """`clear_pending_backfill` is what a rollup pass calls once it has

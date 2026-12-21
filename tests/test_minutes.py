@@ -235,6 +235,20 @@ class TestWhatItCovers:
         got = [r[1] for r in _rows(store)]
         assert got == [T0 + i * MINUTE for i in range(68)], "each once, and none missing"
 
+    def test_late_readings_rewrite_the_minutes_they_smooth(self, store: Store, plug: int) -> None:
+        # A dip is smoothed by the five readings after it too, so a late
+        # reading can change readings before it: their minutes are redone.
+        _read(store, plug, T0, _steady(600))
+        _read(store, plug, T0 + HOUR, _steady(600))
+        minutes.refresh(store)
+        gap = T0 + 10 * MINUTE
+        store._conn.execute("DELETE FROM minute_power WHERE minute >= ?", [T0 + 5 * MINUTE])
+
+        _read(store, plug, gap, _steady(50 * 60))
+        _late(store, gap)
+        minutes.refresh(store)
+        assert T0 + 5 * MINUTE in _statuses(store)
+
     def test_readings_older_than_all_of_it_are_left_to_the_backfill(
         self, store: Store, plug: int
     ) -> None:
