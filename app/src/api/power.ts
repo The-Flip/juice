@@ -35,10 +35,12 @@ export function gameEventsPath(assetId: string, since: number, until: number): s
 
 // Four days of a busy museum is a few hundred. Past this many, the newest are marked.
 const MOST_EVENT_PAGES = 10
+export const MOST_GRAPH_EVENTS = MOST_EVENT_PAGES * GRAPH_EVENTS
 
 /**
  * Every event `path` asks for, following its cursor: a page is only the newest
- * 200, and no more than the newest 2000. Fails, to be said, if it takes
+ * 200, and no more than the newest 2000 (`next_before` is not null when
+ * there were more). Fails, to be said, if it takes
  * over 20 s in all or `signal` aborts.
  */
 export async function readGameEvents(path: string, signal: AbortSignal): Promise<PowerEventList> {

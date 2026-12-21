@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { gameEventsPath, readGameEvents, readGamePower } from '@/api/power'
+import { MOST_GRAPH_EVENTS, gameEventsPath, readGameEvents, readGamePower } from '@/api/power'
 import { requestProblem } from '@/api/client'
 import { EVENTS_KEY } from '@/api/events'
 import { useSession } from '@/api/me'
@@ -63,7 +63,7 @@ export default function PowerGraph({ assetId, name }: { assetId: string; name: s
   // `assetId`: a new game's graph starts knowing nothing of the stream, so it is told again.
   useEffect(() => graphRef.current?.setStreamLive(streaming, lastTick), [streaming, lastTick, ready, assetId])
 
-  const { events, failed: eventsFailed } = useGraphEvents(assetId, state?.showsEvents ? state.day : null)
+  const { events, failed: eventsFailed, partial: eventsPartial } = useGraphEvents(assetId, state?.showsEvents ? state.day : null)
   useEffect(() => graphRef.current?.setEvents(events), [events, ready, assetId])
 
   const readout = state?.readout
@@ -95,6 +95,7 @@ export default function PowerGraph({ assetId, name }: { assetId: string; name: s
       </div>
       {state?.problem && <p className="mt-1 text-destructive">{state.problem}</p>}
       {eventsFailed && <p className="mt-1 text-destructive">Couldn’t read what was done to this game, so none of it is marked.</p>}
+      {eventsPartial && <p className="mt-1 text-muted-foreground">Only the newest {MOST_GRAPH_EVENTS} things done to this game are marked.</p>}
       <div className="mt-1 flex items-center justify-between gap-2">
         <p className="flex min-w-0 flex-col leading-tight">
           <span className="font-semibold tabular-nums">{readout?.when ?? 'Reading…'}</span>
@@ -175,7 +176,7 @@ export default function PowerGraph({ assetId, name }: { assetId: string; name: s
  * someone signed in; none for a visitor, and none while the graph is too wide
  * to show them (`day` null). Read again with the page's own list.
  */
-function useGraphEvents(assetId: string, day: string | null): { events: readonly GraphEvent[]; failed: boolean } {
+function useGraphEvents(assetId: string, day: string | null): { events: readonly GraphEvent[]; failed: boolean; partial: boolean } {
   const session = useSession()
   const me = session.data?.kind === 'signed_in' ? session.data.actor : null
   const signedIn = session.data?.kind === 'signed_in'
@@ -201,5 +202,10 @@ function useGraphEvents(assetId: string, day: string | null): { events: readonly
     if (sessionEnded) void client.invalidateQueries({ queryKey: ['me'] })
   }, [sessionEnded, client])
   // Said only to someone signed in: an ended session is the shell's to say, and a visitor reads no events.
-  return { events: marks, failed: signedIn && events.isError && !sessionEnded }
+  return {
+    events: marks,
+    failed: signedIn && events.isError && !sessionEnded,
+    // More than could be read: the oldest aren't marked, and that is said.
+    partial: signedIn && events.data !== undefined && events.data.next_before !== null,
+  }
 }

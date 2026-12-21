@@ -166,6 +166,14 @@ test('a session that ends says so, not that what was done to the game couldn’t
   await expect(graph(page).getByText(/Couldn’t read what was done/)).toHaveCount(0)
 })
 
+test('signed in, a stretch with more events than can be marked says only the newest are', async ({ page }) => {
+  await page.goto('/m/M0021')
+  await signIn(page)
+  await page.route('**/api/v2/power-events?*since=*', (route) => route.fulfill({ json: { events: [], next_before: 1 } }))
+  await page.reload()
+  await expect(graph(page).getByText('Only the newest 2000 things done to this game are marked.')).toBeVisible({ timeout: 15_000 })
+})
+
 test('moved again and again while a slow read is under way, it reads what is in view once that read lands', async ({ page }) => {
   await page.route('**/api/v2/machines/M0021/power?**', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 3000))
