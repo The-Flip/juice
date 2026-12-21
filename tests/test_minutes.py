@@ -60,6 +60,10 @@ def _late(store: Store, oldest: datetime) -> None:
     )
 
 
+def _minute(at: datetime) -> datetime:
+    return at.replace(second=0, microsecond=0)
+
+
 def _rows(store: Store) -> list[tuple]:
     return store._conn.execute(
         "SELECT plug_id, minute, avg_watts, peak_watts, status FROM minute_power ORDER BY ALL"
@@ -170,6 +174,27 @@ class TestWhatItCovers:
         activities = classify(before + after, CALIBRATION)
         said = [a.value for a in activities[420:450] if a]  # the minute from 14:00
         assert _statuses(store)[T0 + 14 * MINUTE] == max(set(said), key=said.count)
+
+    def test_a_minute_is_the_same_whichever_pass_wrote_it(self, store: Store, plug: int) -> None:
+        # Past an hour the floor has forgotten, so a long pass must forget too.
+        every = 2 * SECOND
+        before = [100.0] * 30 + [0.0] * 2100  # a minute drawing, 70 minutes not
+        after = [200.0] * 90
+        resumed = T0 + len(before) * every
+
+        _assign(store, plug, "M0001", T0)
+        _read(store, plug, T0, before + after, every=every)
+        minutes.refresh(store)  # one pass over the lot
+        in_one = _statuses(store)[_minute(resumed)]
+
+        with Store(":memory:") as other:
+            again = other.ensure_plug("STRIP", "00", "Game - M0001", has_emeter=True)
+            _assign(other, again, "M0001", T0)
+            _read(other, again, T0, before, every=every)
+            minutes.refresh(other)
+            _read(other, again, resumed, after, every=every)
+            minutes.refresh(other)  # a pass that starts near the resumed readings
+            assert _statuses(other)[_minute(resumed)] == in_one
 
     def test_energy_matches_the_readings(self, store: Store, plug: int) -> None:
         watts = _busy(3600)

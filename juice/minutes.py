@@ -154,7 +154,11 @@ def _minutes(
     start: datetime,
     end: datetime,
 ) -> list[_Row]:
-    activities = classify(watts, calibration) if calibration else [None] * len(watts)
+    activities = (
+        classify(watts, calibration, times=times, horizon=WARMUP)
+        if calibration
+        else [None] * len(watts)
+    )
     minutes: dict[datetime, list[int]] = defaultdict(list)
     for i, ts in enumerate(times):
         if start <= ts < end:

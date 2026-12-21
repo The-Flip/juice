@@ -124,8 +124,11 @@ async def test_startup_and_the_rollups(store: Store, budget) -> None:
             store._conn.execute("DELETE FROM minute_power_span")
             assert await rollups.refresh()
             # A small dataset (`make perf ROWS=100000`) is all covered by then.
+            span = store.minutes_covered()
+            older = span is not None and span[0] > store.first_whole_minute()
             started = time.perf_counter()
-            if await rollups.backfill_minutes():
+            assert await rollups.backfill_minutes() == older
+            if older:
                 budget.check("minutes, 6 hours back", time.perf_counter() - started, 60)
             started = time.perf_counter()
             await rollups.refresh_baselines()
