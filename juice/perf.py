@@ -171,9 +171,11 @@ async def perf_loop(
 ) -> None:
     """Sample the CPU and the pinned memory, and write the totals, forever.
 
-    The write runs beside the sampling, never in it: one waiting behind a long
-    rollup would stretch that CPU sample, and the report counts every sample
-    alike. A write still under way when the next is due is not doubled.
+    The report averages CPU samples alike, so each should cover the same
+    time. The write runs beside the sampling, never in it, so one waiting
+    behind a long rollup cannot stretch a sample; and a sample a freeze held
+    back counts once for each interval it covered. A write still under way
+    when the next is due is not doubled.
     """
 
     async def save() -> None:
@@ -190,7 +192,8 @@ async def perf_loop(
         while True:
             await asyncio.sleep(interval)
             now, used = time.monotonic(), time.process_time()
-            record("cpu", (used - cpu) / (now - wall))
+            for _ in range(max(1, round((now - wall) / interval))):
+                record("cpu", (used - cpu) / (now - wall))
             wall, cpu = now, used
             try:
                 record("pinned", store.pinned_transaction_bytes() / 1e6)

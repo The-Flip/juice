@@ -617,7 +617,8 @@ class GapMeter:
         # outlet -> (when, in which frame)
         self._seen: dict[tuple[str, str], tuple[datetime, int]] = {}
         self._last_frame: datetime | None = None
-        self._silence_recorded: datetime | None = None
+        # The open silence's last sample: (when, how long it was then).
+        self._silence_recorded: tuple[datetime, float] | None = None
         self._gaps: deque[float] = deque(maxlen=LIVE_GAP_SAMPLES)
         self.frames = 0
         self.over_bound = 0
@@ -652,18 +653,20 @@ class GapMeter:
     def silence(self, now: datetime) -> None:
         """Measure a gap that has not ended: frames that stopped and have not
         come back are recorded only when they do, which a report read during
-        the outage would never see. Once every `SILENCE_RECORD_S` while it
-        lasts; the frame that ends it records the whole gap as usual."""
+        the outage would never see. Each time it has doubled since the last
+        sample, so it is in the table within a second or so of passing any
+        limit, and at least every `SILENCE_RECORD_S` while it lasts; the frame
+        that ends it records the whole gap as usual."""
         if self._last_frame is None:
             return
         gap = (now - self._last_frame).total_seconds()
         if gap <= SILENT_AFTER_S:
             return
-        if self._silence_recorded is not None and (
-            (now - self._silence_recorded).total_seconds() < SILENCE_RECORD_S
-        ):
-            return
-        self._silence_recorded = now
+        if self._silence_recorded is not None:
+            at, was = self._silence_recorded
+            if gap < 2 * was and (now - at).total_seconds() < SILENCE_RECORD_S:
+                return
+        self._silence_recorded = (now, gap)
         perf.record("live_gap", gap)
 
     def describe(self) -> str:

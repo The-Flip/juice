@@ -163,6 +163,20 @@ class TestTheTable:
         assert "could not save the performance measurements" in caplog.text
         assert {"cpu", "pinned"} <= {m for m, _ in _measured(recorder)}
 
+    async def test_a_late_cpu_sample_counts_for_its_time(self, recorder) -> None:
+        class Quick:
+            async def save_perf(self, rows, forget_before) -> None: ...
+
+        with Store(":memory:") as store:
+            task = asyncio.create_task(perf.perf_loop(store, Quick(), interval=0.05))  # type: ignore[arg-type]
+            await asyncio.sleep(0.07)
+            time.sleep(0.5)  # noqa: ASYNC251 - a freeze holds the sample back
+            await asyncio.sleep(0.08)
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        assert _measured(recorder)["cpu", ""][4] >= 10, "one per interval it covered"
+
     async def test_a_slow_save_does_not_stretch_the_cpu_sample(self, recorder) -> None:
         class Slow:
             async def save_perf(self, rows, forget_before) -> None:
@@ -222,6 +236,14 @@ class TestWhatIsMeasured:
         assert _measured(recorder)["live_gap", ""][4] == 1, "not once a second"
         meter.silence(at + timedelta(minutes=10))
         assert _measured(recorder)["live_gap", ""][6] == 600.0
+
+    def test_a_silence_is_recorded_as_it_grows(self, recorder) -> None:
+        meter = GapMeter()
+        at = NOW.replace(tzinfo=UTC)
+        meter.observe([[0, "DEV", "00", 1, 0, 0, 0, 0]], at)
+        meter.silence(at + timedelta(seconds=3))
+        meter.silence(at + timedelta(seconds=6))
+        assert _measured(recorder)["live_gap", ""][4:7:2] == (2, 6.0), "past the limit at once"
 
     def test_no_silence_before_the_first_frame(self, recorder) -> None:
         GapMeter().silence(NOW.replace(tzinfo=UTC))
