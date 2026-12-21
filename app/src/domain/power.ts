@@ -107,6 +107,9 @@ export function needsRead(have: Power | null, view: View, step: number, live = f
   return have.start > wantFrom + step || end < wantTo - step
 }
 
+/** The longest a read of the graph is waited for before it has failed. */
+export const SLOWEST_READ = 20 * SECOND
+
 /**
  * `power` with the stream's readings since it was read, to `until` (now,
  * while the stream is live): a bucket for each stretch they fall in, and
@@ -116,7 +119,8 @@ export function extend(power: Power, samples: readonly Sample[], until: number):
   const index = (at: number) => Math.floor((at - power.start) / power.step)
   const first = power.avg.length
   // A stretch read in the past ends before now: nothing the stream says is in it.
-  if (power.start + first * power.step < power.readAt - power.step) return power
+  // A read of now ends when it was asked, which can be up to its deadline before it was answered.
+  if (power.start + first * power.step < power.readAt - power.step - SLOWEST_READ) return power
   const last = index(until - 1)
   if (last < first) return power
   const avg = [...power.avg]

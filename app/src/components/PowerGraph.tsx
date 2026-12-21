@@ -124,7 +124,13 @@ function GraphView({
   // Read through refs, so a new function or map from a render doesn't start the graph again.
   const latest = useRef({ read, games, onState })
   useEffect(() => {
+    const before = latest.current.games
     latest.current = { read, games, onState }
+    // A lane that now shows another game starts from that game's reading: the stream sends it only when it changes.
+    for (const [key, assetId] of games) {
+      const live = before.get(key) === assetId ? undefined : useFloor.getState().live[assetId]
+      if (live) graphRef.current?.hear(key, { watts: live.draw_watts, status: stacked ? null : live.status })
+    }
   })
 
   useEffect(() => {

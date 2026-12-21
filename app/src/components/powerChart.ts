@@ -397,8 +397,10 @@ export function createGraph({ chart: el, overlay, read, stacked, now: clock, cur
       samples = new Map(
         got.map((lane) => {
           const heard = current(lane.key)
-          const since = (samples.get(lane.key) ?? []).filter((s) => s.at > readAt)
-          return [lane.key, [...(heard ? [{ ...heard, at: readAt }] : []), ...since]]
+          // What was heard after the read's last bucket, such as while a slow read was on its way.
+          const end = lane.power.start + lane.power.avg.length * lane.power.step
+          const since = (samples.get(lane.key) ?? []).filter((s) => s.at >= end)
+          return [lane.key, [...(heard ? [{ ...heard, at: readAt }] : []), ...since].sort((a, b) => a.at - b.at)]
         }),
       )
       draw(true)
@@ -658,8 +660,13 @@ export function createGraph({ chart: el, overlay, read, stacked, now: clock, cur
     },
     hear: (key, reading) => {
       const heard = samples.get(key)
-      if (!heard) return // not a lane of this graph, or not read yet: the next read hears it
-      heard.push({ ...reading, at: now() })
+      const sample = { ...reading, at: now() }
+      // Before the first read, every reading is kept: that read keeps its own lanes' and drops the rest.
+      if (!heard) {
+        if (data === null) samples.set(key, [sample])
+        return // not a lane of this graph
+      }
+      heard.push(sample)
       // A hidden page draws nothing; the tick draws it all when it is shown.
       if (data && !document.hidden) draw()
     },

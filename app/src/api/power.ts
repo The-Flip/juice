@@ -4,12 +4,12 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { MachinePower, PowerEventList, StripPower } from '@/api/schema'
 import { getJson } from '@/api/client'
-import { type Lane, type Power, fromMachinePower } from '@/domain/power'
+import { type Lane, type Power, SLOWEST_READ, fromMachinePower } from '@/domain/power'
 import { fromStripPower } from '@/domain/stripPower'
 import { outletColour } from '@/domain/strips'
 
 const iso = (at: number) => new Date(at).toISOString()
-const READ_TIMEOUT_MS = 20_000
+const READ_TIMEOUT_MS = SLOWEST_READ
 
 /** The game's power from `start` to `end`, in buckets of `step` (all ms). */
 export function readGamePower(client: QueryClient, assetId: string, start: number, end: number, step: number): Promise<Lane[]> {

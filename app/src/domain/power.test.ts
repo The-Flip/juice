@@ -102,6 +102,11 @@ describe('extend: the stream\u2019s readings after the last read', () => {
     expect(got.avg).toEqual([5, 20])
     expect(got.peak).toEqual([6, 30])
   })
+  it('extends a read of now that the server was slow to answer: its buckets end before it answered', () => {
+    const slow = { ...power([100, 100], SECOND, ['attract', 'attract']), readAt: T0 + 5 * SECOND }
+    const got = extend(slow, [{ at: T0 + 5 * SECOND, watts: 220, status: 'attract' }], T0 + 6 * SECOND)
+    expect(got.avg.at(-1)).toBe(220)
+  })
   it('leaves a stretch read in the past alone: the stream is about now', () => {
     const past = { ...power([5, 6]), readAt: T0 + DAY }
     expect(extend(past, [], T0 + DAY)).toBe(past)
