@@ -282,6 +282,16 @@ class TestAGame:
         assert got.avg_watts == pytest.approx([100, 100], abs=0.5)
         assert got.peak_watts == pytest.approx([100, 100], abs=0.5)
 
+    async def test_readings_before_july_do_not_colour_a_status_after_it(self, store: Store) -> None:
+        plug = _plug(store, 0)
+        _game(store, plug, "M0001", FIRST - 48 * HOUR)
+        _read(store, plug, FIRST - 10 * MINUTE, _busy(600))  # would read as play
+        _read(store, plug, FIRST, [100.0] * 60)  # steady: attract
+        _, got = await _get(
+            store, _power(start=FIRST, end=FIRST + 30 * SECOND, step=10), now=FIRST + HOUR
+        )
+        assert got.status == ["attract"] * 3
+
     async def test_a_day_the_minutes_begin_in_counts_its_hours_by_time(self, store: Store) -> None:
         plug = _plug(store, 0)
         _game(store, plug, "M0001", T0 - 48 * HOUR)

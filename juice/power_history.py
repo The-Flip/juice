@@ -235,7 +235,7 @@ def _classified(rows: list[tuple], calibration: Calibration | None) -> list[Stat
 
 def _latest(conn, b, plug_id, lo, hi, sums: _Sums, calibration) -> None:
     """The minutes `minute_power` hasn't reached yet, made the way it makes them."""
-    rows = _read(conn, plug_id, lo - WARMUP, hi)
+    rows = _read(conn, plug_id, max(lo - WARMUP, FIRST), hi)
     if not rows:
         return
     times, watts, relays = (list(c) for c in zip(*rows, strict=True))
@@ -252,7 +252,9 @@ def _seconds(conn, b, plug_id, lo, hi, floor, sums: _Sums, calibration) -> None:
     Only the game's: a reading from before `floor` (another game's, or before
     July) is read to classify from, and a reading stands no later than `hi`.
     """
-    rows = _read(conn, plug_id, lo - (WARMUP if sums.votes is not None else HOLD), hi)
+    # Not even to classify from: nothing before July can be trusted.
+    back = WARMUP if sums.votes is not None else HOLD
+    rows = _read(conn, plug_id, max(lo - back, FIRST), hi)
     statuses = _classified(rows, calibration) if sums.votes is not None else None
     found: dict[int, list[int]] = defaultdict(list)
     for k, (ts, _w, _r) in enumerate(rows):
