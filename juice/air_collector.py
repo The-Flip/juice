@@ -23,7 +23,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import aiohttp
@@ -223,9 +223,12 @@ class AirAccount:
         """All historical readings for one monitor in [start_time, end_time) (unix secs).
 
         The endpoint returns at most `limit` rows per call, so this pages by
-        advancing the start cursor past the last reading until a short (or
-        empty) page arrives. Cursor advancement also guarantees forward
-        progress, so a misbehaving API can't spin forever.
+        advancing the start cursor past the last reading until a page holds
+        everything the response's `total` says is left (or, without one, a
+        short page), or an empty one arrives. Qingping repeats the reading at
+        the cursor, so pages overlap by one; the store dedupes. Cursor
+        advancement also guarantees forward progress, so a misbehaving API
+        can't spin forever.
         """
         out: list[AirReading] = []
         cursor = start_time
@@ -238,7 +241,11 @@ class AirAccount:
             if not batch:
                 break
             out.extend(batch)
-            if len(batch) < limit:
+            # `total` is the rows left in [cursor, end_time). Pages come back
+            # short of `limit` mid-stream (198 of 200, with 2723 to go, in
+            # December 2026), so a short page is the end only without it.
+            total = data.get("total")
+            if len(batch) >= total if isinstance(total, int) else len(batch) < limit:
                 break
             next_cursor = int(batch[-1].ts.timestamp()) + 1
             if next_cursor <= cursor:  # no forward progress — stop defensively
@@ -267,12 +274,20 @@ async def connect(app_key: str, app_secret: str) -> AsyncIterator[AirAccount]:
 # would be wasteful (and ON CONFLICT-deduped anyway). 5 min keeps the dashboard
 # fresh without hammering the Qingping cloud.
 AIR_POLL_SECONDS = 300
-# First-deploy history lookback (no stored readings yet). Subsequent backfills
-# start from the last stored reading, so this only applies once per sensor.
+# History fetched by the backfill at startup. Deploys are frequent, so this is
+# also what recovers an outage longer than the periodic window.
 AIR_BACKFILL_DAYS = 30
-# How often to re-run the (cheap, gap-only) history backfill while running, to
-# recover readings missed during a device outage that the forward poll can't see.
+# History re-fetched every AIR_BACKFILL_INTERVAL_SECONDS while running. A monitor
+# that loses Wi-Fi keeps measuring and uploads the backlog when it reconnects,
+# so a hole can fill in Qingping days after it opened; the longest outage seen
+# (December 2026) was 7.8 days.
+AIR_BACKFILL_LOOKBACK_DAYS = 14
 AIR_BACKFILL_INTERVAL_SECONDS = 6 * 3600
+# A sensor Qingping calls online whose newest reading is older than this has
+# missed three 15-minute reports (the /air page's stale label uses the same).
+AIR_STALE_AFTER = timedelta(minutes=45)
+# The shortest hole between two readings the startup backfill reports.
+AIR_HOLE_MIN = timedelta(hours=1)
 
 
 def _air_row(reading: AirReading) -> tuple:
@@ -291,17 +306,89 @@ def _air_row(reading: AirReading) -> tuple:
     )
 
 
-async def air_poll_once(air_account: AirAccount, store: Store, ts: datetime) -> int:
+def _utc(ts: datetime) -> datetime:
+    """A store timestamp (naive UTC) or an aware one, as aware UTC."""
+    return ts.replace(tzinfo=UTC) if ts.tzinfo is None else ts.astimezone(UTC)
+
+
+def _at(ts: datetime) -> str:
+    return _utc(ts).strftime("%Y-%m-%d %H:%MZ")
+
+
+def _span(td: timedelta) -> str:
+    """'50 min' under 90 minutes, else hours to a tenth."""
+    secs = td.total_seconds()
+    if secs < 90 * 60:
+        return f"{round(secs / 60)} min"
+    return f"{secs / 3600:.1f} h"
+
+
+def _label(sensor: AirSensor) -> str:
+    return f"{sensor.name} ({sensor.mac})" if sensor.name else sensor.mac
+
+
+def _reason(exc: BaseException) -> str:
+    """One line for a failed request, so a log filter finds it without the traceback."""
+    if isinstance(exc, aiohttp.ClientResponseError):
+        return f"HTTP {exc.status}"
+    return f"{type(exc).__name__}: {exc}"[:200]
+
+
+def _log_status(
+    sensor: AirSensor,
+    reading: AirReading,
+    was_online: bool | None,
+    last_stored: datetime | None,
+    ts: datetime,
+    stale: set[str] | None,
+) -> None:
+    """Log a sensor's online/offline change, and a stale one while online."""
+    label = _label(sensor)
+    if was_online is None:
+        log.info("Air sensor %s first seen, %s", label, "online" if sensor.online else "offline")
+    elif was_online and not sensor.online:
+        log.info("Air sensor %s went offline; last reading %s", label, _at(reading.ts))
+    elif sensor.online and not was_online:
+        silent = f" after {_span(ts - _utc(last_stored))} without a reading" if last_stored else ""
+        log.info("Air sensor %s back online%s; last reading %s", label, silent, _at(reading.ts))
+    if stale is None:
+        return
+    age = ts - _utc(reading.ts)
+    if sensor.online and age > AIR_STALE_AFTER:
+        if sensor.mac not in stale:
+            stale.add(sensor.mac)
+            log.warning(
+                "Air sensor %s is online but its newest reading is %s old (%s)",
+                label,
+                _span(age),
+                _at(reading.ts),
+            )
+    elif sensor.mac in stale:
+        stale.discard(sensor.mac)
+        if sensor.online:
+            log.info("Air sensor %s reporting again; newest reading %s", label, _at(reading.ts))
+
+
+async def air_poll_once(
+    air_account: AirAccount, store: Store, ts: datetime, stale: set[str] | None = None
+) -> int:
     """Fetch every air monitor's latest snapshot and persist it.
 
     Returns the number of sensors seen. Reading inserts are deduped on
     (ts, mac) in the store, so re-polling within a device's report interval is
     a no-op. Air data is independent of the power path — no FlipFix lookup, no
     assignment, no overload logic.
+
+    Logs a sensor going offline or coming back, against the flag stored at the
+    previous poll (so a restart is not a change). `stale` is the loop's set of
+    sensors already reported online-but-silent; None skips that check.
     """
     pairs = await air_account.devices()
     rows = []
     for sensor, reading in pairs:
+        was_online = store.air_sensor_online(sensor.mac)
+        last_stored = store.air_last_ts(sensor.mac)
+        _log_status(sensor, reading, was_online, last_stored, ts, stale)
         store.ensure_air_sensor(sensor.mac, sensor.name, sensor.online, ts)
         rows.append(_air_row(reading))
     if rows:
@@ -314,47 +401,94 @@ async def air_backfill(
     store: Store,
     sensors: list[AirSensor],
     now: datetime,
-    default_days: int = AIR_BACKFILL_DAYS,
+    days: int = AIR_BACKFILL_LOOKBACK_DAYS,
+    failed: set[str] | None = None,
 ) -> int:
-    """Pull historical readings from Qingping and persist them; returns the count.
+    """Re-fetch the last `days` of each monitor's history; returns how many were new.
 
-    Per sensor, the window starts just after the latest reading we already have
-    (gap-fill across a restart or device outage), or `default_days` back when we
-    have none (first deploy). Inserts dedupe on (ts, mac), so running this every
-    startup — and periodically — is safe and idempotent. A per-sensor failure is
-    logged and skipped rather than aborting the whole backfill.
+    The whole window, not just what follows the newest stored reading: a
+    monitor that was offline uploads its backlog when it reconnects, by which
+    time the poll has already stored its current reading, so a gap-fill from
+    the newest reading skipped every outage. Inserts dedupe on (ts, mac), so
+    re-fetching what is held costs a few requests and nothing else. Each
+    sensor's new readings are logged with their span; a per-sensor failure is
+    logged and skipped rather than aborting the whole backfill, and its mac is
+    added to `failed` when one is given.
     """
     end_unix = int(now.timestamp())
+    start_unix = end_unix - days * 86_400
     total = 0
     for sensor in sensors:
-        last = store.air_last_ts(sensor.mac)
-        if last is not None:
-            start_unix = int(last.replace(tzinfo=UTC).timestamp()) + 1
-        else:
-            start_unix = end_unix - default_days * 86_400
-        if start_unix >= end_unix:
-            continue
         try:
             readings = await air_account.history(sensor.mac, start_unix, end_unix)
-        except Exception:
-            log.warning("Air backfill failed for %s", sensor.mac, exc_info=True)
+        except Exception as exc:
+            log.warning(
+                "Air backfill failed for %s: %s", _label(sensor), _reason(exc), exc_info=True
+            )
+            if failed is not None:
+                failed.add(sensor.mac)
             continue
-        rows = [_air_row(r) for r in readings]
-        if rows:
-            store.insert_air_readings(rows)
-            total += len(rows)
+        new = store.insert_air_readings([_air_row(r) for r in readings])
+        if new:
+            stamps = [ts for _mac, ts in new]
+            log.info(
+                "Air backfill: %s %d new readings %s → %s (fetched %d over %d d)",
+                _label(sensor),
+                len(new),
+                _at(min(stamps)),
+                _at(max(stamps)),
+                len(readings),
+                days,
+            )
+        total += len(new)
     return total
 
 
-async def _air_backfill_safe(air_account: AirAccount, store: Store) -> None:
-    """Discover sensors and backfill their history, swallowing+logging errors."""
+async def _air_backfill_safe(
+    air_account: AirAccount,
+    store: Store,
+    days: int,
+    now: datetime | None = None,
+    report_holes: bool = False,
+) -> None:
+    """Backfill every sensor and log a summary of each one's state; never raises.
+
+    `report_holes` (startup) also logs every hole longer than AIR_HOLE_MIN left
+    in the window: the backfill has just fetched all Qingping has for it, so
+    what remains is the monitor's own missing data, not juice's. A sensor whose
+    fetch failed is left out, since nobody asked Qingping.
+    """
     try:
-        now = datetime.now(UTC)
+        now = now or datetime.now(UTC)
         sensors = [s for s, _ in await air_account.devices()]
-        n = await air_backfill(air_account, store, sensors, now)
-        log.info("Air backfill: %d historical readings across %d sensors", n, len(sensors))
-    except Exception:
-        log.warning("Air backfill failed", exc_info=True)
+        failed: set[str] = set()
+        n = await air_backfill(air_account, store, sensors, now, days, failed)
+        states = []
+        for s in sensors:
+            last = store.air_last_ts(s.mac)
+            seen = f"last reading {_span(now - _utc(last))} ago" if last else "no readings"
+            states.append(f"{s.name or s.mac} {'online' if s.online else 'offline'}, {seen}")
+        log.info(
+            "Air backfill: %d new over %d d across %d sensors%s",
+            n,
+            days,
+            len(sensors),
+            "".join(f" | {state}" for state in states),
+        )
+        if report_holes:
+            for s in (s for s in sensors if s.mac not in failed):
+                for before, after in store.air_gaps(
+                    s.mac, now - timedelta(days=days), now, AIR_HOLE_MIN
+                ):
+                    log.info(
+                        "Air hole not in Qingping: %s %s → %s (%s)",
+                        _label(s),
+                        _at(before),
+                        _at(after),
+                        _span(after - before),
+                    )
+    except Exception as exc:
+        log.warning("Air backfill failed: %s", _reason(exc), exc_info=True)
 
 
 async def air_record(
@@ -362,28 +496,30 @@ async def air_record(
 ) -> None:
     """Poll Qingping air monitors forever, persisting each cycle.
 
-    Runs as a separate task alongside the power recorder. On startup, and every
-    AIR_BACKFILL_INTERVAL_SECONDS thereafter, it backfills history from the cloud
-    so the dashboard is populated immediately and gaps (restarts, device
-    outages) are filled — `/devices` only returns the latest snapshot, so the
-    forward poll alone can't recover missed readings. A failed cycle logs and is
-    retried next interval rather than killing the loop.
+    Runs as a separate task alongside the power recorder. On startup it
+    backfills AIR_BACKFILL_DAYS, and every AIR_BACKFILL_INTERVAL_SECONDS
+    thereafter AIR_BACKFILL_LOOKBACK_DAYS, so the dashboard is populated
+    immediately and a monitor's late-uploaded backlog lands — `/devices` only
+    returns the latest snapshot, so the forward poll alone can't recover
+    missed readings. A failed cycle logs and is retried next interval rather
+    than killing the loop.
     """
     log.info("Air monitoring: polling Qingping every %.0fs", interval)
-    await _air_backfill_safe(air_account, store)
+    await _air_backfill_safe(air_account, store, AIR_BACKFILL_DAYS, report_holes=True)
     backfill_every = max(1, round(AIR_BACKFILL_INTERVAL_SECONDS / interval))
     polls_since_backfill = 0
+    stale: set[str] = set()
     while True:
         start = asyncio.get_running_loop().time()
         ts = datetime.now(UTC)
         try:
-            count = await air_poll_once(air_account, store, ts)
+            count = await air_poll_once(air_account, store, ts, stale)
             log.debug("Air poll: %d sensors", count)
-        except Exception:
-            log.warning("Air poll failed", exc_info=True)
+        except Exception as exc:
+            log.warning("Air poll failed: %s", _reason(exc), exc_info=True)
         polls_since_backfill += 1
         if polls_since_backfill >= backfill_every:
-            await _air_backfill_safe(air_account, store)
+            await _air_backfill_safe(air_account, store, AIR_BACKFILL_LOOKBACK_DAYS)
             polls_since_backfill = 0
         elapsed = asyncio.get_running_loop().time() - start
         await asyncio.sleep(max(0, interval - elapsed))

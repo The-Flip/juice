@@ -1640,32 +1640,74 @@ class Store:
             [mac, name, seen_ts, seen_ts, online],
         )
 
-    def insert_air_readings(self, rows: list[tuple]) -> None:
-        """Batch insert air readings, deduped on (ts, mac).
+    def air_sensor_online(self, mac: str) -> bool | None:
+        """The online flag stored at the last poll, or None for a sensor never seen.
+
+        The poll compares Qingping's flag with this one to log a sensor going
+        offline or coming back; reading it from the store rather than memory is
+        what keeps a restart from looking like a change.
+        """
+        row = self._conn.execute("SELECT online FROM air_sensors WHERE mac = ?", [mac]).fetchone()
+        return None if row is None else bool(row[0])
+
+    def insert_air_readings(self, rows: list[tuple]) -> list[tuple[str, datetime]]:
+        """Batch insert air readings, deduped on (ts, mac); returns the new ones.
 
         Each row is (ts, mac, temperature, humidity, co2, pm25, pm10, tvoc,
         noise, battery). Polling faster than the device's report interval
-        re-sees the same device-side timestamp; ON CONFLICT DO NOTHING drops
-        those repeats instead of erroring.
+        re-sees the same device-side timestamp, and the backfill re-fetches a
+        window it mostly holds; ON CONFLICT DO NOTHING drops those repeats.
+        The (mac, ts) of each row actually added comes back (ts naive UTC), so
+        the caller can say how much was new rather than how much it fetched.
+        One statement, columns as lists: `executemany` cannot report which
+        rows the conflict clause dropped.
         """
-        self._conn.executemany(
+        if not rows:
+            return []
+        cols = list(zip(*rows, strict=True))
+        new = self._conn.execute(
             """
             INSERT INTO air_readings
                 (ts, mac, temperature, humidity, co2, pm25, pm10, tvoc, noise, battery)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            SELECT * FROM (
+                SELECT unnest(?::TIMESTAMPTZ[])::TIMESTAMP, unnest(?::VARCHAR[]),
+                       unnest(?::FLOAT[]), unnest(?::FLOAT[]), unnest(?::FLOAT[]),
+                       unnest(?::FLOAT[]), unnest(?::FLOAT[]), unnest(?::FLOAT[]),
+                       unnest(?::FLOAT[]), unnest(?::FLOAT[])
+            )
             ON CONFLICT DO NOTHING
+            RETURNING mac, ts
             """,
-            rows,
-        )
+            [list(c) for c in cols],
+        ).fetchall()
+        return [(mac, ts) for mac, ts in new]
 
     def air_last_ts(self, mac: str) -> datetime | None:
-        """Timestamp of the most recent stored reading for a monitor, or None.
-
-        Used to gap-fill: backfill history from just after this point so a
-        restart or device outage doesn't leave a hole.
-        """
+        """Timestamp of a monitor's most recent stored reading (naive UTC), or None."""
         row = self._conn.execute("SELECT max(ts) FROM air_readings WHERE mac = ?", [mac]).fetchone()
         return row[0] if row and row[0] is not None else None
+
+    def air_gaps(
+        self, mac: str, start: datetime, end: datetime, min_gap: timedelta
+    ) -> list[tuple[datetime, datetime]]:
+        """Holes longer than `min_gap` between two of a monitor's readings in [start, end).
+
+        Each is (last reading before, first reading after), naive UTC. The time
+        before the window's first reading and after its last is not a hole.
+        """
+        rows = self._conn.execute(
+            """
+            SELECT prev, ts FROM (
+                SELECT lag(ts) OVER (ORDER BY ts) AS prev, ts
+                FROM air_readings
+                WHERE mac = ? AND ts >= ? AND ts < ?
+            )
+            WHERE prev IS NOT NULL AND ts - prev > ?
+            ORDER BY ts
+            """,
+            [mac, start, end, min_gap],
+        ).fetchall()
+        return [(prev, ts) for prev, ts in rows]
 
     def list_air_sensors(self) -> list[dict]:
         """All known monitors: mac, name, online, first_seen, last_seen."""

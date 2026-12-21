@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom';
 import {
   sensorRank, roleOf, orderSensors, closedIntervals,
   buildMetricChips, buildRangeChips, buildLegend,
-  fmt, staleLabel, buildSensorCards,
+  fmt, staleLabel, buildSensorCards, splitAtGaps,
 } from './air.js';
 
 const parse = (html) => new JSDOM(`<div id="d">${html}</div>`).window.document.getElementById('d');
@@ -147,4 +147,20 @@ test('buildSensorCards: unselected → excluded; offline badge; name escaped; st
   assert.ok(card.querySelector('.badge.offline'));
   assert.equal(card.querySelector('.card-name x'), null); // escaped
   assert.match(card.querySelector('.stale').textContent, /Last reading 3 h ago/);
+});
+
+test('splitAtGaps breaks a series where neighbours are more than the limit apart', () => {
+  const min = 60 * 1000;
+  const at = (m) => ({ t: new Date(m * min), v: m });
+  const vals = (runs) => runs.map((r) => r.map((p) => p.v));
+  assert.deepEqual(splitAtGaps([], 45 * min), []);
+  assert.deepEqual(vals(splitAtGaps([at(0)], 45 * min)), [[0]]);
+  assert.deepEqual(vals(splitAtGaps([at(0), at(15), at(30)], 45 * min)), [[0, 15, 30]]);
+  // Exactly at the limit stays joined (three missed reports is still a line).
+  assert.deepEqual(vals(splitAtGaps([at(0), at(45)], 45 * min)), [[0, 45]]);
+  assert.deepEqual(vals(splitAtGaps([at(0), at(46)], 45 * min)), [[0], [46]]);
+  assert.deepEqual(
+    vals(splitAtGaps([at(0), at(15), at(600), at(615), at(5000)], 45 * min)),
+    [[0, 15], [600, 615], [5000]],
+  );
 });

@@ -48,6 +48,18 @@ export function closedIntervals(t0, t1) {
     .filter(([a, b]) => b > a);
 }
 
+// Split a time-ordered series into runs whose neighbours are at most maxGapMs
+// apart, so the chart draws a line within a run and nothing across a hole
+// (a curve across days without readings reads as data). Points are {t: Date}.
+export function splitAtGaps(pts, maxGapMs) {
+  const runs = [];
+  pts.forEach((p, i) => {
+    if (i === 0 || p.t - pts[i - 1].t > maxGapMs) runs.push([]);
+    runs[runs.length - 1].push(p);
+  });
+  return runs;
+}
+
 // Metric/range selector chips and the chart legend. Caller wires the click
 // listeners after setting innerHTML.
 export function buildMetricChips(primary, selectedMetrics, metrics) {
