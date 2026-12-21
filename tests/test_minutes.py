@@ -155,6 +155,22 @@ class TestWhatItCovers:
             said = [a.value for a in activities[i * 60 : i * 60 + 60] if a]
             assert status == max(set(said), key=said.count)
 
+    def test_a_pass_remembers_what_the_classifier_does(self, store: Store, plug: int) -> None:
+        # The classifier keeps its last 30 drawing samples across any stretch
+        # of zeros, so a pass must look back as far as the floor's own hour.
+        _assign(store, plug, "M0001", T0)
+        every = 2 * SECOND  # the old collector's pace
+        before = [100.0] * 30 + [0.0] * 390  # a minute drawing, 13 minutes not
+        _read(store, plug, T0, before, every=every)
+        minutes.refresh(store)
+        after = [200.0] * 90  # from 14:00, steady
+        _read(store, plug, T0 + len(before) * every, after, every=every)
+        minutes.refresh(store)
+
+        activities = classify(before + after, CALIBRATION)
+        said = [a.value for a in activities[420:450] if a]  # the minute from 14:00
+        assert _statuses(store)[T0 + 14 * MINUTE] == max(set(said), key=said.count)
+
     def test_energy_matches_the_readings(self, store: Store, plug: int) -> None:
         watts = _busy(3600)
         _read(store, plug, T0, watts)

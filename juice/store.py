@@ -379,6 +379,20 @@ def _local_hour(ts: datetime, local_tz: ZoneInfo) -> datetime:
 # primed at the inner-window boundary. The classifier uses a 30-sample
 # rolling window of non-zero readings; an hour of warmup is generous.
 _PLAY_HOURS_WARMUP = timedelta(hours=1)
+# How far before its first minute `juice.minutes` classifies from. The
+# classifier keeps its last 30 drawing samples across any stretch of zeros, so
+# the floor's own hour of buffer is what makes a stored minute what juice
+# thought then, wherever a pass happened to start.
+MINUTES_WARMUP = timedelta(hours=1)
+
+
+def _kept_for_backfill(pending: datetime) -> datetime:
+    """The oldest reading the refresh after a backfill to `pending` reads: the
+    whole hour it sits in, and the warm-up of the minutes it rewrites, which
+    start a minute before it."""
+    rewrite = pending.replace(second=0, microsecond=0) - timedelta(minutes=1)
+    return min(pending.replace(minute=0, second=0, microsecond=0), rewrite - MINUTES_WARMUP)
+
 
 # Max gap between consecutive readings to attribute energy across.
 # Matches juice.collector_tap.IDLE_RECHECK_SECONDS — a longer gap means the
@@ -1446,7 +1460,7 @@ class Store:
         # would leave the hour intact-looking and quietly short.
         pending = self.pending_backfill_start(conn)
         if pending is not None:
-            cutoff = min(cutoff, pending.replace(minute=0, second=0, microsecond=0))
+            cutoff = min(cutoff, _kept_for_backfill(pending))
 
         if cutoff > oldest:
             return cutoff
@@ -1484,7 +1498,7 @@ class Store:
         # costs one skipped pass -- the next one recomputes a cutoff that
         # respects the new mark.
         pending = self.pending_backfill_start(conn)
-        if pending is not None and pending < before:
+        if pending is not None and before > _kept_for_backfill(pending):
             log.info(
                 "not pruning to %s: ingest backfilled to %s and the rollups have "
                 "not covered it yet",

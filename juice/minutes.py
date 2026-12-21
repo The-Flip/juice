@@ -30,12 +30,11 @@ import duckdb
 
 from juice.state import OFF_WATTS, Activity, Calibration, classify
 from juice.status import Status
-from juice.store import Store
+from juice.store import MINUTES_WARMUP, Store
 
 MINUTE = timedelta(minutes=1)
-# The classifier looks back over 30 drawing samples, which at the old
-# collector's pace took over three minutes.
-WARMUP = timedelta(minutes=10)
+# Classified from the hour before, as the floor is (`store.MINUTES_WARMUP`).
+WARMUP = MINUTES_WARMUP
 # What a database without any gets at once; `backfill` does the rest.
 FIRST_PASS = timedelta(hours=2)
 # Read and written at a time. An hour of the floor is ~200k readings, and half

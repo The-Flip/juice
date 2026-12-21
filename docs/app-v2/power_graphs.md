@@ -74,7 +74,13 @@ each outlet for each minute, and is never pruned. About 75,000 rows a day.
 - **The status is stored**, not worked out when asked: classifying is the slow
   part (a few seconds for a day of the whole floor).
 - **It isn't rewritten by a later calibration.** It records what juice thought,
-  as play hours are rebuilt but the floor's history never was.
+  as play hours are rebuilt but the floor's history never was. Each minute is
+  classified from the hour of readings before it, as the floor is, so where a
+  pass happened to start makes no difference. The one exception: readings that
+  arrive late (a tap catching up) rewrite the minutes they fall in, classified
+  with the calibration of that moment. Keeping every minute's calibration to
+  avoid that wasn't worth it for a change that lands within hours of the
+  original.
 - **The first fill is done at night**, six hours of readings a minute. Until it
   reaches the oldest reading, nothing is pruned.
 

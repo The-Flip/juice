@@ -193,6 +193,21 @@ class TestTheGuards:
         # row sits in from raw, so its earlier neighbours have to survive too.
         assert cutoff <= backfilled.replace(minute=0, second=0, microsecond=0)
 
+    def test_a_backfill_leaves_what_its_minutes_are_classified_from(self, store: Store) -> None:
+        """The minutes a late reading rewrites start a minute before it and
+        read `minutes.WARMUP` further back: those readings survive too."""
+        _seed(store)
+        backfilled = (datetime.now(UTC).replace(tzinfo=None) - timedelta(days=38)).replace(
+            minute=5  # early in its hour, where flooring to the hour isn't enough
+        )
+        store._conn.execute(
+            "INSERT INTO ingest_backfill (id, oldest_ts) VALUES (1, ?)", [backfilled]
+        )
+        cutoff = store.prunable_before(31)
+        assert cutoff is not None
+        rewrite = backfilled.replace(second=0, microsecond=0) - timedelta(minutes=1)
+        assert cutoff <= rewrite - minutes.WARMUP
+
     def test_a_backfill_landing_after_the_cutoff_was_computed_stops_the_delete(
         self, store: Store
     ) -> None:
