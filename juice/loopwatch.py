@@ -10,7 +10,7 @@ no pings). This task sleeps `tick_s` and reports every wake-up that came
 more than `threshold_s` late, with the stall's length, so a stall can be
 matched against whatever else happened at that moment.
 
-Cheap: one timer per second and no work between wake-ups.
+Cheap: four timers a second and no work between wake-ups.
 """
 
 from __future__ import annotations
@@ -18,9 +18,13 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from juice import perf
+
 log = logging.getLogger(__name__)
 
-TICK_S = 1.0
+# A stall is measured short by up to one tick: the timer it delays was already
+# part of the way through.
+TICK_S = 0.25
 # Late by this much is a stall worth a log line. Scheduling jitter on a busy
 # loop is tens of milliseconds; a DuckDB statement that hurts is seconds.
 STALL_THRESHOLD_S = 2.0
@@ -33,5 +37,6 @@ async def stall_monitor(threshold_s: float = STALL_THRESHOLD_S, tick_s: float = 
         before = loop.time()
         await asyncio.sleep(tick_s)
         late = loop.time() - before - tick_s
+        perf.record("freeze", late)
         if late >= threshold_s:
             log.warning("event loop stalled for %.1fs", late)

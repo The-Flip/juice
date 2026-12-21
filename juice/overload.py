@@ -31,7 +31,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
-from juice.control import call_with_retry
+from juice.control import actuate
 from juice.flipfix import add_log_entry, report_unplayable
 from juice.locks import set_lock
 
@@ -380,7 +380,7 @@ async def _trigger_overload_shutdown(
         baseline,
     )
     try:
-        await call_with_retry(plug.turn_off, max_attempts=6)
+        await actuate(plug.turn_off, max_attempts=6)
     except Exception as e:
         # Keyed off the firing reading's clock, which is the one `check_overload`
         # compares against -- the same clock under both collectors, and the

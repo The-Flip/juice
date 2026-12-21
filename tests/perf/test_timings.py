@@ -92,8 +92,10 @@ async def _ingesting(store: Store) -> AsyncIterator[list[float]]:
         # Let the commit under way finish: it may be the slowest. This also
         # raises whatever stopped the writer early.
         stop.set()
-        await task
-        writer.close()
+        try:
+            await task
+        finally:
+            writer.close()
 
 
 async def test_startup_and_the_rollups(store: Store, budget) -> None:

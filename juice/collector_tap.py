@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from juice import calibration_labels
+from juice import calibration_labels, perf
 from juice.api.v2 import tap_wire as wire
 from juice.commands import ATTEMPT_BUDGET_S
 from juice.floor_state import FloorState, publish
@@ -595,6 +595,12 @@ def publish_readings(state: FloorState) -> bool:
     return True
 
 
+# Frames come once a second: longer than this without one is a silence worth
+# recording before it ends, every so often while it lasts.
+SILENT_AFTER_S = 2.0
+SILENCE_RECORD_S = 30.0
+
+
 class GapMeter:
     """Per-outlet inter-arrival across consecutive live frames, against the
     overload gap bound.
@@ -610,6 +616,9 @@ class GapMeter:
     def __init__(self) -> None:
         # outlet -> (when, in which frame)
         self._seen: dict[tuple[str, str], tuple[datetime, int]] = {}
+        self._last_frame: datetime | None = None
+        # The open silence's last sample: (when, how long it was then).
+        self._silence_recorded: tuple[datetime, float] | None = None
         self._gaps: deque[float] = deque(maxlen=LIVE_GAP_SAMPLES)
         self.frames = 0
         self.over_bound = 0
@@ -617,6 +626,12 @@ class GapMeter:
 
     def observe(self, rows: list[list], now: datetime) -> None:
         self.frames += 1
+        # The silence this frame ends, should no outlet in it have been in the
+        # last frame to measure it by.
+        silent = None if self._last_frame is None else (now - self._last_frame).total_seconds()
+        self._last_frame = now
+        self._silence_recorded = None
+        longest: float | None = None
         for row in rows:
             try:
                 key = (str(row[_IDX["device_id"]]), str(row[_IDX["child_id"]]))
@@ -632,8 +647,32 @@ class GapMeter:
                 continue
             gap = (now - seen_at).total_seconds()
             self._gaps.append(gap)
+            longest = gap if longest is None else max(longest, gap)
             if gap > MAX_GAP_S:
                 self.over_bound += 1
+        if longest is None and silent is not None and silent > SILENT_AFTER_S:
+            longest = silent
+        if longest is not None:
+            perf.record("live_gap", longest)
+
+    def silence(self, now: datetime) -> None:
+        """Measure a gap that has not ended: frames that stopped and have not
+        come back are recorded only when they do, which a report read during
+        the outage would never see. Each time it has doubled since the last
+        sample, so it is in the table within a second or so of passing any
+        limit, and at least every `SILENCE_RECORD_S` while it lasts; the frame
+        that ends it records the whole gap as usual."""
+        if self._last_frame is None:
+            return
+        gap = (now - self._last_frame).total_seconds()
+        if gap <= SILENT_AFTER_S:
+            return
+        if self._silence_recorded is not None:
+            at, was = self._silence_recorded
+            if gap < 2 * was and (now - at).total_seconds() < SILENCE_RECORD_S:
+                return
+        self._silence_recorded = (now, gap)
+        perf.record("live_gap", gap)
 
     def describe(self) -> str:
         if not self._gaps:
@@ -875,6 +914,7 @@ class LiveProjector:
         """Take devices unseen for `LIVE_STALE_S` offline. True if any changed."""
         now = now or self._now()
         self.sweeps += 1
+        self.gaps.silence(now)
         state = self._state
         if (
             self._inflight is not None

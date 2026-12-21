@@ -23,12 +23,13 @@ from zoneinfo import ZoneInfo
 
 from aiohttp import web
 
+from juice import perf
 from juice.api.v2.infrastructure import WATCH_INTERVAL_S as INFRASTRUCTURE_WATCH_INTERVAL_S
 from juice.api.v2.infrastructure import watch_infrastructure
 from juice.app_files import APP_DIST, V1, add_app_routes, add_v1_redirects
 from juice.chart import MAX_HOURS, ChartBusyError, ChartWorker, bucket_seconds, iso_z
 from juice.commands import Command
-from juice.control import Controllable, call_with_retry
+from juice.control import Controllable, actuate
 from juice.floor_state import FloorState, Operation, publish
 from juice.readings import PlugReading, outlet_number
 from juice.rollups import RollupWorker
@@ -507,7 +508,7 @@ async def handle_power(request: web.Request) -> web.Response:
         )
 
     try:
-        await call_with_retry(
+        await actuate(
             plug.turn_on if on else plug.turn_off,
             max_attempts=6,
             on_retry=_bump_attempts,
@@ -579,7 +580,7 @@ async def _reboot_power_on(
                 state.commands.record_refusal(command, "machine was locked during reboot")
             publish(state, {"type": "reboot", "plug_id": plug_id, "phase": "abort", "actor": actor})
             return
-        await call_with_retry(
+        await actuate(
             plug.turn_on,
             max_attempts=6,
             on_retry=(
@@ -691,7 +692,7 @@ async def handle_reboot(request: web.Request) -> web.Response:
 
     # Turn off synchronously so the operator gets immediate feedback.
     try:
-        await call_with_retry(
+        await actuate(
             plug.turn_off,
             max_attempts=6,
             on_retry=lambda attempt, exc, delay: state.commands.record_retry(
@@ -1399,7 +1400,7 @@ async def _execute_step(
             )
 
         try:
-            await call_with_retry(
+            await actuate(
                 plug.turn_on if on else plug.turn_off,
                 should_stop=lambda: op.cancel_requested,
                 max_attempts=BULK_OP_MAX_ATTEMPTS,
@@ -3262,7 +3263,10 @@ def create_app(
     # precisely because nothing else is writing either.
     app["rollups"] = rollups
 
-    # Outermost middleware (registered first) so it compresses the final body,
+    # First of all, so it times everything below it.
+    app.middlewares.append(perf.timing_middleware)
+
+    # Outermost but for the timing, so it compresses the final body,
     # including responses produced by the auth middleware.
     app.middlewares.append(compress_middleware)
 

@@ -47,6 +47,7 @@ from typing import Any
 
 from aiohttp import WSMsgType, web
 
+from juice import perf
 from juice.api.access import Access, access
 from juice.api.v2 import tap_wire as wire
 from juice.store import IngestResult, Store
@@ -491,6 +492,7 @@ async def _handle_readings(
         return
 
     commit_ms = (time.monotonic() - started) * 1000
+    perf.record("commit", commit_ms / 1000)
     stats.batches += 1
     stats.commit_ms_total += commit_ms
     stats.commit_ms_max = max(stats.commit_ms_max, commit_ms)

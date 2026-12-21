@@ -97,6 +97,33 @@ why the token is a credential.
   local dev `juice.duckdb` (keeping `juice.duckdb.bak`). Refuses to overwrite
   a DB held open by a local `juice serve` unless `--force`.
 
+## The daily performance check
+
+juice measures its own speed (`juice/perf.py`) into the `perf_hourly` table,
+which the nightly archive on alfred carries off with the rest. At 5:00 AM
+`~/projects/theflip/juice-archive-alert.py perf` there judges the last 24 hours
+and emails only if a limit is broken or measurements are missing. By hand:
+
+    uv run juice perf-report --tables data/archive/tables/2026-12
+    uv run juice perf-report --db data/backups/juice-<ts>.duckdb --hours 48
+
+It exits 0 when all is well, 1 when a limit is broken, 2 when measurements are
+missing or more than 3 hours old. "Worst hour" is where to look in the Railway
+log.
+
+| Limit | What it usually means |
+|---|---|
+| Freeze, none over 2 s | Heavy work on the event loop, or the disk held up by a full backup. The log says `event loop stalled` |
+| Requests, 95% within 1 s a route | That route's queries; `make perf` and `tests/perf/` are the tools |
+| Power command, 95% within 1.5 s | tap or a strip retrying: `tap control:` lines, then `make deploy-tap ACTION=status` |
+| Gap in live readings, none over 5 s | A freeze, or the connection to bumper; overload protection is blind past 10 s |
+| Saving readings, average under 250 ms | Disk, or a pinned transaction (the last row) |
+| Every-minute update, none over 30 s | A query reading the whole table, or a tap catching up after an outage, which is normal |
+| CPU, average under 3 | The same, or something new running all the time |
+| Unfinished transactions, none over 50 MB | A connection left on an undrained result: `Store.settle` |
+
+A full backup (no `DAYS=`) freezes juice, so expect an email after one.
+
 ## The tap collector in production
 
 juice has one collector: the tap daemon on bumper, streaming readings, roster,

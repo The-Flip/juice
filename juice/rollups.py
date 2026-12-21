@@ -34,11 +34,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 import duckdb
 
+from juice import perf
 from juice.store import MAX_ROLLUP_LOOKBACK_HOURS, Store
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -299,7 +302,11 @@ class RollupWorker:
         return await loop.run_in_executor(self._pool, self._refresh)
 
     def _refresh(self) -> bool:
-        return self._run(lambda conn: refresh_rollups(self._store, conn))
+        started = time.perf_counter()
+        try:
+            return self._run(lambda conn: refresh_rollups(self._store, conn))
+        finally:
+            perf.record("rollup", time.perf_counter() - started)
 
     async def apply_retro_migration(self) -> None:
         loop = asyncio.get_running_loop()
@@ -351,6 +358,15 @@ class RollupWorker:
 
     def _baselines(self) -> None:
         self._run(lambda conn: self._store.refresh_power_baselines(conn=conn))
+
+    async def save_perf(self, rows: list[perf.Row], forget_before: datetime) -> None:
+        """Write the performance measurements. Not a rollup: it is here for a
+        thread that writes every minute anyway."""
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(self._pool, self._save_perf, rows, forget_before)
+
+    def _save_perf(self, rows: list[perf.Row], forget_before: datetime) -> None:
+        self._run(lambda conn: self._store.save_perf(rows, forget_before, conn))
 
     def close(self, *, timeout: float = CLOSE_TIMEOUT_SECONDS) -> None:
         """Shut down: stop the in-flight pass, close the connection, and wait.
