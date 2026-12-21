@@ -1309,6 +1309,93 @@
       "title": "MachineList",
       "type": "object"
     },
+    "MachinePower": {
+      "additionalProperties": false,
+      "description": "A game's power, across every outlet it has been on.",
+      "properties": {
+        "asset_id": {
+          "type": "string"
+        },
+        "avg_watts": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "detailed_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "now": {
+          "type": "string"
+        },
+        "peak_watts": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "start": {
+          "type": "string"
+        },
+        "status": {
+          "items": {
+            "anyOf": [
+              {
+                "enum": [
+                  "abandoned",
+                  "attract",
+                  "no_draw",
+                  "off",
+                  "playing",
+                  "powered",
+                  "unreachable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "step": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "step",
+        "now",
+        "detailed_from",
+        "asset_id",
+        "avg_watts",
+        "peak_watts",
+        "status"
+      ],
+      "title": "MachinePower",
+      "type": "object"
+    },
     "Me": {
       "additionalProperties": false,
       "description": "Which audience the caller is in (api_v2.md \u00a78). Never a 401.",
@@ -1640,6 +1727,74 @@
         "name"
       ],
       "title": "OutletMachine",
+      "type": "object"
+    },
+    "OutletPower": {
+      "additionalProperties": false,
+      "description": "One outlet on a strip, whatever game it had.",
+      "properties": {
+        "alias": {
+          "type": "string"
+        },
+        "avg_watts": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "machine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OutletMachine"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outlet": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "peak_watts": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "plug_id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "plug_id",
+        "outlet",
+        "alias",
+        "machine",
+        "avg_watts",
+        "peak_watts"
+      ],
+      "title": "OutletPower",
       "type": "object"
     },
     "PendingCommand": {
@@ -2341,6 +2496,49 @@
       "title": "StripNameEdit",
       "type": "object"
     },
+    "StripPower": {
+      "additionalProperties": false,
+      "properties": {
+        "detailed_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "now": {
+          "type": "string"
+        },
+        "outlets": {
+          "items": {
+            "$ref": "#/$defs/OutletPower"
+          },
+          "type": "array"
+        },
+        "start": {
+          "type": "string"
+        },
+        "step": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "step",
+        "now",
+        "detailed_from",
+        "device_id",
+        "outlets"
+      ],
+      "title": "StripPower",
+      "type": "object"
+    },
     "TickMachine": {
       "additionalProperties": false,
       "description": "One machine's live fields in a reading tick. Join on `asset_id`.",
@@ -2549,6 +2747,9 @@
     "GET /api/v2/machines/{asset_id}/calibration": {
       "$ref": "#/$defs/CalibrationDetail"
     },
+    "GET /api/v2/machines/{asset_id}/power": {
+      "$ref": "#/$defs/MachinePower"
+    },
     "GET /api/v2/me": {
       "$ref": "#/$defs/Me"
     },
@@ -2581,6 +2782,9 @@
     },
     "GET /api/v2/strips/{device_id}": {
       "$ref": "#/$defs/Strip"
+    },
+    "GET /api/v2/strips/{device_id}/power": {
+      "$ref": "#/$defs/StripPower"
     },
     "POST /api/v2/machines/{asset_id}/calibration/session/stop": {
       "$ref": "#/$defs/CalibrationDetail"

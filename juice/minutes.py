@@ -149,11 +149,11 @@ def _rows(c: duckdb.DuckDBPyConnection, start: datetime, end: datetime) -> list[
         plug_id, times, watts, relays = row
         # Nearly always one; two when the outlet changed games in the slice.
         for since, until, calibration in _periods(calibrations[plug_id], start, end):
-            found += _minutes(plug_id, times, watts, relays, calibration, since, until)
+            found += minute_rows(plug_id, times, watts, relays, calibration, since, until)
     return found
 
 
-def _minutes(
+def minute_rows(
     plug_id: int,
     times: Sequence[datetime],
     watts: Sequence[float | None],

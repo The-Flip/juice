@@ -33,6 +33,7 @@ OUTLET_TAKEN = "outlet_taken"
 RELABEL_IN_FLIGHT = "relabel_in_flight"
 NOT_METERED = "not_metered"
 NO_SESSION = "no_session"
+BUSY = "busy"
 
 
 def error(status: int, code: str, message: str, **detail: Any) -> web.Response:

@@ -84,6 +84,14 @@ each outlet for each minute, and is never pruned. About 75,000 rows a day.
 - **The first fill is done at night**, six hours of readings a minute. Until it
   reaches the oldest reading, nothing is pruned.
 
+## Where the numbers come from
+
+`GET /api/v2/machines/{asset_id}/power` and `GET /api/v2/strips/{device_id}/power`
+(`api_v2.md` §7, `juice/power_history.py`) answer a stretch in buckets of a
+chosen size: raw readings under a minute, `minute_power` above, and hourly
+totals before the minutes begin. On a copy of production with 90 days of
+minutes, every request a graph makes took under 0.3 s.
+
 ## What the prototype taught us
 
 **The library is ECharts**, not Recharts. The prototype needed pinch, drag and

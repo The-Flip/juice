@@ -2500,6 +2500,8 @@ class Store:
         plug_id: int | None = None,
         asset_id: str | None = None,
         locks: bool = True,
+        since: datetime | None = None,
+        until: datetime | None = None,
     ) -> list[dict]:
         """Return recent power events (newest first), joined with machine + plug alias.
 
@@ -2509,6 +2511,7 @@ class Store:
         `asset_id`: if given, restrict to that machine's label rows, and to events on
         whichever outlet that machine was assigned to at the time — a machine's history, across moves, and not the history
         of the machines that were on its outlet before it.
+        `since` and `until` (naive UTC): only events at or after, and before.
         `locks`: False leaves out `lock` and `unlock` rows, and the label writes'
         `assign`, `unassign` and `label`, for the old pages, which know only switching.
         """
@@ -2523,6 +2526,12 @@ class Store:
         if asset_id is not None:
             conditions.append("COALESCE(pe.asset_id, m.asset_id) = ?")
             params.append(asset_id)
+        if since is not None:
+            conditions.append("pe.ts >= ?")
+            params.append(since)
+        if until is not None:
+            conditions.append("pe.ts < ?")
+            params.append(until)
         if not locks:
             conditions.append("pe.action NOT IN ('lock', 'unlock', 'assign', 'unassign', 'label')")
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""

@@ -20,14 +20,17 @@ import asyncio
 import math
 import threading
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from itertools import groupby
+from typing import Any, TypeVar
 
 from juice.state import Activity, Calibration, classify
 from juice.store import Store
+
+T = TypeVar("T")
 
 # Points a chart window is bucketed down to. A 24 h window becomes 60 s
 # buckets; the chart draws at most 1200 px, so ~76 s per pixel.
@@ -152,6 +155,23 @@ class ChartWorker:
         future = loop.run_in_executor(self._pool, self._series, plug_id, since, width, calibration)
         future.add_done_callback(self._release)
         return await future
+
+    async def call(self, fn: Callable[..., T], *args: Any) -> T:
+        """`fn(store, conn, *args)` on the worker, as `series` runs its query."""
+        if self._queued >= MAX_QUEUED:
+            raise ChartBusyError
+        self._queued += 1
+        loop = asyncio.get_running_loop()
+        future = loop.run_in_executor(self._pool, self._call, fn, args)
+        future.add_done_callback(self._release)
+        return await future
+
+    def _call(self, fn: Callable[..., T], args: tuple[Any, ...]) -> T:
+        conn = self._conn()
+        try:
+            return fn(self._store, conn, *args)
+        finally:
+            self._store.settle(conn)
 
     def _release(self, _future: asyncio.Future) -> None:
         self._queued -= 1
