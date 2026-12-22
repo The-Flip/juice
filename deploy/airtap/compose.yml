@@ -10,7 +10,7 @@
 #   /home/airtap/.env         secrets (AIR_UPLINK_*, AIR_SSH_*), never in the repo
 #   /home/airtap/data/        buffer.db, the ssh key, known_hosts, logs
 #
-# The host user `airtap` is uid 10002, the uid the image runs as (Dockerfile.airtap),
+# The host user `airtap` is uid 10003, the uid the image runs as (Dockerfile.airtap),
 # so files the container writes are owned by a real named user and need no chown.
 #
 # Host networking: the monitors are on the museum's fleet subnet and airtap must

@@ -2,19 +2,20 @@
 
 Each monitor is a Rockchip/BusyBox board running dropbear. airtap reads it with
 the system `ssh` client over a **multiplexed** connection (OpenSSH
-`ControlMaster`): the first read opens a master connection that later reads
-reuse, so per-minute reads don't pay a handshake, and a dead master is
-transparently reopened. This is chosen over a pure-Python SSH library because
-the museum box already talks to these boards with OpenSSH (proven against their
+`ControlMaster`). This is chosen over a pure-Python SSH library because the
+museum box already talks to these boards with OpenSSH (proven against their
 dropbear), and because nothing in airtap's own test environment can reach the
 boards to validate a library against them.
 
-**Auth is key-first, with a password self-heal.** Normal reads use key auth in
-`BatchMode` (no password prompt possible). If key auth is refused — e.g. a
-reboot wiped `authorized_keys` on a board whose rootfs doesn't persist it —
-airtap logs in once with the configured password over a pty, re-installs the
-public key, and retries. The password is the recovery credential, never the
-steady-state one.
+**Auth is by password.** These boards run on a read-only squashfs rootfs: `/root`
+cannot be written, so an SSH key can never be installed in
+`/root/.ssh/authorized_keys` (the only place their stock dropbear reads one), and
+`/etc/default/dropbear` is read-only too. Key auth is therefore impossible — the
+one credential that works is the password. dropbear only accepts a password on a
+tty, so airtap opens **one persistent master connection per board** by driving
+the password through a pty once (`ssh -M -N -f`); every per-minute read then
+reuses that master's socket with `BatchMode` and pays no handshake and no auth.
+A master that has died (device reboot, idle timeout) is detected and reopened.
 
 Every read is bounded: `ConnectTimeout` and `ServerAlive*` cap a stuck network
 at the ssh layer, and an outer `asyncio.wait_for` is the backstop. One slow or
@@ -51,9 +52,21 @@ _DB_COPY = "/tmp/airtap-read.db"
 # host_cache columns, must match airtap.readings.DB_COLUMNS then the timestamp.
 _DB_SELECT_COLS = "temperature,humidity,co2,pm25,pm10,tvoc,noise,battery,timestamp"
 
+# How long a master connection persists with no client. Comfortably longer than
+# the poll cadence, so reads reuse it; short enough that a crashed airtap's
+# master self-cleans rather than lingering.
+_MASTER_PERSIST = "15m"
+# ssh's own convention: 255 means ssh failed (transport/auth), any other
+# non-zero is the remote command's own exit status.
+_SSH_TRANSPORT_FAIL = 255
+
 
 class SSHError(Exception):
     """A read over SSH failed (timeout, connection, or non-zero exit)."""
+
+
+class _MasterDownError(Exception):
+    """Internal: the multiplexed connection is gone; reopen it and retry once."""
 
 
 def gather_script() -> str:
@@ -95,68 +108,75 @@ def backfill_script(since_unix: int) -> str:
     )
 
 
-def ssh_argv(spec: DeviceSpec, ssh: Ssh, remote_cmd: str, known_hosts: Path) -> list[str]:
-    """The `ssh` argv for a key-authenticated, multiplexed read of one board.
+def master_argv(spec: DeviceSpec, ssh: Ssh, sock: Path, known_hosts: Path) -> list[str]:
+    """The `ssh` argv that opens a backgrounded, password-authenticated master.
 
-    The ControlPath is per-board (keyed on the MAC), so each board has its own
-    master connection and they never serialize behind one socket.
+    `-M -N -f`: no remote command, authenticate (we feed the password over a
+    pty), then fork to the background and hold the master open. The ControlPath
+    is per-board (keyed on the MAC) so boards never serialize behind one socket.
     """
-    sock = known_hosts.parent / f"cm-{spec.mac}.sock"
-    argv = [
+    return [
         "ssh",
+        "-M",
+        "-N",
+        "-f",
         "-o",
-        "BatchMode=yes",
+        f"ControlPath={sock}",
         "-o",
-        "PreferredAuthentications=publickey",
-        "-o",
-        "PubkeyAuthentication=yes",
+        f"ControlPersist={_MASTER_PERSIST}",
         "-o",
         "StrictHostKeyChecking=accept-new",
         "-o",
         f"UserKnownHostsFile={known_hosts}",
         "-o",
+        "PreferredAuthentications=password",
+        "-o",
+        "PubkeyAuthentication=no",
+        "-o",
+        "NumberOfPasswordPrompts=1",
+        "-o",
         f"ConnectTimeout={ssh.connect_timeout}",
         "-o",
-        "ServerAliveInterval=5",
+        "ServerAliveInterval=15",
         "-o",
-        "ServerAliveCountMax=2",
+        "ServerAliveCountMax=3",
+        f"{ssh.user}@{spec.ip}",
+    ]
+
+
+def read_argv(spec: DeviceSpec, ssh: Ssh, sock: Path, remote_cmd: str) -> list[str]:
+    """The `ssh` argv for a read that reuses the master socket (no auth, no prompt).
+
+    `BatchMode=yes` guarantees it never blocks on a password: if the master is
+    gone, ssh fails fast (exit 255) rather than trying to prompt, and the caller
+    reopens the master and retries.
+    """
+    return [
+        "ssh",
         "-o",
-        "ControlMaster=auto",
+        "BatchMode=yes",
+        "-o",
+        "ControlMaster=no",
         "-o",
         f"ControlPath={sock}",
         "-o",
-        "ControlPersist=60",
+        f"ConnectTimeout={ssh.connect_timeout}",
+        f"{ssh.user}@{spec.ip}",
+        remote_cmd,
     ]
-    if ssh.key_path:
-        argv += ["-o", "IdentitiesOnly=yes", "-i", str(ssh.key_path)]
-    argv += [f"{ssh.user}@{spec.ip}", remote_cmd]
-    return argv
-
-
-def install_key_command(public_key: str) -> str:
-    """Remote shell that adds `public_key` to authorized_keys, idempotently.
-
-    Written to the path dropbear reads now (`~/.ssh/authorized_keys`); on a board
-    that doesn't persist it across a reboot, the self-heal simply re-runs this
-    the next time key auth is refused.
-    """
-    key = public_key.strip().replace("'", "")  # defuse quoting; keys have no quotes
-    return (
-        "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && "
-        "chmod 600 ~/.ssh/authorized_keys && "
-        f"(grep -qF '{key}' ~/.ssh/authorized_keys || echo '{key}' >> ~/.ssh/authorized_keys)"
-    )
 
 
 class Device:
-    """A monitor: knows how to read itself over SSH, key-first with pw self-heal."""
+    """A monitor: knows how to read itself over a password-authed SSH master."""
 
     def __init__(self, spec: DeviceSpec, ssh: Ssh, state_dir: Path) -> None:
         self.spec = spec
         self.ssh = ssh
-        self._known_hosts = state_dir / "known_hosts"
         state_dir.mkdir(parents=True, exist_ok=True)
+        self._known_hosts = state_dir / "known_hosts"
         self._known_hosts.touch(exist_ok=True)
+        self._sock = state_dir / f"cm-{spec.mac}.sock"
+        self._master_lock = asyncio.Lock()
 
     @property
     def mac(self) -> str:
@@ -168,26 +188,85 @@ class Device:
 
     async def gather(self) -> str:
         """Read every sensor + the latest DB row. Raises SSHError on failure."""
-        return await self._run_with_heal(gather_script())
+        return await self._run(gather_script())
 
     async def backfill(self, since_unix: int) -> str:
         """Dump host_cache rows since `since_unix`. Raises SSHError on failure."""
-        return await self._run_with_heal(backfill_script(since_unix))
+        return await self._run(backfill_script(since_unix))
 
-    async def _run_with_heal(self, remote_cmd: str) -> str:
+    async def _run(self, remote_cmd: str) -> str:
+        if not await self._master_alive():
+            await self._open_master()
         try:
-            return await self._run_key(remote_cmd)
-        except _AuthError as exc:
-            if not (self.ssh.key_path and self.ssh.password):
-                raise SSHError(
-                    f"{self.name}: key auth refused and no password to self-heal"
-                ) from exc
-            log.warning("Air %s: key auth refused; reinstalling key over password", self.name)
-            await self._install_key()
-            return await self._run_key(remote_cmd)
+            return await self._read(remote_cmd)
+        except _MasterDownError:
+            # The master died under us (reboot, idle); reopen once and retry.
+            log.info("Air %s: master connection down; reopening", self.name)
+            await self._open_master()
+            return await self._read(remote_cmd)
 
-    async def _run_key(self, remote_cmd: str) -> str:
-        argv = ssh_argv(self.spec, self.ssh, remote_cmd, self._known_hosts)
+    async def _read(self, remote_cmd: str) -> str:
+        argv = read_argv(self.spec, self.ssh, self._sock, remote_cmd)
+        rc, out, err = await self._subprocess(argv, self.ssh.command_timeout, remote_cmd)
+        if rc == 0:
+            return out
+        if rc == _SSH_TRANSPORT_FAIL:
+            raise _MasterDownError(err[:200])
+        # A non-255 exit is the remote command's own status (e.g. the backfill
+        # query failed): a real error, not a dead master.
+        raise SSHError(f"{self.name}: remote command exit {rc}: {err[:200]}")
+
+    async def _master_alive(self) -> bool:
+        if not self._sock.exists():
+            return False
+        argv = [
+            "ssh",
+            "-O",
+            "check",
+            "-o",
+            f"ControlPath={self._sock}",
+            f"{self.ssh.user}@{self.spec.ip}",
+        ]
+        rc, _, _ = await self._subprocess(argv, self.ssh.connect_timeout, "control check")
+        return rc == 0
+
+    async def _open_master(self) -> None:
+        async with self._master_lock:
+            if await self._master_alive():
+                return  # another task opened it while we waited
+            if not self.ssh.password:
+                raise SSHError(f"{self.name}: no ssh password configured; cannot open connection")
+            # Clear any stale socket so `-M` does not refuse ("already exists").
+            await self._close_master()
+            argv = master_argv(self.spec, self.ssh, self._sock, self._known_hosts)
+            ok = await asyncio.to_thread(
+                _pty_run, argv, self.ssh.password, self.ssh.connect_timeout + 10.0
+            )
+            if not ok or not await self._master_alive():
+                raise SSHError(f"{self.name}: could not open ssh master (password auth failed?)")
+
+    async def _close_master(self) -> None:
+        if self._sock.exists():
+            argv = [
+                "ssh",
+                "-O",
+                "exit",
+                "-o",
+                f"ControlPath={self._sock}",
+                f"{self.ssh.user}@{self.spec.ip}",
+            ]
+            await self._subprocess(argv, self.ssh.connect_timeout, "control exit")
+        try:
+            self._sock.unlink()
+        except OSError:
+            pass
+
+    async def close(self) -> None:
+        """Tear the master down (shutdown)."""
+        await self._close_master()
+
+    async def _subprocess(self, argv: list[str], timeout: float, what: str) -> tuple[int, str, str]:
+        """Run ssh, bounded; return (returncode, stdout, stderr). Reaps on cancel."""
         try:
             proc = await asyncio.create_subprocess_exec(
                 *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
@@ -195,37 +274,20 @@ class Device:
         except OSError as exc:
             raise SSHError(f"{self.name}: cannot launch ssh: {exc}") from exc
         try:
-            out, err = await asyncio.wait_for(proc.communicate(), timeout=self.ssh.command_timeout)
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         except TimeoutError as exc:
             # Cancelling communicate() does not stop the ssh child; kill and reap
             # it so a slow board's connection cannot outlive the failed read.
             await _terminate(proc)
-            raise SSHError(
-                f"{self.name}: read timed out after {self.ssh.command_timeout:.0f}s"
-            ) from exc
+            raise SSHError(f"{self.name}: {what} timed out after {timeout:.0f}s") from exc
         except asyncio.CancelledError:
             await _terminate(proc)
             raise
-        if proc.returncode == 0:
-            return out.decode("utf-8", "replace")
-        stderr = err.decode("utf-8", "replace").strip()
-        if _is_auth_failure(stderr):
-            raise _AuthError(stderr)
-        raise SSHError(f"{self.name}: ssh exit {proc.returncode}: {stderr[:200]}")
-
-    async def _install_key(self) -> None:
-        pub = _public_key(self.ssh.key_path)
-        ok = await asyncio.to_thread(
-            _pty_password_run,
-            self.spec.ip,
-            self.ssh.user,
-            self.ssh.password or "",
-            install_key_command(pub),
-            self.ssh.connect_timeout + 10,
-            str(self._known_hosts),
+        return (
+            proc.returncode if proc.returncode is not None else -1,
+            out.decode("utf-8", "replace"),
+            err.decode("utf-8", "replace").strip(),
         )
-        if not ok:
-            raise SSHError(f"{self.name}: password self-heal (key reinstall) failed")
 
 
 async def _terminate(proc: asyncio.subprocess.Process) -> None:
@@ -242,63 +304,13 @@ async def _terminate(proc: asyncio.subprocess.Process) -> None:
         pass
 
 
-class _AuthError(Exception):
-    """Internal: key auth was refused, so the password self-heal should run."""
+def _pty_run(argv: list[str], password: str, timeout: float) -> bool:
+    """Run an ssh argv under a pty, typing `password` at the prompt; True on exit 0.
 
-
-def _is_auth_failure(stderr: str) -> bool:
-    s = stderr.lower()
-    return "permission denied" in s or "publickey" in s or "authentication" in s
-
-
-def _public_key(key_path: Path | None) -> str:
-    """The public key text for a configured private key (`<key>.pub`)."""
-    if not key_path:
-        raise SSHError("no ssh key_path configured; cannot reinstall a key")
-    pub = Path(f"{key_path}.pub")
-    if not pub.is_file():
-        raise SSHError(f"public key {pub} not found")
-    return pub.read_text().strip()
-
-
-def pty_password_argv(user: str, ip: str, remote_cmd: str, known_hosts: str) -> list[str]:
-    """The `ssh` argv for the password-authenticated key-reinstall path.
-
-    Host-key checking is on against `known_hosts` (see `_pty_password_run`).
+    dropbear only accepts a password on a tty, so the master-opening `ssh` is
+    driven through a pty. Blocking — the caller runs it in a thread. Host-key
+    checking is left to the argv (accept-new against the per-device known_hosts).
     """
-    return [
-        "ssh",
-        "-o",
-        "StrictHostKeyChecking=yes",
-        "-o",
-        f"UserKnownHostsFile={known_hosts}",
-        "-o",
-        "PreferredAuthentications=password",
-        "-o",
-        "PubkeyAuthentication=no",
-        "-o",
-        "ConnectTimeout=10",
-        "-o",
-        "NumberOfPasswordPrompts=1",
-        f"{user}@{ip}",
-        remote_cmd,
-    ]
-
-
-def _pty_password_run(
-    ip: str, user: str, password: str, remote_cmd: str, timeout: float, known_hosts: str
-) -> bool:
-    """Run one remote command over password SSH via a pty; return True on exit 0.
-
-    dropbear only accepts a password on a tty, so this drives `ssh` under a pty
-    and types the password when prompted. Blocking — the caller runs it in a
-    thread. Used only for the rare key-reinstall path, never the per-minute read.
-
-    Host-key checking stays **on** against the same `known_hosts` the key path
-    recorded (the key attempt always runs first, so the host key is known): a
-    LAN attacker impersonating the board must not be handed the root password.
-    """
-    argv = pty_password_argv(user, ip, remote_cmd, known_hosts)
     pid, fd = pty.fork()
     if pid == 0:  # child
         os.execvp("ssh", argv)  # noqa: S606 - fixed argv, no shell

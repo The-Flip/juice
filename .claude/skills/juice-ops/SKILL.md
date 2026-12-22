@@ -60,8 +60,8 @@ by `JUICE_INGEST_TOKEN`, the same secret tap uses). Deploy/operate it like tap:
 
 Secrets come from the deploy shell's environment (or repo-root `.env`): `AIR_UPLINK_URL`
 (juice's ingest URL), `AIR_UPLINK_TOKEN` (= `JUICE_INGEST_TOKEN`), and `AIR_SSH_PASSWORD`
-(the monitors' root password, used only to install airtap's SSH key the first time, and to
-reinstall it if a reboot wipes it). The install generates the key automatically.
+(the monitors' root password). The monitors run a read-only rootfs, so an ssh key can't be
+installed — airtap authenticates by password into one multiplexed SSH master per board.
 `airtap probe <ip>` reads one monitor and prints what it got. See `airtap/README.md`.
 
 The Qingping **cloud** poll is retired; `serve` no longer uses `QINGPING_APP_KEY/SECRET`.

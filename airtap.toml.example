@@ -7,9 +7,8 @@
 #
 #   AIR_UPLINK_URL     juice's air ingest endpoint
 #   AIR_UPLINK_TOKEN   the shared ingest secret (juice's JUICE_INGEST_TOKEN)
-#   AIR_SSH_KEY        path to the private key airtap authenticates with
-#   AIR_SSH_PASSWORD   the monitors' root password — only used to (re)install the
-#                      key when key auth is refused (e.g. after a reboot wiped it)
+#   AIR_SSH_PASSWORD   the monitors' root password — the only auth that works,
+#                      since their read-only rootfs can't hold an ssh key
 
 [airtap]
 id = "bumper-air"
@@ -33,9 +32,10 @@ batch_rows = 500
 
 [ssh]
 user = "root"
-# The private key airtap uses for every read (public half installed on each
-# board). Prefer AIR_SSH_KEY in the environment.
-# key_path = "/data/airtap/id_airtap"
+# Auth is by password (AIR_SSH_PASSWORD in the environment): these boards have a
+# read-only rootfs, so no ssh key can be installed. airtap opens one multiplexed
+# master per board (driving the password over a pty once) and every per-minute
+# read reuses it.
 connect_timeout = 10        # seconds, per connection
 command_timeout = 15        # seconds, per read (a stuck board is abandoned)
 

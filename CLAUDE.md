@@ -326,8 +326,9 @@ standalone daemon on the museum box (`bumper`) that reads the devices over the
 token-gated `POST /api/v2/air/ingest` rather than a WebSocket, because air is
 ~4.3k rows/day. It **imports no `juice.*`** (enforced by
 `tests/airtap/test_isolation.py`) and needs no device library: it drives the
-system `ssh` client (OpenSSH `ControlMaster` multiplexing, key auth with a
-password self-heal that reinstalls the key after a reboot wipes it). It reads
+system `ssh` client — **password auth** into one `ControlMaster` master per
+board (the boards' read-only rootfs can't hold an ssh key), opened by driving
+the password through a pty once, with per-minute reads reusing the socket. It reads
 sysfs for the live 1-min metrics and the device's own SQLite for the calibrated
 15-min CO₂/tVOC/battery, learns a per-device temp/humidity offset from that
 database, and self-heals gaps from the board's ~24 h of retained history. A row
@@ -379,7 +380,7 @@ Set via `.envrc` (direnv) or `.env`:
   no longer uses these. Only `uv run juice air-discover` (a manual cloud
   diagnostic) still reads them. Air now arrives over the LAN via `airtap` →
   `/api/v2/air/ingest` (gated by `JUICE_INGEST_TOKEN`). `airtap` has its own env
-  (`AIR_UPLINK_URL`, `AIR_UPLINK_TOKEN`, `AIR_SSH_KEY`, `AIR_SSH_PASSWORD`); see
+  (`AIR_UPLINK_URL`, `AIR_UPLINK_TOKEN`, `AIR_SSH_PASSWORD`); see
   `airtap.toml.example`.
 - `FLIPFIX_API_URL` / `FLIPFIX_API_KEY` — FlipFix API for machine identity lookups.
   Overload auto-shutdown also files an `unplayable` problem report and marks the

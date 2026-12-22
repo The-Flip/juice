@@ -6,19 +6,18 @@
 #
 # The box ends up laid out like this (see deploy/airtap/compose.yml):
 #
-#   /home/airtap/          service user `airtap`, uid 10002 — the uid the image runs as
+#   /home/airtap/          service user `airtap`, uid 10003 — the uid the image runs as
 #     app/                 synced source: airtap/, pyproject.toml, uv.lock, Dockerfile.airtap, compose.yml
 #     airtap.toml          deploy/airtap/<host>.toml
 #     .env                 secrets, written from this shell's environment, 0640
-#     data/                buffer.db, the ssh key (id_airtap), known_hosts, logs/
+#     data/                buffer.db, ssh/ (known_hosts + per-board control sockets), logs/
 #     DEPLOYED             what was deployed, when, by whom
 #
 # Secrets come from the local environment (or a local .env, sourced if present):
 #   AIR_UPLINK_URL / AIR_UPLINK_TOKEN  juice's air ingest endpoint + shared secret
-#   AIR_SSH_PASSWORD                   the monitors' root password (key self-heal)
-# On first install an ed25519 keypair is generated in data/; its public half is
-# installed on each monitor automatically the first time airtap reads it (key
-# auth is refused, so it falls back to the password and reinstalls the key).
+#   AIR_SSH_PASSWORD                   the monitors' root password (the only auth
+#                                      that works: their rootfs is read-only, so
+#                                      an ssh key can't be installed)
 #
 # `pull` copies the day logs and the buffer to pulls/<host>-air/ for a local look.
 set -euo pipefail
@@ -39,7 +38,7 @@ ACTION=${2:-install}
 shift; [ $# -eq 0 ] || shift
 
 SERVICE_USER=airtap
-SERVICE_UID=10002
+SERVICE_UID=10003
 REMOTE_HOME=/home/$SERVICE_USER
 HOST_CONFIG=deploy/airtap/$HOST.toml
 SHIPPED=(airtap pyproject.toml uv.lock Dockerfile.airtap deploy/airtap)
@@ -89,9 +88,7 @@ chmod 750 $REMOTE_HOME
 if ! id -nG "\$SUDO_USER" | tr ' ' '\n' | grep -qx $SERVICE_USER; then
   usermod -aG $SERVICE_USER "\$SUDO_USER"
 fi
-$as_airtap mkdir -p $REMOTE_HOME/app $REMOTE_HOME/data $REMOTE_HOME/data/logs
-# One-time keypair for airtap -> monitors; public half installs itself on first read.
-$as_airtap sh -c 'test -f $REMOTE_HOME/data/id_airtap || ssh-keygen -t ed25519 -N "" -C airtap@$HOST -f $REMOTE_HOME/data/id_airtap'
+$as_airtap mkdir -p $REMOTE_HOME/app $REMOTE_HOME/data $REMOTE_HOME/data/logs $REMOTE_HOME/data/ssh
 EOF
 }
 
@@ -127,7 +124,6 @@ write_env() {
   done
   {
     echo "# Written by scripts/deploy-air.sh; change the deploy environment, not this file."
-    echo "AIR_SSH_KEY=/data/id_airtap"
     [ -z "${AIR_UPLINK_URL:-}" ] || printf 'AIR_UPLINK_URL=%s\nAIR_UPLINK_TOKEN=%s\n' "$(quoted "$AIR_UPLINK_URL")" "$(quoted "$AIR_UPLINK_TOKEN")"
     [ -z "${AIR_SSH_PASSWORD:-}" ] || printf 'AIR_SSH_PASSWORD=%s\n' "$(quoted "$AIR_SSH_PASSWORD")"
   } | remote "$as_airtap sh -c 'umask 027; cat > $REMOTE_HOME/.env && chmod 640 $REMOTE_HOME/.env'"

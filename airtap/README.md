@@ -55,20 +55,25 @@ noise need no offset (they already match the database).
   ~24 h of calibrated 15-min rows from each board's own database, so a window
   missed while airtap or the box was down recovers from the board's own history.
 
-## SSH auth — key first, password self-heal
+## SSH auth — password into a multiplexed master
 
-airtap authenticates with an **ed25519 key** (`AIR_SSH_KEY`). The public half is
-installed on each board the first time airtap reads it: key auth is refused, so
-airtap logs in once with `AIR_SSH_PASSWORD` over a pty, appends the key to
-`~/.ssh/authorized_keys`, and retries. The password is the recovery credential,
-never the steady-state one.
+airtap authenticates by **password** (`AIR_SSH_PASSWORD`). A key is not an
+option: these boards run a **read-only squashfs rootfs**, so `/root/.ssh` can't
+be created (confirmed on bumper, 2026-12-22 — `mkdir: Read-only file system`),
+their stock dropbear reads `authorized_keys` only from there, and
+`/etc/default/dropbear` is read-only too. Nothing airtap can write survives, so
+a key can never be installed.
 
-> **Reboot caveat to verify on bumper.** These boards may not persist
-> `~/.ssh/authorized_keys` across a reboot (overlay/read-only rootfs). That is
-> fine *by design* — the self-heal re-installs the key the next time key auth
-> fails — but confirm the behaviour on first deploy, and note where the key
-> lands. (Standing security item: the boards ship with default root creds and an
-> open dropbear on the museum LAN.)
+dropbear only takes a password on a tty, so airtap opens **one persistent master
+connection per board** by driving the password through a pty once
+(`ssh -M -N -f`, host key recorded `accept-new` into a per-device
+`known_hosts`). Every per-minute read then reuses that master's socket with
+`BatchMode=yes` — no handshake, no auth, and it fails fast (ssh exit 255) if the
+master has died, at which point airtap reopens it and retries. The master
+persists 15 minutes idle, so a crashed airtap leaves nothing lingering.
+
+> Standing security item (not fixed here): the boards ship with default root
+> creds and an open dropbear on the museum LAN.
 
 ## Running
 
@@ -76,15 +81,15 @@ never the steady-state one.
     uv run airtap --config airtap.toml run                  # the collector
 
 `airtap.toml.example` documents every setting. Secrets (`AIR_UPLINK_TOKEN`,
-`AIR_SSH_PASSWORD`, `AIR_SSH_KEY`) come from the environment.
+`AIR_SSH_PASSWORD`) come from the environment.
 
 ## Deploying on bumper (beside tap)
 
     make deploy-air HOST=bumper ACTION=install     # also: status | logs | restart | stop | pull
 
-`scripts/deploy-air.sh` provisions a `airtap` service user (uid 10002), writes
+`scripts/deploy-air.sh` provisions a `airtap` service user (uid 10003), writes
 `/home/airtap/.env` from `AIR_UPLINK_URL`/`AIR_UPLINK_TOKEN`/`AIR_SSH_PASSWORD`
-in the deploy shell, generates the SSH keypair on first run, syncs the source and
-`deploy/airtap/bumper.toml`, and brings the container up with host networking.
+in the deploy shell, syncs the source and `deploy/airtap/bumper.toml`, and brings
+the container up with host networking.
 The juice side is the token-gated `POST /api/v2/air/ingest` route, which exists
 only when `JUICE_INGEST_TOKEN` is set (the same shared secret tap uses).

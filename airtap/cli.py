@@ -71,6 +71,8 @@ def run(ctx: click.Context) -> None:
         len(cfg.devices),
         cfg.buffer_path,
     )
+    if not cfg.ssh.password:
+        log.warning("No ssh password configured (AIR_SSH_PASSWORD); reads will fail")
 
     async def _run() -> None:
         buffer = Buffer(cfg.buffer_path)
@@ -111,6 +113,8 @@ def probe(ctx: click.Context, ip: str, mac: str) -> None:
             text = await dev.gather()
         except SSHError as exc:
             raise click.ClickException(str(exc)) from None
+        finally:
+            await dev.close()
         import datetime
 
         r = parse_gather(datetime.datetime.now(datetime.UTC), spec.mac, text)

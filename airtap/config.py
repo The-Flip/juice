@@ -42,7 +42,7 @@ _KNOWN_TABLES = {
         "log_retention_days",
     },
     "uplink": {"url", "token", "enabled", "timeout_seconds", "batch_rows"},
-    "ssh": {"user", "key_path", "password", "connect_timeout", "command_timeout"},
+    "ssh": {"user", "password", "connect_timeout", "command_timeout"},
 }
 _KNOWN_ARRAYS = {"device": {"ip", "mac", "name"}}
 
@@ -75,7 +75,6 @@ class Uplink:
 @dataclass(frozen=True, slots=True)
 class Ssh:
     user: str = "root"
-    key_path: Path | None = None
     password: str | None = None
     connect_timeout: int = DEFAULT_CONNECT_TIMEOUT
     command_timeout: float = DEFAULT_COMMAND_TIMEOUT
@@ -150,7 +149,6 @@ def load(path: str | Path | None = None) -> Config:
     )
     _check_devices(devices)
 
-    key = os.environ.get("AIR_SSH_KEY") or sh.get("key_path")
     batch_rows = int(up.get("batch_rows", DEFAULT_UPLINK_BATCH))
     # 1..INGEST_MAX_ROWS: 0 ships nothing (an empty unsent() every flush), and a
     # value above juice's per-request cap would have the server reject any full
@@ -171,7 +169,6 @@ def load(path: str | Path | None = None) -> Config:
         raise ConfigError(f"[airtap].retention_days must be >= 0 (got {retention_days})")
     ssh = Ssh(
         user=str(sh.get("user", "root")),
-        key_path=Path(key) if key else None,
         password=os.environ.get("AIR_SSH_PASSWORD") or sh.get("password"),
         connect_timeout=int(sh.get("connect_timeout", DEFAULT_CONNECT_TIMEOUT)),
         command_timeout=float(sh.get("command_timeout", DEFAULT_COMMAND_TIMEOUT)),
