@@ -9,18 +9,6 @@ from datetime import UTC, datetime, timedelta
 import click
 
 
-async def _air_loop(app_key: str, app_secret: str, store: object) -> None:
-    """Open a Qingping session and poll air monitors forever.
-
-    Run beside the collector via asyncio.gather, so air is purely additive.
-    """
-    from juice.air_collector import air_record
-    from juice.air_collector import connect as air_connect
-
-    async with air_connect(app_key, app_secret) as air_account:
-        await air_record(air_account, store)  # type: ignore[arg-type]
-
-
 @click.group()
 def cli() -> None:
     """Juice — pinball machine power monitoring."""
@@ -302,10 +290,6 @@ def air_discover(qingping_key: str | None, qingping_secret: str | None) -> None:
     default=None,
     help="Juice's public base URL (e.g. https://juice.theflip.museum) for FlipFix deep links.",
 )
-@click.option("--qingping-key", envvar="QINGPING_APP_KEY", default=None, help="Qingping App Key.")
-@click.option(
-    "--qingping-secret", envvar="QINGPING_APP_SECRET", default=None, help="Qingping App Secret."
-)
 @click.option(
     "--ingest-token",
     envvar="JUICE_INGEST_TOKEN",
@@ -340,8 +324,6 @@ def serve_cmd(
     oauth_redirect_uri: str | None,
     backup_token: str | None,
     public_url: str | None,
-    qingping_key: str | None,
-    qingping_secret: str | None,
     ingest_token: str | None,
     raw_retention_days: int | None,
     dev_auth: bool,
@@ -410,7 +392,6 @@ def serve_cmd(
             flipfix_url=flipfix_url,
             flipfix_key=flipfix_key,
             public_url=public_url,
-            qingping=(qingping_key, qingping_secret),
             retention_days=retention_days,
         )
     )
@@ -431,7 +412,6 @@ async def _serve(
     flipfix_url: str | None,
     flipfix_key: str | None,
     public_url: str | None,
-    qingping: tuple[str | None, str | None],
     retention_days: int,
 ) -> None:
     """The server. It has no poll loop of its own:
@@ -439,8 +419,10 @@ async def _serve(
     The tap daemon's frames arrive on the ingest socket and are projected by
     the three seams `create_app` installs -- roster, live, control -- and
     `run_tap_collector` wraps them with the startup, the 1 Hz sweep and the
-    minute-cadence housekeeping. Rollups, retention and air run beside it;
-    they never depended on the collector.
+    minute-cadence housekeeping. Rollups, retention and perf run beside it;
+    they never depended on the collector. Air data arrives the same way power
+    does -- pushed to an ingest route (`/api/v2/air/ingest`) by the `airtap`
+    collector on the museum box -- so the server opens no cloud session.
     """
     from juice.collector_tap import (
         LiveProjector,
@@ -490,8 +472,6 @@ async def _serve(
                 stall_monitor(),
                 perf_loop(store, rollups),
             ]
-            if all(qingping):
-                tasks.append(_air_loop(qingping[0], qingping[1], store))  # type: ignore[arg-type]
             await asyncio.gather(*tasks)
         finally:
             # Sockets first, so no incoming frame restarts an apply behind the

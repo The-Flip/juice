@@ -1,0 +1,83 @@
+"""`POST /api/v2/air/ingest` — the receiving half of the airtap uplink.
+
+airtap (`airtap/`, on the museum box) reads the Qingping monitors over the LAN
+once a minute and POSTs the rows here; this is juice's air source now that the
+Qingping cloud poll is retired. A machine principal, so it is `Access.SERVICE`:
+the auth middleware checks the bearer token against `JUICE_INGEST_TOKEN` (the
+same shared secret tap's ingest uses) before this handler runs.
+
+Deliberately simple compared to tap's WebSocket ingest: air is ~4.3k rows/day,
+so a plain JSON POST straight into `insert_air_readings` is enough. That insert
+dedupes on `(ts, mac)` and returns the count of genuinely new rows, so a client
+that re-sends after a lost acknowledgement is harmless — which is what lets
+airtap mark a batch sent only once juice has replied 2xx.
+
+The body is a JSON array of readings, each `{ts, mac, <metric>...}` where ts is
+UTC ISO-8601 and metrics are the `air_readings` columns (absent/null is stored
+NULL). airtap keeps light and pm1 to itself; this never sees them.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+
+from aiohttp import web
+
+from juice.api.access import Access, access
+from juice.api.v2.errors import BAD_REQUEST, error
+
+log = logging.getLogger(__name__)
+
+# The air_readings metric columns, in insert order after (ts, mac).
+_METRICS = ("temperature", "humidity", "co2", "pm25", "pm10", "tvoc", "noise", "battery")
+
+# A generous cap: a full 24-h gap backfill for three monitors is ~300 rows, and
+# a minute's live batch is 3. Anything far above that is a malformed client.
+_MAX_ROWS = 20_000
+
+
+@access(Access.SERVICE)
+async def handle_air_ingest(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+    except Exception:
+        return error(400, BAD_REQUEST, "body must be JSON")
+    if not isinstance(body, list):
+        return error(400, BAD_REQUEST, "body must be a JSON array of readings")
+    if len(body) > _MAX_ROWS:
+        return error(400, BAD_REQUEST, f"too many rows ({len(body)} > {_MAX_ROWS})")
+
+    rows: list[tuple] = []
+    macs: set[str] = set()
+    for i, item in enumerate(body):
+        if not isinstance(item, dict):
+            return error(400, BAD_REQUEST, f"row {i} is not an object")
+        ts = item.get("ts")
+        mac = item.get("mac")
+        if not isinstance(ts, str) or not isinstance(mac, str) or not mac:
+            return error(400, BAD_REQUEST, f"row {i} needs a string ts and mac")
+        macs.add(mac)
+        # ts stays a string: insert_air_readings casts it (TIMESTAMPTZ::TIMESTAMP).
+        rows.append((ts, mac, *(_metric(item.get(m)) for m in _METRICS)))
+
+    store = request.app["store"]
+    now = datetime.now(UTC)
+    for mac in macs:
+        store.touch_air_sensor(mac, now)
+    new = store.insert_air_readings(rows)
+    if new:
+        log.info(
+            "Air ingest: %d new of %d rows across %d sensor(s)", len(new), len(rows), len(macs)
+        )
+    return web.json_response({"new": len(new), "received": len(rows)})
+
+
+def _metric(v: object) -> float | None:
+    """A metric value as a float, or None (absent/null/unparseable → NULL)."""
+    if v is None:
+        return None
+    try:
+        return float(v)  # type: ignore[arg-type]
+    except TypeError, ValueError:
+        return None

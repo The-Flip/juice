@@ -50,11 +50,28 @@ is fixed by relabelling, not by editing juice.
    `uv run juice doctor --db <copy>` against a fresh `make backup` shows the old
    outlet under "Machines on more than one outlet" until its assignment is closed.
 
-## Getting the Qingping App Key / Secret
+## Air collection on bumper (airtap)
+
+Air data comes from the **LAN**, not the Qingping cloud: the `airtap` collector on bumper
+reads each monitor over SSH once a minute and POSTs to juice's `/api/v2/air/ingest` (gated
+by `JUICE_INGEST_TOKEN`, the same secret tap uses). Deploy/operate it like tap:
+
+    make deploy-air HOST=bumper ACTION=install     # also status | logs | restart | stop | pull
+
+Secrets come from the deploy shell's environment (or repo-root `.env`): `AIR_UPLINK_URL`
+(juice's ingest URL), `AIR_UPLINK_TOKEN` (= `JUICE_INGEST_TOKEN`), and `AIR_SSH_PASSWORD`
+(the monitors' root password, used only to install airtap's SSH key the first time, and to
+reinstall it if a reboot wipes it). The install generates the key automatically.
+`airtap probe <ip>` reads one monitor and prints what it got. See `airtap/README.md`.
+
+The Qingping **cloud** poll is retired; `serve` no longer uses `QINGPING_APP_KEY/SECRET`.
+Those remain only for the manual `uv run juice air-discover` diagnostic below.
+
+## Getting the Qingping App Key / Secret (cloud diagnostic only)
 
 `QINGPING_APP_KEY` / `QINGPING_APP_SECRET` are the **OAuth App Key/Secret** for Qingping's
 cloud-to-cloud API. One pair covers the whole account (all bound monitors), not one per
-device. To obtain them:
+device. Only `air-discover` uses them now. To obtain them:
 
 1. **Qingping+ account with monitors bound.** Install the **Qingping+** app, create an
    account, and add each monitor to it so it reports to the Qingping cloud. A device in

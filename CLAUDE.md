@@ -318,11 +318,30 @@ from the `plugs` table for the same reason a real tap reads them off the
 device: the `devices` frame is projected back into `plugs`, and an invented
 alias would reassign the floor of the copy.
 
+## `airtap` — the LAN air-monitor collector
+
+`airtap/` is to the Qingping air monitors what `tap/` is to the Kasa strips: a
+standalone daemon on the museum box (`bumper`) that reads the devices over the
+**LAN** once a minute, buffers to SQLite, and ships to juice — here a plain
+token-gated `POST /api/v2/air/ingest` rather than a WebSocket, because air is
+~4.3k rows/day. It **imports no `juice.*`** (enforced by
+`tests/airtap/test_isolation.py`) and needs no device library: it drives the
+system `ssh` client (OpenSSH `ControlMaster` multiplexing, key auth with a
+password self-heal that reinstalls the key after a reboot wipes it). It reads
+sysfs for the live 1-min metrics and the device's own SQLite for the calibrated
+15-min CO₂/tVOC/battery, learns a per-device temp/humidity offset from that
+database, and self-heals gaps from the board's ~24 h of retained history. A row
+is marked sent only after juice's 2xx (durability, like tap). Deployed with
+`make deploy-air HOST=bumper` (`scripts/deploy-air.sh`, `deploy/airtap/`,
+`Dockerfile.airtap`). Read **`airtap/README.md`** for the design, and
+`airtap.toml.example` for every setting. This **replaced the Qingping cloud
+poll**, which is retired.
+
 ## Architecture
 
 - **`juice/readings.py`** — `PlugReading`, one outlet's reading as every collector produces it, and `outlet_number`.
 - **`juice/control.py`** — The `Controllable` protocol a power handler needs from a plug object, and `call_with_retry`, the retry policy every handler actuates through.
-- **`juice/air_collector.py`** — Async layer over the **Qingping** cloud API (nothing to do with the Kasa plugs tap reads on the LAN) for air-quality monitors. OAuth2 client-credentials against `oauth.cleargrass.com`; data from `apis.cleargrass.com`. Core types: `AirSensor`, `AirReading`; `air_record` is the poll loop `serve` runs beside the collector. Air data is room/zone-scoped (no FlipFix asset tag, no power control), so it stays parallel to the power pipeline rather than routed through it.
+- **`juice/air_collector.py`** — The old Qingping **cloud** client (OAuth2 against `oauth.cleargrass.com`; data from `apis.cleargrass.com`). Core types: `AirSensor`, `AirReading`. The cloud poll is **retired** — air now arrives over the LAN via the `airtap` collector (see `airtap/` and `/api/v2/air/ingest`) — so this module is reached only by `uv run juice air-discover` as a manual diagnostic. Air data is room/zone-scoped (no FlipFix asset tag, no power control), parallel to the power pipeline.
 - **`juice/chart.py`** — The machine page's readings series, bucketed to ~1,440
   points on its own thread and connection (`ChartWorker`). The raw day is 86,400
   rows under tap; the classifier still runs on those, the buckets vote.
@@ -356,9 +375,12 @@ alias would reassign the floor of the copy.
 Set via `.envrc` (direnv) or `.env`:
 
 - `QINGPING_APP_KEY` / `QINGPING_APP_SECRET` — Qingping developer App Key/Secret
-  (from developer.qingping.co) for the air-quality monitors. `serve` starts
-  the air-polling loop **only when both are set** (otherwise air is simply skipped);
-  `air-discover` needs them too.
+  (from developer.qingping.co). The Qingping **cloud** poll is retired; `serve`
+  no longer uses these. Only `uv run juice air-discover` (a manual cloud
+  diagnostic) still reads them. Air now arrives over the LAN via `airtap` →
+  `/api/v2/air/ingest` (gated by `JUICE_INGEST_TOKEN`). `airtap` has its own env
+  (`AIR_UPLINK_URL`, `AIR_UPLINK_TOKEN`, `AIR_SSH_KEY`, `AIR_SSH_PASSWORD`); see
+  `airtap.toml.example`.
 - `FLIPFIX_API_URL` / `FLIPFIX_API_KEY` — FlipFix API for machine identity lookups.
   Overload auto-shutdown also files an `unplayable` problem report and marks the
   machine broken via this key, so it needs the **Can write** flag enabled in
@@ -465,23 +487,28 @@ diagnostic.
 ### Air-quality monitors (Qingping)
 
 Qingping air monitors (temperature / humidity / CO₂ / PM2.5 / PM10 / TVOC / noise /
-battery) are polled from the Qingping **cloud** — a separate account from Kasa, set via
-`QINGPING_APP_KEY` / `QINGPING_APP_SECRET`. They're **room/zone-scoped**, not tied to a
-machine or FlipFix asset tag, so they live in their own tables (`air_sensors`,
-`air_readings`) and endpoints rather than the power pipeline. The display name is whatever
-the device is called in the **Qingping+ app** — relabel there to rename a sensor.
+battery) are **room/zone-scoped**, not tied to a machine or FlipFix asset tag, so they live
+in their own tables (`air_sensors`, `air_readings`) and endpoints rather than the power
+pipeline. The display name is set elsewhere (historically the Qingping+ app) and persists.
 
-- The air loop runs inside `serve` (a separate `asyncio` task alongside the collector)
-  **only when both env vars are set**; otherwise it's skipped silently. It polls
-  every `AIR_POLL_SECONDS` (5 min); devices report ~every 15 min, and repeated snapshots of
-  the same device-side timestamp are deduped on `(ts, mac)`, so there are no duplicate rows.
-- View live values + 7-day history at **`/air`** (public-readable, like `/usage`). There are
-  no hourly rollups — at ~15-min cadence the raw table is small enough to chart directly.
-- `uv run juice air-discover` lists each monitor + its latest reading for a quick check.
+Air data comes from the **LAN, not the cloud**. The `airtap` collector (`airtap/`, on the
+museum box) reads each monitor over SSH once a minute and POSTs the readings to
+**`POST /api/v2/air/ingest`** — the same push model as tap, gated by the same
+`JUICE_INGEST_TOKEN` (`Access.SERVICE`), registered only when it is set. This replaced the
+Qingping cloud poll, which is **retired**: `serve` opens no cloud session. See `airtap/README.md`.
+
+- Direct sysfs sensors (temp, humidity, PM, light, noise) are read every minute; CO₂/tVOC/
+  battery come from the device's own 15-min database row (`airtap` carries them forward).
+  Temperature/humidity are calibrated with a per-device offset airtap learns from that
+  database. `air_readings` dedupes on `(ts, mac)`, so a replayed batch is harmless. `light`
+  and `pm1` are collected by airtap but **not yet stored in juice** (no column — a later step).
+- View live values + 7-day history at **`/air`** (public-readable, like `/usage`); charts
+  read `air_readings` directly (now 1-min dense) and break at gaps (`splitAtGaps`).
+- `juice/retention.py` prunes `air_readings` on a generous flat window
+  (`AIR_RETENTION_DAYS`, 365 d) beside the power prune.
+- `juice/air_collector.py` (the old Qingping **cloud** client + `uv run juice air-discover`)
+  remains only as a manual diagnostic; it is no longer part of `serve`.
 - Air data is in the same DuckDB, so the `/api/backup` snapshot already includes it.
-
-Obtaining the App Key / Secret from the Qingping developer portal is a one-time procedure —
-see the `juice-ops` skill.
 
 ### Backup & copying production data to dev
 

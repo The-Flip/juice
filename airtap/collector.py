@@ -1,0 +1,167 @@
+"""The collector: read every monitor once a minute, buffer what juice wants.
+
+The loop is aligned to the wall-clock minute and **non-overlapping** — a cycle
+that overruns skips to the next boundary rather than stacking. Devices are read
+**concurrently**, each with its own timeout, so one slow or dead monitor only
+loses its own row for that minute, never the others'.
+
+It carries the calibration state: a per-device temperature/humidity offset,
+relearned from the device database whenever a fresh 15-min row appears
+(`airtap.readings.learn_offset`). On startup, and periodically after, it also
+pulls the last `backfill_hours` of calibrated 15-min rows from each board's own
+database, so a gap while airtap or the box was down heals from the board's
+retained history.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import Protocol
+
+from airtap.buffer import Buffer
+from airtap.config import Config
+from airtap.readings import (
+    Offset,
+    Reading,
+    db_juice_row,
+    learn_offset,
+    parse_db_line,
+    parse_gather,
+    to_juice_row,
+)
+
+log = logging.getLogger(__name__)
+
+# Re-run the device-database backfill this often, to heal any window airtap
+# missed while the loop was alive but a device was briefly unreachable.
+_BACKFILL_INTERVAL_S = 6 * 3600
+
+
+class _Readable(Protocol):
+    """The device surface the collector needs (airtap.device.Device satisfies it)."""
+
+    @property
+    def mac(self) -> str: ...
+    @property
+    def name(self) -> str: ...
+
+    async def gather(self) -> str: ...
+    async def backfill(self, since_unix: int) -> str: ...
+
+
+class Collector:
+    def __init__(self, cfg: Config, buffer: Buffer, devices: Sequence[_Readable]) -> None:
+        self._cfg = cfg
+        self._buffer = buffer
+        self._devices: Sequence[_Readable] = devices
+        self._offsets: dict[str, Offset] = {}
+        self._last_db_ts: dict[str, datetime] = {}
+        # Bound even the password self-heal path so one board can't stall a cycle.
+        self._read_budget = cfg.ssh.command_timeout + 35.0
+
+    async def run(self) -> None:
+        if not self._devices:
+            log.warning("Air collector: no devices configured; nothing to do")
+            return
+        log.info(
+            "Air collector: %d monitor(s), every %.0fs", len(self._devices), self._cfg.poll_seconds
+        )
+        if self._cfg.backfill_hours > 0:
+            await self.backfill(self._cfg.backfill_hours)
+        last_backfill = time.monotonic()
+        while True:
+            ts = _now_minute()
+            ok = await self.collect_once(ts)
+            if ts.minute == 0:
+                dropped = self._buffer.prune(self._cfg.retention_days)
+                if dropped:
+                    log.info(
+                        "Air buffer: pruned %d row(s) past %dd", dropped, self._cfg.retention_days
+                    )
+            log.info(
+                "Air cycle %s: %d/%d read, pending %d",
+                ts.strftime("%H:%MZ"),
+                ok,
+                len(self._devices),
+                self._buffer.pending_count(),
+            )
+            if time.monotonic() - last_backfill >= _BACKFILL_INTERVAL_S:
+                await self.backfill(self._cfg.backfill_hours)
+                last_backfill = time.monotonic()
+            await self._sleep_to_next_minute()
+
+    async def collect_once(self, ts: datetime) -> int:
+        """Read all monitors concurrently; buffer each success. Returns #read."""
+        results = await asyncio.gather(
+            *(self._read_one(d, ts) for d in self._devices), return_exceptions=True
+        )
+        ok = 0
+        for dev, res in zip(self._devices, results, strict=True):
+            if isinstance(res, BaseException):
+                log.warning("Air %s: read failed: %s", dev.name, res)
+                continue
+            self._ingest(dev.mac, res)
+            ok += 1
+        return ok
+
+    async def _read_one(self, dev: _Readable, ts: datetime) -> Reading:
+        text = await asyncio.wait_for(dev.gather(), timeout=self._read_budget)
+        return parse_gather(ts, dev.mac, text)
+
+    def _ingest(self, mac: str, r: Reading) -> None:
+        """Update the offset from a fresh DB row, then buffer the calibrated row."""
+        if r.db_ts is not None and r.db_ts != self._last_db_ts.get(mac):
+            off = learn_offset(r)
+            if off is not None:
+                self._offsets[mac] = off
+            self._last_db_ts[mac] = r.db_ts
+        self._buffer.append(r, to_juice_row(r, self._offsets.get(mac, Offset())))
+
+    async def backfill(self, hours: int) -> int:
+        """Pull each board's last `hours` of calibrated 15-min rows; buffer new ones."""
+        since = int(datetime.now(UTC).timestamp()) - hours * 3600
+        results = await asyncio.gather(
+            *(self._backfill_one(d, since) for d in self._devices), return_exceptions=True
+        )
+        total = 0
+        for dev, res in zip(self._devices, results, strict=True):
+            if isinstance(res, BaseException):
+                log.warning("Air %s: backfill failed: %s", dev.name, res)
+                continue
+            total += res
+        log.info(
+            "Air backfill: %d new row(s) across %d monitor(s) over %dh",
+            total,
+            len(self._devices),
+            hours,
+        )
+        return total
+
+    async def _backfill_one(self, dev: _Readable, since: int) -> int:
+        text = await asyncio.wait_for(dev.backfill(since), timeout=self._read_budget)
+        new = 0
+        for line in text.splitlines():
+            r = parse_db_line(dev.mac, line.strip())
+            if r is None:
+                continue
+            if self._buffer.append(r, db_juice_row(r)):
+                new += 1
+        return new
+
+    async def _sleep_to_next_minute(self) -> None:
+        period = self._cfg.poll_seconds
+        now = time.time()
+        # Next boundary after now; a cycle that overran a boundary just lands on
+        # the following one (no stacking, latest slot wins).
+        delay = period - (now % period)
+        if delay < 0.001:
+            delay = period
+        await asyncio.sleep(delay)
+
+
+def _now_minute() -> datetime:
+    return datetime.now(UTC).replace(second=0, microsecond=0)

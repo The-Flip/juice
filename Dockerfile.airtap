@@ -1,0 +1,40 @@
+# airtap — the LAN air-monitor collector. Separate from the juice image: it has
+# no use for DuckDB/authlib, and juice has no use for it. Unlike tap it needs no
+# device *library* (it reads the monitors with the system ssh client), so it
+# installs the base package with no extras, plus openssh-client.
+FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim
+
+WORKDIR /app
+
+# The one system dependency: the ssh client airtap drives to read each monitor.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+
+# Dependencies first, as a cached layer. No extras: airtap uses aiohttp + click,
+# both in the base dependency set.
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+COPY airtap/ airtap/
+
+RUN uv sync --frozen --no-dev
+
+# A fixed, unprivileged UID that matches the host directory the bind mount uses
+# (see deploy/airtap/compose.yml), so nothing needs a chown and a root-owned
+# process can't touch more than its own buffer. 10002 to sit beside tap's 10001.
+RUN groupadd --system --gid 10002 airtap \
+    && useradd --system --uid 10002 --gid airtap --no-create-home airtap \
+    && mkdir -p /data \
+    && chown -R airtap:airtap /app /data
+USER 10002:10002
+
+# Prove the image works as this user at build time, not in the museum.
+RUN ["/app/.venv/bin/airtap", "--version"]
+
+# The buffer and the ssh known_hosts/control sockets live here.
+VOLUME ["/data"]
+
+# Run the venv entry point directly: `uv run` wants a writable HOME for its
+# cache, and this user has none (same reasoning as Dockerfile.tap).
+CMD ["/app/.venv/bin/airtap", "run"]

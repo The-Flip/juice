@@ -1642,6 +1642,23 @@ class Store:
             [mac, name, seen_ts, seen_ts, online],
         )
 
+    def touch_air_sensor(self, mac: str, seen_ts: datetime) -> None:
+        """Mark a monitor seen now (online), creating it if new, keeping its name.
+
+        For the local collector: a reading arrived, so the sensor is online and
+        last_seen advances, but its display name — set elsewhere — is left alone
+        (a new sensor starts nameless until one is set). Unlike
+        `ensure_air_sensor`, which overwrites the name from its argument.
+        """
+        self._conn.execute(
+            """
+            INSERT INTO air_sensors (mac, name, first_seen, last_seen, online)
+            VALUES (?, '', ?, ?, TRUE)
+            ON CONFLICT (mac) DO UPDATE SET last_seen = excluded.last_seen, online = TRUE
+            """,
+            [mac, seen_ts, seen_ts],
+        )
+
     def air_sensor_online(self, mac: str) -> bool | None:
         """The online flag stored at the last poll, or None for a sensor never seen.
 
@@ -1771,6 +1788,25 @@ class Store:
         return [
             {"ts": row[0], **dict(zip(self._AIR_METRIC_COLS, row[1:], strict=True))} for row in rows
         ]
+
+    def prune_air_readings(
+        self, cutoff: datetime, *, conn: duckdb.DuckDBPyConnection | None = None
+    ) -> int:
+        """Delete air readings older than `cutoff` (naive UTC); returns rows deleted.
+
+        Unlike raw power `readings`, air has no rollups reading back into it and
+        no "only copy" subtlety beyond the chart, so the guard is simply the
+        cutoff — the window is generous (`retention.AIR_RETENTION_DAYS`). Takes
+        an optional connection so the retention worker prunes it off the event
+        loop on its own connection, beside the power prune.
+        """
+        c = self._require_conn(conn)
+        deleted = c.execute("SELECT count(*) FROM air_readings WHERE ts < ?", [cutoff]).fetchone()[
+            0
+        ]
+        if deleted:
+            c.execute("DELETE FROM air_readings WHERE ts < ?", [cutoff])
+        return deleted
 
     def ensure_machine(self, asset_id: str, name: str) -> int:
         """Upsert a machine, returning its machine_id. Caches for repeated calls."""

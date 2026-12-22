@@ -144,7 +144,6 @@ class TestServeTapRuns:
                 flipfix_url=None,
                 flipfix_key=None,
                 public_url=None,
-                qingping=(None, None),
                 retention_days=90,
             )
         )

@@ -1,0 +1,120 @@
+"""The collector: concurrency/isolation, calibration state, and gap backfill."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+
+from airtap.buffer import Buffer
+from airtap.collector import Collector
+from airtap.config import Config
+
+TS = datetime(2026, 12, 22, 15, 30, tzinfo=UTC)
+
+# A full gather with a fresh DB row (db temp 22.6 vs sysfs 24.4 → offset ≈ -1.8).
+GATHER = "\n".join(
+    [
+        "SHT=temperature=244,humidity=359",
+        "PM=pm1=34,pm25=42,pm10=44",
+        "LIGHT=light=8",
+        "NOISE=70",
+        "CO2=co2_ppm=99999",
+        "VOC=tvoc=30501",
+        "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|100.0|1797957900",
+    ]
+)
+
+
+class FakeDevice:
+    def __init__(self, mac, name, gather=GATHER, backfill="", hang=False, fail=False):
+        self.mac = mac
+        self.name = name
+        self._gather = gather
+        self._backfill = backfill
+        self._hang = hang
+        self._fail = fail
+
+    async def gather(self):
+        if self._hang:
+            await asyncio.sleep(60)
+        if self._fail:
+            raise RuntimeError("boom")
+        return self._gather
+
+    async def backfill(self, since_unix):
+        return self._backfill
+
+
+def _collector(tmp_path, devices):
+    buf = Buffer(tmp_path / "b.db")
+    return Collector(Config(), buf, devices), buf
+
+
+async def test_collect_once_buffers_each_device(tmp_path):
+    coll, buf = _collector(tmp_path, [FakeDevice("AA", "a"), FakeDevice("BB", "b")])
+    ok = await coll.collect_once(TS)
+    assert ok == 2
+    assert buf.pending_count() == 2
+
+
+async def test_a_dead_device_does_not_block_the_others(tmp_path):
+    coll, buf = _collector(tmp_path, [FakeDevice("AA", "a", hang=True), FakeDevice("BB", "b")])
+    coll._read_budget = 0.2  # don't wait the real budget for the hung one
+    ok = await coll.collect_once(TS)
+    assert ok == 1  # only the healthy device
+    rows = buf.unsent()
+    assert len(rows) == 1 and rows[0].row["mac"] == "BB"
+
+
+async def test_a_failing_device_is_skipped(tmp_path):
+    coll, buf = _collector(tmp_path, [FakeDevice("AA", "a", fail=True), FakeDevice("BB", "b")])
+    ok = await coll.collect_once(TS)
+    assert ok == 1 and buf.pending_count() == 1
+
+
+async def test_offset_calibrates_temperature(tmp_path):
+    coll, buf = _collector(tmp_path, [FakeDevice("AA", "a")])
+    await coll.collect_once(TS)
+    row = buf.unsent()[0].row
+    # 24.4 sysfs + (22.6 - 24.4) offset = 22.6 calibrated
+    assert abs(row["temperature"] - 22.6) < 1e-9
+    assert abs(row["humidity"] - 41.4) < 1e-9
+
+
+async def test_offset_relearns_when_db_advances(tmp_path):
+    dev = FakeDevice("AA", "a")
+    coll, buf = _collector(tmp_path, [dev])
+    await coll.collect_once(TS)
+    # New DB row: calibrated temp now 20.0 while sysfs still 24.4 → offset -4.4.
+    dev._gather = GATHER.replace(
+        "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|100.0|1797957900",
+        "DB=20.0|50.0|480.0|37.0|40.0|60.0|70.0|100.0|1797958800",
+    )
+    await coll.collect_once(TS.replace(minute=31))
+    rows = {r.row["ts"]: r.row for r in buf.unsent()}
+    latest = rows[max(rows)]
+    assert abs(latest["temperature"] - 20.0) < 1e-9
+
+
+async def test_backfill_buffers_db_rows(tmp_path):
+    back = "\n".join(
+        [
+            "22.0|40.0|490.0|30.0|33.0|70.0|68.0|100.0|1797956100",
+            "22.3|40.5|495.0|31.0|34.0|72.0|69.0|100.0|1797957000",
+        ]
+    )
+    dev = FakeDevice("AA", "a", backfill=back)
+    coll, buf = _collector(tmp_path, [dev])
+    n = await coll.backfill(hours=24)
+    assert n == 2
+    rows = buf.unsent()
+    assert len(rows) == 2
+    assert rows[0].row["temperature"] == 22.0  # db value, no offset
+
+
+async def test_backfill_dedup_against_existing(tmp_path):
+    line = "22.0|40.0|490.0|30.0|33.0|70.0|68.0|100.0|1797956100"
+    dev = FakeDevice("AA", "a", backfill=line)
+    coll, buf = _collector(tmp_path, [dev])
+    assert await coll.backfill(24) == 1
+    assert await coll.backfill(24) == 0  # same row again → deduped

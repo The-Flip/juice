@@ -1,4 +1,4 @@
-.PHONY: help test test-js perf e2e check lint format typecheck quality precommit serve backup archive pull-prod deploy-tap
+.PHONY: help test test-js perf e2e check lint format typecheck quality precommit serve backup archive pull-prod deploy-tap deploy-air
 
 # scripts/deploy-tap.sh: HOST is a deploy/tap/<HOST>.toml, ACTION one of
 # install|restart|stop|status|logs|pull (DAYS=... for pull).
@@ -23,6 +23,7 @@ help:
 	@echo "  make archive    - Add new prod readings to the monthly files in data/archive/ (DAYS=N or FROM=backup)"
 	@echo "  make pull-prod  - Refresh the local dev DB from production"
 	@echo "  make deploy-tap - Install/update tap on a museum box (HOST=bumper ACTION=install)"
+	@echo "  make deploy-air - Install/update airtap on a museum box (HOST=bumper ACTION=install)"
 	@echo ""
 
 test:
@@ -52,7 +53,7 @@ format:
 	uv run ruff format .
 
 typecheck:
-	uv run mypy juice tap
+	uv run mypy juice tap airtap
 
 quality: format lint typecheck
 	@echo "All quality checks passed!"
@@ -74,3 +75,6 @@ pull-prod:
 
 deploy-tap:
 	./scripts/deploy-tap.sh $(HOST) $(ACTION) $(DAYS)
+
+deploy-air:
+	./scripts/deploy-air.sh $(HOST) $(ACTION) $(DAYS)

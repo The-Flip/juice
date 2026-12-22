@@ -48,7 +48,7 @@ class TestTheRouteOnlyExistsWhenConfigured:
 
 class TestServiceAccessIsDeclared:
     def test_the_ingest_route_declares_service(self) -> None:
-        assert [access_of(r.handler) for r in SERVICE_ROUTES] == [Access.SERVICE]
+        assert {access_of(r.handler) for r in SERVICE_ROUTES} == {Access.SERVICE}
 
     def test_no_browser_facing_route_declares_service(self) -> None:
         """SERVICE means "a machine with a shared secret". A browser route that
