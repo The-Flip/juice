@@ -27,6 +27,8 @@ DEFAULT_CONNECT_TIMEOUT = 10
 DEFAULT_COMMAND_TIMEOUT = 15.0
 DEFAULT_UPLINK_TIMEOUT = 20.0
 DEFAULT_UPLINK_BATCH = 500
+# juice's /api/v2/air/ingest rejects a batch larger than this (keep in step).
+INGEST_MAX_ROWS = 20_000
 
 _KNOWN_TABLES = {
     "airtap": {
@@ -114,9 +116,18 @@ def _check_schema(data: dict) -> None:
 
 
 def _config_path(explicit: str | Path | None) -> Path | None:
-    for candidate in (explicit, os.environ.get(CONFIG_ENV), *DEFAULT_CONFIG_PATHS):
-        if candidate and Path(candidate).is_file():
-            return Path(candidate)
+    # An explicitly chosen file (--config or $AIRTAP_CONFIG) that does not exist
+    # is fatal: falling through to the defaults would start with an empty device
+    # roster and an inactive uplink, which looks healthy but collects nothing.
+    for selector in (explicit, os.environ.get(CONFIG_ENV)):
+        if selector:
+            candidate = Path(selector)
+            if not candidate.is_file():
+                raise ConfigError(f"config file not found: {selector}")
+            return candidate
+    for candidate in DEFAULT_CONFIG_PATHS:
+        if candidate.is_file():
+            return candidate
     return None
 
 
@@ -140,13 +151,24 @@ def load(path: str | Path | None = None) -> Config:
     _check_devices(devices)
 
     key = os.environ.get("AIR_SSH_KEY") or sh.get("key_path")
+    batch_rows = int(up.get("batch_rows", DEFAULT_UPLINK_BATCH))
+    # 1..INGEST_MAX_ROWS: 0 ships nothing (an empty unsent() every flush), and a
+    # value above juice's per-request cap would have the server reject any full
+    # batch, leaving it pending and blocking everything behind it.
+    if not 1 <= batch_rows <= INGEST_MAX_ROWS:
+        raise ConfigError(f"[uplink].batch_rows must be 1..{INGEST_MAX_ROWS} (got {batch_rows})")
     uplink = Uplink(
         url=os.environ.get("AIR_UPLINK_URL") or up.get("url"),
         token=os.environ.get("AIR_UPLINK_TOKEN") or up.get("token"),
         enabled=bool(up.get("enabled", True)),
         timeout_seconds=float(up.get("timeout_seconds", DEFAULT_UPLINK_TIMEOUT)),
-        batch_rows=int(up.get("batch_rows", DEFAULT_UPLINK_BATCH)),
+        batch_rows=batch_rows,
     )
+    retention_days = int(base.get("retention_days", DEFAULT_RETENTION_DAYS))
+    # Negative days would put Buffer.prune's cutoff in the future and delete
+    # recent rows, unsent ones included. 0 disables pruning.
+    if retention_days < 0:
+        raise ConfigError(f"[airtap].retention_days must be >= 0 (got {retention_days})")
     ssh = Ssh(
         user=str(sh.get("user", "root")),
         key_path=Path(key) if key else None,
@@ -159,7 +181,7 @@ def load(path: str | Path | None = None) -> Config:
         id=str(base.get("id", "airtap")),
         buffer_path=Path(base.get("buffer_path", "/data/airtap/buffer.db")),
         poll_seconds=float(base.get("poll_seconds", DEFAULT_POLL_SECONDS)),
-        retention_days=int(base.get("retention_days", DEFAULT_RETENTION_DAYS)),
+        retention_days=retention_days,
         backfill_hours=int(base.get("backfill_hours", DEFAULT_BACKFILL_HOURS)),
         log_level=str(os.environ.get("AIRTAP_LOG_LEVEL") or base.get("log_level", "INFO")).upper(),
         log_dir=Path(log_dir) if log_dir else None,

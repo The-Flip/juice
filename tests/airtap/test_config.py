@@ -88,3 +88,31 @@ def test_duplicate_device_mac_rejected(tmp_path):
 def test_device_needs_ip_and_mac(tmp_path):
     with pytest.raises(ConfigError, match="needs both ip and mac"):
         load(_write(tmp_path, '[[device]]\nip = "1.1.1.1"\nmac = ""\n'))
+
+
+def test_missing_explicit_path_rejected(tmp_path):
+    # A chosen file that does not exist must not fall through to defaults.
+    with pytest.raises(ConfigError, match="config file not found"):
+        load(tmp_path / "nope.toml")
+
+
+def test_missing_env_path_rejected(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIRTAP_CONFIG", str(tmp_path / "nope.toml"))
+    with pytest.raises(ConfigError, match="config file not found"):
+        load()
+
+
+@pytest.mark.parametrize("bad", [0, -1, 20_001])
+def test_batch_rows_out_of_range_rejected(tmp_path, bad):
+    with pytest.raises(ConfigError, match="batch_rows"):
+        load(_write(tmp_path, f"[uplink]\nbatch_rows = {bad}\n"))
+
+
+def test_negative_retention_rejected(tmp_path):
+    with pytest.raises(ConfigError, match="retention_days"):
+        load(_write(tmp_path, "[airtap]\nretention_days = -1\n"))
+
+
+def test_zero_retention_allowed(tmp_path):
+    # 0 disables pruning; it is valid.
+    assert load(_write(tmp_path, "[airtap]\nretention_days = 0\n")).retention_days == 0

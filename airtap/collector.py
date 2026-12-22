@@ -115,10 +115,16 @@ class Collector:
     def _ingest(self, mac: str, r: Reading) -> None:
         """Update the offset from a fresh DB row, then buffer the calibrated row."""
         if r.db_ts is not None and r.db_ts != self._last_db_ts.get(mac):
-            off = learn_offset(r)
-            if off is not None:
-                self._offsets[mac] = off
-            self._last_db_ts[mac] = r.db_ts
+            learned = learn_offset(r)
+            if learned is not None:
+                # Merge, not replace: a reading whose SHT failed yields no
+                # correction and must not discard the last good offset. Only mark
+                # this db row done once *this* reading learned both fields, so a
+                # field missing now is still picked up from the same row on a
+                # later minute (rather than skipped and sent raw).
+                self._offsets[mac] = self._offsets.get(mac, Offset()).merge(learned)
+                if learned.complete:
+                    self._last_db_ts[mac] = r.db_ts
         self._buffer.append(r, to_juice_row(r, self._offsets.get(mac, Offset())))
 
     async def backfill(self, hours: int) -> int:

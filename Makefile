@@ -77,4 +77,4 @@ deploy-tap:
 	./scripts/deploy-tap.sh $(HOST) $(ACTION) $(DAYS)
 
 deploy-air:
-	./scripts/deploy-air.sh $(HOST) $(ACTION) $(DAYS)
+	./scripts/deploy-air.sh $(HOST) $(ACTION)

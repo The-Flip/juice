@@ -2428,6 +2428,23 @@ class TestAirSensors:
         s = {x["mac"]: x for x in store.list_air_sensors()}["NEWMAC"]
         assert s["name"] == "" and s["online"] is True
 
+    def test_stale_after_reports_silent_sensor_offline(self, store: Store) -> None:
+        # The LAN collector only ever sets online TRUE, so a monitor that fell
+        # off the network reads online forever unless recency is applied.
+        now = datetime(2026, 6, 20, 12, 0, 0, tzinfo=UTC)
+        store.touch_air_sensor("FRESH", now)
+        store.touch_air_sensor("STALE", now - timedelta(hours=1))
+        by_mac = {
+            s["mac"]: s for s in store.list_air_sensors(stale_after=now - timedelta(minutes=15))
+        }
+        assert by_mac["FRESH"]["online"] is True
+        assert by_mac["STALE"]["online"] is False
+        # Without the window the stored flag (TRUE) stands.
+        assert {s["mac"]: s["online"] for s in store.list_air_sensors()} == {
+            "FRESH": True,
+            "STALE": True,
+        }
+
 
 class TestAirReadings:
     def _row(self, ts: datetime, mac: str = "MAC1", co2: float = 600.0) -> tuple:

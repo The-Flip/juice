@@ -122,3 +122,28 @@ async def test_bad_body_rejected(store):
         assert (await client.post(URL, json=[123], headers=h)).status == 400
     finally:
         await client.close()
+
+
+async def test_invalid_ts_rejected_without_touching_sensor(store):
+    # A bad ts is a 400 up front, before any write — the sensor is not created.
+    client = await _client(store)
+    try:
+        h = {"Authorization": f"Bearer {TOKEN}"}
+        resp = await client.post(URL, json=[_row(ts="not-a-date")], headers=h)
+        assert resp.status == 400
+    finally:
+        await client.close()
+    assert store.list_air_sensors() == []
+
+
+async def test_out_of_range_metric_stored_null(store):
+    # A finite value beyond 32-bit FLOAT range would fail the ::FLOAT cast; the
+    # handler folds it to NULL rather than 500 after touching the sensor.
+    client = await _client(store)
+    try:
+        h = {"Authorization": f"Bearer {TOKEN}"}
+        resp = await client.post(URL, json=[_row(co2=1e100)], headers=h)
+        assert resp.status == 200
+    finally:
+        await client.close()
+    assert store.air_latest()[MAC]["co2"] is None

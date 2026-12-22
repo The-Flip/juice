@@ -14,6 +14,7 @@ from airtap.device import (
     backfill_script,
     gather_script,
     install_key_command,
+    pty_password_argv,
     ssh_argv,
 )
 
@@ -45,6 +46,15 @@ def test_backfill_script_filters_by_timestamp():
     assert "ORDER BY timestamp" in s
 
 
+def test_backfill_script_preserves_query_exit_status():
+    # The cleanup rm must not mask a failed copy/query as an empty result.
+    s = backfill_script(1797900000)
+    assert "rc=$?" in s
+    assert s.strip().endswith("exit $rc")
+    # rm still runs before the exit.
+    assert "rm -f" in s and s.index("rm -f") < s.index("exit $rc")
+
+
 def test_ssh_argv_is_key_only_and_multiplexed():
     argv = ssh_argv(SPEC, Ssh(key_path=Path("/k/id")), gather_script(), Path("/state/known_hosts"))
     assert argv[0] == "ssh"
@@ -69,6 +79,19 @@ def test_install_key_command_is_idempotent_and_safe():
     assert "grep -qF" in cmd  # don't append a key already present
     assert "chmod 700 ~/.ssh" in cmd and "chmod 600 ~/.ssh/authorized_keys" in cmd
     assert pub in cmd
+
+
+def test_pty_password_argv_keeps_host_key_checking():
+    # The password path must verify the host key against the recorded
+    # known_hosts, never /dev/null — otherwise a LAN MITM could grab the root
+    # password during the key-reinstall self-heal.
+    argv = pty_password_argv("root", "192.168.2.72", "echo hi", "/state/known_hosts")
+    joined = " ".join(argv)
+    assert "StrictHostKeyChecking=yes" in joined
+    assert "UserKnownHostsFile=/state/known_hosts" in joined
+    assert "/dev/null" not in joined
+    assert "StrictHostKeyChecking=no" not in joined
+    assert "PubkeyAuthentication=no" in joined  # force the password, not the key
 
 
 def test_auth_failure_detection():

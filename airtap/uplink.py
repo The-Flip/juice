@@ -54,7 +54,10 @@ class Uplink:
                 headers={"Authorization": f"Bearer {self._cfg.token}"},
                 timeout=aiohttp.ClientTimeout(total=self._cfg.timeout_seconds),
             ) as resp:
-                if resp.status >= 400:
+                # Only a 2xx is an ack. aiohttp can return a 3xx (e.g. a 302 with
+                # no Location) without raising, and marking those rows sent would
+                # drop them though juice never stored them.
+                if not 200 <= resp.status < 300:
                     text = (await resp.text())[:200]
                     raise RuntimeError(f"air ingest HTTP {resp.status}: {text}")
                 payload = await _json_or_empty(resp)

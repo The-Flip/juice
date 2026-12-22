@@ -132,6 +132,22 @@ class Offset:
         off = getattr(self, field_name, None)
         return value if off is None else value + off
 
+    def merge(self, other: Offset) -> Offset:
+        """`other`'s corrections where it has them, this one's elsewhere.
+
+        A fresh database row with one sysfs measurement missing must not wipe out
+        the field we already learned — it only refreshes the field it can.
+        """
+        return Offset(
+            temperature=other.temperature if other.temperature is not None else self.temperature,
+            humidity=other.humidity if other.humidity is not None else self.humidity,
+        )
+
+    @property
+    def complete(self) -> bool:
+        """Both corrections learned — nothing left to pick up from this db row."""
+        return self.temperature is not None and self.humidity is not None
+
 
 def learn_offset(reading: Reading) -> Offset | None:
     """The offset implied by a reading's database row, or None if it has none.

@@ -20,6 +20,7 @@ NULL). airtap keeps light and pm1 to itself; this never sees them.
 from __future__ import annotations
 
 import logging
+import math
 from datetime import UTC, datetime
 
 from aiohttp import web
@@ -35,6 +36,11 @@ _METRICS = ("temperature", "humidity", "co2", "pm25", "pm10", "tvoc", "noise", "
 # A generous cap: a full 24-h gap backfill for three monitors is ~300 rows, and
 # a minute's live batch is 3. Anything far above that is a malformed client.
 _MAX_ROWS = 20_000
+
+# air_readings metric columns are 32-bit FLOAT; a finite value beyond this range
+# (e.g. 1e100) would pass the non-finite filter but fail the ::FLOAT cast. We
+# fold it to NULL, consistent with _metric's documented fallback.
+_FLOAT32_MAX = 3.4028235e38
 
 
 @access(Access.SERVICE)
@@ -57,6 +63,13 @@ async def handle_air_ingest(request: web.Request) -> web.Response:
         mac = item.get("mac")
         if not isinstance(ts, str) or not isinstance(mac, str) or not mac:
             return error(400, BAD_REQUEST, f"row {i} needs a string ts and mac")
+        # Validate the timestamp here, before touch_air_sensor's write below: a
+        # bad ts would otherwise fail in insert_air_readings' cast, after the
+        # sensor row was already changed, and surface as a 500.
+        try:
+            datetime.fromisoformat(ts)
+        except ValueError:
+            return error(400, BAD_REQUEST, f"row {i} has an invalid ts: {ts!r}")
         macs.add(mac)
         # ts stays a string: insert_air_readings casts it (TIMESTAMPTZ::TIMESTAMP).
         rows.append((ts, mac, *(_metric(item.get(m)) for m in _METRICS)))
@@ -78,6 +91,9 @@ def _metric(v: object) -> float | None:
     if v is None:
         return None
     try:
-        return float(v)  # type: ignore[arg-type]
+        f = float(v)  # type: ignore[arg-type]
     except TypeError, ValueError:
         return None
+    if not math.isfinite(f) or abs(f) > _FLOAT32_MAX:
+        return None
+    return f

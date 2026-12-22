@@ -84,11 +84,14 @@ def backfill_script(since_unix: int) -> str:
     collector reuses the DB parser. Used to recover the calibrated 15-min series
     after airtap (or the box) was offline — the board keeps ~24 h locally.
     """
+    # Keep the query's exit status across the cleanup `rm` (whose own success
+    # would otherwise mask a failed copy/query as an empty — "zero rows" —
+    # result). A successful query with no rows still exits 0.
     return (
         f"cp {_DB_PATH} {_DB_COPY} 2>/dev/null; "
         f'sqlite3 {_DB_COPY} "SELECT {_DB_SELECT_COLS} FROM table_host_cache_data '
-        f'WHERE timestamp >= {int(since_unix)} ORDER BY timestamp"; '
-        f"rm -f {_DB_COPY}"
+        f'WHERE timestamp >= {int(since_unix)} ORDER BY timestamp"; rc=$?; '
+        f"rm -f {_DB_COPY}; exit $rc"
     )
 
 
@@ -194,10 +197,15 @@ class Device:
         try:
             out, err = await asyncio.wait_for(proc.communicate(), timeout=self.ssh.command_timeout)
         except TimeoutError as exc:
-            proc.kill()
+            # Cancelling communicate() does not stop the ssh child; kill and reap
+            # it so a slow board's connection cannot outlive the failed read.
+            await _terminate(proc)
             raise SSHError(
                 f"{self.name}: read timed out after {self.ssh.command_timeout:.0f}s"
             ) from exc
+        except asyncio.CancelledError:
+            await _terminate(proc)
+            raise
         if proc.returncode == 0:
             return out.decode("utf-8", "replace")
         stderr = err.decode("utf-8", "replace").strip()
@@ -214,9 +222,24 @@ class Device:
             self.ssh.password or "",
             install_key_command(pub),
             self.ssh.connect_timeout + 10,
+            str(self._known_hosts),
         )
         if not ok:
             raise SSHError(f"{self.name}: password self-heal (key reinstall) failed")
+
+
+async def _terminate(proc: asyncio.subprocess.Process) -> None:
+    """Kill a subprocess and reap it, so no ssh child is left running."""
+    if proc.returncode is not None:
+        return
+    try:
+        proc.kill()
+    except ProcessLookupError:
+        return
+    try:
+        await proc.wait()
+    except Exception:  # noqa: BLE001, S110 - best-effort reap; nothing to do on failure
+        pass
 
 
 class _AuthError(Exception):
@@ -238,19 +261,17 @@ def _public_key(key_path: Path | None) -> str:
     return pub.read_text().strip()
 
 
-def _pty_password_run(ip: str, user: str, password: str, remote_cmd: str, timeout: float) -> bool:
-    """Run one remote command over password SSH via a pty; return True on exit 0.
+def pty_password_argv(user: str, ip: str, remote_cmd: str, known_hosts: str) -> list[str]:
+    """The `ssh` argv for the password-authenticated key-reinstall path.
 
-    dropbear only accepts a password on a tty, so this drives `ssh` under a pty
-    and types the password when prompted. Blocking — the caller runs it in a
-    thread. Used only for the rare key-reinstall path, never the per-minute read.
+    Host-key checking is on against `known_hosts` (see `_pty_password_run`).
     """
-    argv = [
+    return [
         "ssh",
         "-o",
-        "StrictHostKeyChecking=no",
+        "StrictHostKeyChecking=yes",
         "-o",
-        "UserKnownHostsFile=/dev/null",
+        f"UserKnownHostsFile={known_hosts}",
         "-o",
         "PreferredAuthentications=password",
         "-o",
@@ -262,6 +283,22 @@ def _pty_password_run(ip: str, user: str, password: str, remote_cmd: str, timeou
         f"{user}@{ip}",
         remote_cmd,
     ]
+
+
+def _pty_password_run(
+    ip: str, user: str, password: str, remote_cmd: str, timeout: float, known_hosts: str
+) -> bool:
+    """Run one remote command over password SSH via a pty; return True on exit 0.
+
+    dropbear only accepts a password on a tty, so this drives `ssh` under a pty
+    and types the password when prompted. Blocking — the caller runs it in a
+    thread. Used only for the rare key-reinstall path, never the per-minute read.
+
+    Host-key checking stays **on** against the same `known_hosts` the key path
+    recorded (the key attempt always runs first, so the host key is known): a
+    LAN attacker impersonating the board must not be handed the root password.
+    """
+    argv = pty_password_argv(user, ip, remote_cmd, known_hosts)
     pid, fd = pty.fork()
     if pid == 0:  # child
         os.execvp("ssh", argv)  # noqa: S606 - fixed argv, no shell

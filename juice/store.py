@@ -1740,16 +1740,24 @@ class Store:
         ).fetchall()
         return [(prev, ts) for prev, ts in rows]
 
-    def list_air_sensors(self) -> list[dict]:
-        """All known monitors: mac, name, online, first_seen, last_seen."""
+    def list_air_sensors(self, *, stale_after: datetime | None = None) -> list[dict]:
+        """All known monitors: mac, name, online, first_seen, last_seen.
+
+        `online` is the stored flag, except that when `stale_after` is given a
+        sensor whose `last_seen` is at or before it is reported offline whatever
+        the flag says. The LAN collector only ever sets the flag TRUE (a reading
+        arrived), so recency is the only offline signal there is: without this a
+        monitor that fell off the network would read "online" forever.
+        """
         rows = self._conn.execute(
             "SELECT mac, name, online, first_seen, last_seen FROM air_sensors ORDER BY name, mac"
         ).fetchall()
+        cutoff = stale_after.replace(tzinfo=None) if stale_after is not None else None
         return [
             {
                 "mac": mac,
                 "name": name,
-                "online": bool(online),
+                "online": bool(online) and (cutoff is None or last_seen > cutoff),
                 "first_seen": first_seen,
                 "last_seen": last_seen,
             }

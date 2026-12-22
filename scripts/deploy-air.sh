@@ -2,7 +2,7 @@
 # Install, update, or operate airtap on a museum box over ssh. Idempotent, and
 # modelled on scripts/deploy-tap.sh.
 #
-#   scripts/deploy-air.sh <host> [install|restart|stop|status|logs|pull [DAY...]]
+#   scripts/deploy-air.sh <host> [install|restart|stop|status|logs|pull]
 #
 # The box ends up laid out like this (see deploy/airtap/compose.yml):
 #
@@ -108,8 +108,16 @@ quoted() {
 write_env() {
   say "writing $REMOTE_HOME/.env"
   both_or_neither AIR_UPLINK_URL AIR_UPLINK_TOKEN
-  local have_remote
-  have_remote=$(remote "$as_airtap sed -n 's/^\([A-Z_]*\)=.*/\1/p' $REMOTE_HOME/.env 2>/dev/null" || true)
+  # Read the keys already in the remote .env. The remote snippet exits 0 whether
+  # or not the file exists (a first install has none), so a non-zero here means
+  # the ssh/read itself failed — abort rather than treat it as "no secrets set"
+  # and silently drop the box's existing uplink/password on the write below.
+  local have_remote probe
+  probe="f='$REMOTE_HOME/.env'; [ -f \"\$f\" ] && sed -n 's/^\([A-Z_]*\)=.*/\1/p' \"\$f\"; exit 0"
+  if ! have_remote=$(printf '%s\n' "$probe" | remote "$as_airtap bash -s"); then
+    echo "cannot read $REMOTE_HOME/.env on $HOST (ssh/read failed); aborting before overwrite" >&2
+    exit 1
+  fi
   local var
   for var in AIR_UPLINK_URL AIR_SSH_PASSWORD; do
     if grep -qx "$var" <<<"$have_remote" && [ -z "${!var:-}" ] && [ "${DEPLOY_AIR_UNSET:-}" != 1 ]; then
@@ -124,7 +132,8 @@ write_env() {
     [ -z "${AIR_SSH_PASSWORD:-}" ] || printf 'AIR_SSH_PASSWORD=%s\n' "$(quoted "$AIR_SSH_PASSWORD")"
   } | remote "$as_airtap sh -c 'umask 027; cat > $REMOTE_HOME/.env && chmod 640 $REMOTE_HOME/.env'"
   echo "uplink: ${AIR_UPLINK_URL:+configured}${AIR_UPLINK_URL:-none (standalone)}"
-  echo "ssh password for key self-heal: ${AIR_SSH_PASSWORD:+configured}${AIR_SSH_PASSWORD:-none}"
+  # Never echo the secret itself: print only whether it is set.
+  echo "ssh password for key self-heal: $([ -n "${AIR_SSH_PASSWORD:-}" ] && echo configured || echo none)"
 }
 
 deployed_stamp() {
@@ -173,7 +182,17 @@ case "$ACTION" in
   logs)     remote "$COMPOSE logs -f --tail=100 airtap" ;;
   pull)
     dest="pulls/$HOST-air"; mkdir -p "$dest"
-    push "$HOST:$REMOTE_HOME/data/buffer.db" "$dest/" || true
+    # The buffer runs in WAL mode, so a bare copy of buffer.db can miss rows
+    # still in buffer.db-wal. Snapshot it consistently with sqlite3's .backup
+    # (works while the collector writes); fall back to copying buffer.db* so the
+    # WAL rides along if sqlite3 isn't on the box.
+    if remote "$as_airtap sh -c 'command -v sqlite3 >/dev/null 2>&1'"; then
+      remote "$as_airtap sqlite3 $REMOTE_HOME/data/buffer.db \".backup '$REMOTE_HOME/data/buffer-pull.db'\""
+      push "$HOST:$REMOTE_HOME/data/buffer-pull.db" "$dest/buffer.db"
+      remote "$as_airtap rm -f $REMOTE_HOME/data/buffer-pull.db"
+    else
+      push "$HOST:$REMOTE_HOME/data/buffer.db*" "$dest/"
+    fi
     push -r "$HOST:$REMOTE_HOME/data/logs/" "$dest/logs/" || true
     echo "pulled to $dest/"
     ;;

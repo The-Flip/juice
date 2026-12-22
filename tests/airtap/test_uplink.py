@@ -51,6 +51,19 @@ async def test_failure_leaves_rows_unsent(tmp_path):
     assert buf.pending_count() == 2  # nothing acked → nothing marked sent
 
 
+async def test_non_2xx_is_not_an_ack(tmp_path):
+    # aiohttp can return a 3xx (e.g. a 302 without Location) without raising;
+    # only a 2xx means juice stored the rows, so a 302 must leave them unsent.
+    buf = _buffer_with(tmp_path, 2)
+    up = Uplink(_cfg(), buf)
+    with aioresponses() as m:
+        m.post(URL, status=302, payload={"new": 2})
+        async with aiohttp.ClientSession() as s:
+            with pytest.raises(RuntimeError):
+                await up.flush_once(s)
+    assert buf.pending_count() == 2
+
+
 async def test_sends_bearer_token_and_json_body(tmp_path):
     buf = _buffer_with(tmp_path, 1)
     up = Uplink(_cfg(), buf)

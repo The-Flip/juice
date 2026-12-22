@@ -96,6 +96,43 @@ async def test_offset_relearns_when_db_advances(tmp_path):
     assert abs(latest["temperature"] - 20.0) < 1e-9
 
 
+async def test_offset_preserved_when_sht_missing_on_fresh_db_row(tmp_path):
+    # A new DB row arrives, but this cycle's SHT read failed (empty sysfs temp).
+    # The learned offset must not be discarded, and the field stays eligible to
+    # relearn when the measurement returns — the db timestamp is not yet "done".
+    dev = FakeDevice("AA", "a")
+    coll, buf = _collector(tmp_path, [dev])
+    await coll.collect_once(TS)  # learns offset ≈ -1.8 for temp and humidity
+
+    # Fresh DB row (new timestamp) but SHT line empty → no new correction.
+    dev._gather = "\n".join(
+        [
+            "SHT=",
+            "PM=pm1=34,pm25=42,pm10=44",
+            "LIGHT=light=8",
+            "NOISE=70",
+            "CO2=co2_ppm=99999",
+            "VOC=tvoc=30501",
+            "DB=20.0|50.0|480.0|37.0|40.0|60.0|70.0|100.0|1797958800",
+        ]
+    )
+    await coll.collect_once(TS.replace(minute=31))
+    # SHT missing this minute → no calibrated temp to emit, but the kept offset
+    # is unchanged, not wiped to raw.
+    assert coll._offsets["AA"].temperature is not None
+    assert abs(coll._offsets["AA"].temperature - (22.6 - 24.4)) < 1e-9
+
+    # SHT returns with the new DB row still current → the old offset still applies.
+    dev._gather = GATHER.replace(
+        "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|100.0|1797957900",
+        "DB=20.0|50.0|480.0|37.0|40.0|60.0|70.0|100.0|1797958800",
+    )
+    await coll.collect_once(TS.replace(minute=32))
+    latest = max(buf.unsent(), key=lambda r: r.row["ts"]).row
+    # Relearned from the new row: 24.4 sysfs + (20.0 - 24.4) = 20.0.
+    assert abs(latest["temperature"] - 20.0) < 1e-9
+
+
 async def test_backfill_buffers_db_rows(tmp_path):
     back = "\n".join(
         [
