@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
+import math
 import os
 import tempfile
 import uuid
@@ -1659,26 +1661,38 @@ class Store:
         window it mostly holds; ON CONFLICT DO NOTHING drops those repeats.
         The (mac, ts) of each row actually added comes back (ts naive UTC), so
         the caller can say how much was new rather than how much it fetched.
-        One statement, columns as lists: `executemany` cannot report which
-        rows the conflict clause dropped.
+
+        It runs on the event loop, so the rows go to DuckDB as one JSON string:
+        `executemany` cannot report which rows the conflict clause dropped, and
+        binding a Python list per column cost ~1 s per 2,700 rows (a 30-day
+        backfill of one sensor), which stalled production's loop 3-6 s. A
+        non-finite float is stored as NULL, as JSON has no NaN.
         """
         if not rows:
             return []
-        cols = list(zip(*rows, strict=True))
+
+        def cell(v: object) -> object:
+            if isinstance(v, datetime):
+                return v.isoformat()  # naive is read as UTC: the session's zone
+            if isinstance(v, float) and not math.isfinite(v):
+                return None
+            return v
+
+        payload = json.dumps([[cell(v) for v in row] for row in rows])
         new = self._conn.execute(
             """
             INSERT INTO air_readings
                 (ts, mac, temperature, humidity, co2, pm25, pm10, tvoc, noise, battery)
             SELECT * FROM (
-                SELECT unnest(?::TIMESTAMPTZ[])::TIMESTAMP, unnest(?::VARCHAR[]),
-                       unnest(?::FLOAT[]), unnest(?::FLOAT[]), unnest(?::FLOAT[]),
-                       unnest(?::FLOAT[]), unnest(?::FLOAT[]), unnest(?::FLOAT[]),
-                       unnest(?::FLOAT[]), unnest(?::FLOAT[])
+                SELECT (r->>0)::TIMESTAMPTZ::TIMESTAMP, r->>1,
+                       (r->>2)::FLOAT, (r->>3)::FLOAT, (r->>4)::FLOAT, (r->>5)::FLOAT,
+                       (r->>6)::FLOAT, (r->>7)::FLOAT, (r->>8)::FLOAT, (r->>9)::FLOAT
+                FROM (SELECT unnest(?::JSON::JSON[]) AS r)
             )
             ON CONFLICT DO NOTHING
             RETURNING mac, ts
             """,
-            [list(c) for c in cols],
+            [payload],
         ).fetchall()
         return [(mac, ts) for mac, ts in new]
 

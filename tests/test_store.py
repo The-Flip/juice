@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import math
-from datetime import UTC, date, datetime, timedelta
+import time
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import duckdb
 import pytest
@@ -2465,6 +2466,31 @@ class TestAirReadings:
                 "battery": 88.0,
             }
         ]
+
+    def test_insert_takes_naive_utc_and_stores_nan_as_null(self, store: Store) -> None:
+        naive = datetime(2026, 6, 20, 12, 0, 0)
+        aware = datetime(2026, 6, 20, 7, 15, 0, tzinfo=timezone(timedelta(hours=-5)))
+        store.insert_air_readings(
+            [
+                (naive, "MAC1", float("nan"), 45.0, 600.0, 8.0, 12.0, None, 70.0, 88.0),
+                (aware, "MAC1", 22.5, float("inf"), 600.0, 8.0, 12.0, None, 70.0, 88.0),
+            ]
+        )
+        hist = store.air_history("MAC1", naive, naive + timedelta(hours=1))
+        assert [(r["ts"], r["temperature"], r["humidity"]) for r in hist] == [
+            (naive, None, 45.0),
+            (naive + timedelta(minutes=15), 22.5, None),
+        ]
+
+    def test_insert_of_a_backfill_is_quick(self, store: Store) -> None:
+        # It runs on the event loop: binding ten Python lists cost 1 s per
+        # 2,700 rows here and stalled production's loop 3-6 s per sensor.
+        t0 = datetime(2026, 11, 21, tzinfo=UTC)
+        rows = [self._row(t0 + timedelta(minutes=15 * i)) for i in range(2900)]
+        start = time.perf_counter()
+        store.insert_air_readings(rows)
+        store.insert_air_readings(rows)
+        assert time.perf_counter() - start < 0.5
 
     def test_gaps_finds_holes_over_the_minimum(self, store: Store) -> None:
         base = datetime(2026, 6, 20, 0, 0, 0, tzinfo=UTC)
