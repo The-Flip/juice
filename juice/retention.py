@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 
 import duckdb
 
@@ -30,6 +31,18 @@ log = logging.getLogger(__name__)
 PRUNE_INTERVAL_SECONDS = 6 * 3600
 
 DEFAULT_RETENTION_DAYS = 90
+
+# air_readings is pruned on a much longer, flat window: at 1-minute cadence for a
+# handful of monitors it is ~1.6M rows/year — a rounding error next to power's
+# ~4.2M/day — so a year of history is cheap to keep and the prune only bounds
+# multi-year growth. None of power's rollup/backfill guards apply (nothing reads
+# back into it), so the cutoff is the whole safety story.
+AIR_RETENTION_DAYS = 365
+
+
+def _air_cutoff(days: int) -> datetime:
+    """The naive-UTC timestamp air readings older than which may be pruned."""
+    return (datetime.now(UTC) - timedelta(days=days)).replace(tzinfo=None)
 
 
 def prune_once(
@@ -75,22 +88,30 @@ async def retention_loop(
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="juice-retention")
     conn = store.new_connection()
 
-    def one_pass() -> int:
+    def one_pass() -> tuple[int, int]:
         # Settled before the six-hour sleep, whatever the pass ended on. A
         # guard that returns without pruning ends on a `fetchone()`, and an
         # undrained result keeps its transaction open for the whole sleep --
         # which pins every write in the process behind it (`Store.settle`).
         try:
-            return prune_once(store, retention_days, conn=conn)
+            raw = prune_once(store, retention_days, conn=conn)
+            air = store.prune_air_readings(_air_cutoff(AIR_RETENTION_DAYS), conn=conn)
+            return raw, air
         finally:
             store.settle(conn)
 
     try:
         while True:
             try:
-                deleted = await loop.run_in_executor(pool, one_pass)
+                deleted, air_deleted = await loop.run_in_executor(pool, one_pass)
                 if deleted:
                     log.info("retention: pruned %d raw readings", deleted)
+                if air_deleted:
+                    log.info(
+                        "retention: pruned %d air readings past %dd",
+                        air_deleted,
+                        AIR_RETENTION_DAYS,
+                    )
             except Exception:  # noqa: BLE001 - a failed prune must not kill the server
                 log.warning("retention pass failed", exc_info=True)
             await asyncio.sleep(interval)

@@ -13,6 +13,7 @@ from aiohttp import web
 
 from juice.api.access import access_of
 from juice.api.v2 import (
+    air_ingest,
     calibration,
     collections,
     floor,
@@ -90,7 +91,10 @@ ROUTES: tuple[Route, ...] = (
 # anonymous-access matrix in tests/test_api_v2.py iterates ROUTES expecting
 # browser-shaped routes; a WebSocket endpoint there would need special-casing.
 # They still go through the same "declare your audience" guard below.
-SERVICE_ROUTES: tuple[Route, ...] = (Route("GET", "/api/v2/ingest", ingest.handle_ingest),)
+SERVICE_ROUTES: tuple[Route, ...] = (
+    Route("GET", "/api/v2/ingest", ingest.handle_ingest),
+    Route("POST", "/api/v2/air/ingest", air_ingest.handle_air_ingest),
+)
 
 
 def _add(app: web.Application, routes: tuple[Route, ...]) -> None:

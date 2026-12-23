@@ -1,0 +1,57 @@
+# airtap configuration. Copy to airtap.toml (or /etc/airtap/airtap.toml) and edit.
+#
+# Precedence is environment > this file > built-in default. Secrets belong in
+# the environment: a secret in a config file is a secret in a backup. The uplink
+# token and the SSH password are read from the file if present but should come
+# from the environment:
+#
+#   AIR_UPLINK_URL     juice's air ingest endpoint
+#   AIR_UPLINK_TOKEN   the shared ingest secret (juice's JUICE_INGEST_TOKEN)
+#   AIR_SSH_PASSWORD   the monitors' root password — the only auth that works,
+#                      since their read-only rootfs can't hold an ssh key
+
+[airtap]
+id = "bumper-air"
+buffer_path = "/data/airtap/buffer.db"   # the on-disk ring of readings
+poll_seconds = 60                         # one reading per monitor per minute
+retention_days = 30                       # how long the local buffer keeps rows
+backfill_hours = 24                       # on startup/periodically, pull this much
+                                          # calibrated 15-min history from each board
+log_level = "INFO"
+# Unset: log to stderr only. Set: also one file per UTC day under it.
+# log_dir = "/data/logs"
+# log_retention_days = 365
+
+[uplink]
+# Leave url unset (or enabled = false) to run standalone: read and buffer, ship
+# nothing. In production the url + token come from the environment (above).
+# url = "https://juice.theflip.museum/api/v2/air/ingest"
+enabled = true
+timeout_seconds = 20
+batch_rows = 500
+
+[ssh]
+user = "root"
+# Auth is by password (AIR_SSH_PASSWORD in the environment): these boards have a
+# read-only rootfs, so no ssh key can be installed. airtap opens one multiplexed
+# master per board (driving the password over a pty once) and every per-minute
+# read reuses it.
+connect_timeout = 10        # seconds, per connection
+command_timeout = 15        # seconds, per read (a stuck board is abandoned)
+
+# The monitors. mac is the Wi-Fi MAC (== Qingping's ble.mac); name is the label
+# shown on /old/air. Roster as of 2026-12-22; add a line when a monitor is added.
+[[device]]
+ip = "192.168.2.72"
+mac = "582D34717E82"
+name = "Workshop"
+
+[[device]]
+ip = "192.168.2.83"
+mac = "582D34717F1C"
+name = "Front"
+
+[[device]]
+ip = "192.168.2.249"
+mac = "582D34717E3A"
+name = "Back"

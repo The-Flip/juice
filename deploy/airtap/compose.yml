@@ -1,0 +1,35 @@
+# airtap on a museum box, in the `airtap` user's home — the file
+# scripts/deploy-air.sh ships. Run with the home directory as the project dir:
+#
+#   docker compose --project-directory /home/airtap -f /home/airtap/app/compose.yml up -d --build
+#
+# so `.env` and the relative paths resolve against /home/airtap:
+#
+#   /home/airtap/app/         the synced source and this file
+#   /home/airtap/airtap.toml  the committed deploy/airtap/<host>.toml
+#   /home/airtap/.env         secrets (AIR_UPLINK_*, AIR_SSH_*), never in the repo
+#   /home/airtap/data/        buffer.db, the ssh key, known_hosts, logs
+#
+# The host user `airtap` is uid 10003, the uid the image runs as (Dockerfile.airtap),
+# so files the container writes are owned by a real named user and need no chown.
+#
+# Host networking: the monitors are on the museum's fleet subnet and airtap must
+# reach them directly, the same reason tap uses it.
+name: airtap
+
+services:
+  airtap:
+    build:
+      context: ./app
+      dockerfile: Dockerfile.airtap
+    network_mode: host
+    env_file: .env
+    volumes:
+      - ./data:/data
+      - ./airtap.toml:/etc/airtap/airtap.toml:ro
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

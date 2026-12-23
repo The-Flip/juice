@@ -4942,8 +4942,11 @@ class TestHandleAir:
 
         t0 = datetime(2026, 6, 20, 12, 0, 0, tzinfo=UTC)
         t1 = datetime(2026, 6, 20, 12, 15, 0, tzinfo=UTC)
-        store.ensure_air_sensor("MAC1", "Main Floor", online=True, seen_ts=t1)
-        store.ensure_air_sensor("MAC2", "Back Room", online=False, seen_ts=t1)
+        # handle_air derives the online badge from last_seen recency, so stamp
+        # the sensors as seen now; the readings stay at t0/t1 for air_latest.
+        recent = datetime.now(UTC)
+        store.ensure_air_sensor("MAC1", "Main Floor", online=True, seen_ts=recent)
+        store.ensure_air_sensor("MAC2", "Back Room", online=False, seen_ts=recent)
         # (ts, mac, temperature, humidity, co2, pm25, pm10, tvoc, noise, battery)
         store.insert_air_readings(
             [
@@ -4968,6 +4971,19 @@ class TestHandleAir:
         assert sensors["MAC2"]["online"] is False
         assert sensors["MAC2"]["co2"] is None
         assert sensors["MAC2"]["ts"] is None
+
+    @pytest.mark.asyncio
+    async def test_silent_sensor_reads_offline(self, store: Store) -> None:
+        # The LAN collector only ever sets online TRUE, so a monitor that has
+        # not reported in a while must read offline from last_seen recency.
+        from juice.server import handle_air
+
+        old = datetime(2026, 6, 20, 12, 0, 0, tzinfo=UTC)
+        store.ensure_air_sensor("GONE", "Attic", online=True, seen_ts=old)
+        req = _make_request(None, FloorState(), store)
+        body = await _json(await handle_air(req))
+        gone = next(s for s in body["sensors"] if s["mac"] == "GONE")
+        assert gone["online"] is False
 
     @pytest.mark.asyncio
     async def test_history_returns_series(self, store: Store) -> None:

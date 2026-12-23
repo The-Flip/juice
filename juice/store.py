@@ -1642,6 +1642,23 @@ class Store:
             [mac, name, seen_ts, seen_ts, online],
         )
 
+    def touch_air_sensor(self, mac: str, seen_ts: datetime) -> None:
+        """Mark a monitor seen now (online), creating it if new, keeping its name.
+
+        For the local collector: a reading arrived, so the sensor is online and
+        last_seen advances, but its display name — set elsewhere — is left alone
+        (a new sensor starts nameless until one is set). Unlike
+        `ensure_air_sensor`, which overwrites the name from its argument.
+        """
+        self._conn.execute(
+            """
+            INSERT INTO air_sensors (mac, name, first_seen, last_seen, online)
+            VALUES (?, '', ?, ?, TRUE)
+            ON CONFLICT (mac) DO UPDATE SET last_seen = excluded.last_seen, online = TRUE
+            """,
+            [mac, seen_ts, seen_ts],
+        )
+
     def air_sensor_online(self, mac: str) -> bool | None:
         """The online flag stored at the last poll, or None for a sensor never seen.
 
@@ -1723,16 +1740,24 @@ class Store:
         ).fetchall()
         return [(prev, ts) for prev, ts in rows]
 
-    def list_air_sensors(self) -> list[dict]:
-        """All known monitors: mac, name, online, first_seen, last_seen."""
+    def list_air_sensors(self, *, stale_after: datetime | None = None) -> list[dict]:
+        """All known monitors: mac, name, online, first_seen, last_seen.
+
+        `online` is the stored flag, except that when `stale_after` is given a
+        sensor whose `last_seen` is at or before it is reported offline whatever
+        the flag says. The LAN collector only ever sets the flag TRUE (a reading
+        arrived), so recency is the only offline signal there is: without this a
+        monitor that fell off the network would read "online" forever.
+        """
         rows = self._conn.execute(
             "SELECT mac, name, online, first_seen, last_seen FROM air_sensors ORDER BY name, mac"
         ).fetchall()
+        cutoff = stale_after.replace(tzinfo=None) if stale_after is not None else None
         return [
             {
                 "mac": mac,
                 "name": name,
-                "online": bool(online),
+                "online": bool(online) and (cutoff is None or last_seen > cutoff),
                 "first_seen": first_seen,
                 "last_seen": last_seen,
             }
@@ -1771,6 +1796,25 @@ class Store:
         return [
             {"ts": row[0], **dict(zip(self._AIR_METRIC_COLS, row[1:], strict=True))} for row in rows
         ]
+
+    def prune_air_readings(
+        self, cutoff: datetime, *, conn: duckdb.DuckDBPyConnection | None = None
+    ) -> int:
+        """Delete air readings older than `cutoff` (naive UTC); returns rows deleted.
+
+        Unlike raw power `readings`, air has no rollups reading back into it and
+        no "only copy" subtlety beyond the chart, so the guard is simply the
+        cutoff — the window is generous (`retention.AIR_RETENTION_DAYS`). Takes
+        an optional connection so the retention worker prunes it off the event
+        loop on its own connection, beside the power prune.
+        """
+        c = self._require_conn(conn)
+        deleted = c.execute("SELECT count(*) FROM air_readings WHERE ts < ?", [cutoff]).fetchone()[
+            0
+        ]
+        if deleted:
+            c.execute("DELETE FROM air_readings WHERE ts < ?", [cutoff])
+        return deleted
 
     def ensure_machine(self, asset_id: str, name: str) -> int:
         """Upsert a machine, returning its machine_id. Caches for repeated calls."""

@@ -2916,13 +2916,18 @@ def _iso_z(dt: datetime | None) -> str | None:
 # Air-quality metric fields surfaced by the API, mirroring store column order.
 _AIR_METRICS = ("temperature", "humidity", "co2", "pm25", "pm10", "tvoc", "noise", "battery")
 
+# A monitor silent this long reads offline. The LAN collector pushes every
+# minute, so 15 missed pushes is a real outage, not a dropped reading or two.
+_AIR_OFFLINE_AFTER = timedelta(minutes=15)
+
 
 async def handle_air(request: web.Request) -> web.Response:
     """All air monitors with their latest reading (one row per sensor)."""
     store: Store = request.app["store"]
     latest = store.air_latest()
+    stale_after = datetime.now(UTC) - _AIR_OFFLINE_AFTER
     sensors = []
-    for s in store.list_air_sensors():
+    for s in store.list_air_sensors(stale_after=stale_after):
         reading = latest.get(s["mac"], {})
         sensors.append(
             {

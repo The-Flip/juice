@@ -1,0 +1,46 @@
+# airtap on bumper, the collector box on the museum floor. Deployed by
+# scripts/deploy-air.sh to /home/airtap/airtap.toml; secrets come from
+# /home/airtap/.env (AIR_UPLINK_URL, AIR_UPLINK_TOKEN, AIR_SSH_PASSWORD).
+# bumper is on the fleet subnet (192.168.2.0/24), so it can reach the monitors
+# directly; the container uses host networking for that.
+#
+# The three monitors, roster as of 2026-12-22. mac is the Wi-Fi MAC (==
+# Qingping's ble.mac); name is the label shown on /old/air. Add a line when a
+# monitor joins the floor.
+
+[airtap]
+id = "bumper"
+buffer_path = "/data/buffer.db"   # /home/airtap/data/buffer.db on the host
+retention_days = 30
+backfill_hours = 24
+log_dir = "/data/logs"            # one file per UTC day
+log_retention_days = 365
+log_level = "INFO"
+
+[uplink]
+# url and token come from /home/airtap/.env (AIR_UPLINK_URL / AIR_UPLINK_TOKEN,
+# written by `make deploy-air`); in production they point at juice.
+enabled = true
+
+[ssh]
+user = "root"
+# password comes from AIR_SSH_PASSWORD in the environment. These boards have a
+# read-only rootfs, so an ssh key can't be installed — password auth (into a
+# multiplexed master) is the only option.
+connect_timeout = 10
+command_timeout = 15
+
+[[device]]
+ip = "192.168.2.72"
+mac = "582D34717E82"
+name = "Workshop"
+
+[[device]]
+ip = "192.168.2.83"
+mac = "582D34717F1C"
+name = "Front"
+
+[[device]]
+ip = "192.168.2.249"
+mac = "582D34717E3A"
+name = "Back"

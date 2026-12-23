@@ -2411,6 +2411,40 @@ class TestAirSensors:
         assert sensors[0]["first_seen"] == t0.replace(tzinfo=None)  # unchanged
         assert sensors[0]["last_seen"] == t1.replace(tzinfo=None)
 
+    def test_touch_creates_then_preserves_name(self, store: Store) -> None:
+        t0 = datetime(2026, 6, 20, 12, 0, 0, tzinfo=UTC)
+        t1 = datetime(2026, 6, 20, 12, 1, 0, tzinfo=UTC)
+        # A name set elsewhere (e.g. the cloud era) ...
+        store.ensure_air_sensor("MAC1", "Workshop", online=False, seen_ts=t0)
+        # ... survives the local collector touching the sensor as it reports.
+        store.touch_air_sensor("MAC1", t1)
+        s = store.list_air_sensors()[0]
+        assert s["name"] == "Workshop"
+        assert s["online"] is True
+        assert s["last_seen"] == t1.replace(tzinfo=None)
+
+    def test_touch_creates_nameless_when_new(self, store: Store) -> None:
+        store.touch_air_sensor("NEWMAC", datetime(2026, 6, 20, 12, 0, 0, tzinfo=UTC))
+        s = {x["mac"]: x for x in store.list_air_sensors()}["NEWMAC"]
+        assert s["name"] == "" and s["online"] is True
+
+    def test_stale_after_reports_silent_sensor_offline(self, store: Store) -> None:
+        # The LAN collector only ever sets online TRUE, so a monitor that fell
+        # off the network reads online forever unless recency is applied.
+        now = datetime(2026, 6, 20, 12, 0, 0, tzinfo=UTC)
+        store.touch_air_sensor("FRESH", now)
+        store.touch_air_sensor("STALE", now - timedelta(hours=1))
+        by_mac = {
+            s["mac"]: s for s in store.list_air_sensors(stale_after=now - timedelta(minutes=15))
+        }
+        assert by_mac["FRESH"]["online"] is True
+        assert by_mac["STALE"]["online"] is False
+        # Without the window the stored flag (TRUE) stands.
+        assert {s["mac"]: s["online"] for s in store.list_air_sensors()} == {
+            "FRESH": True,
+            "STALE": True,
+        }
+
 
 class TestAirReadings:
     def _row(self, ts: datetime, mac: str = "MAC1", co2: float = 600.0) -> tuple:
@@ -2528,6 +2562,18 @@ class TestAirReadings:
         hist = store.air_history("MAC1", base + timedelta(minutes=15), base + timedelta(minutes=46))
         assert [r["co2"] for r in hist] == [601.0, 602.0, 603.0]  # half-open window
         assert hist == sorted(hist, key=lambda r: r["ts"])
+
+    def test_prune_deletes_only_before_cutoff(self, store: Store) -> None:
+        base = datetime(2026, 6, 20, 12, 0, 0, tzinfo=UTC)
+        store.insert_air_readings(
+            [self._row(base - timedelta(days=400)), self._row(base - timedelta(days=1))]
+        )
+        cutoff = (base - timedelta(days=365)).replace(tzinfo=None)
+        assert store.prune_air_readings(cutoff) == 1
+        remaining = store._conn.execute("SELECT count(*) FROM air_readings").fetchone()[0]
+        assert remaining == 1
+        # Nothing left to delete the second time.
+        assert store.prune_air_readings(cutoff) == 0
 
 
 class TestSettle:
