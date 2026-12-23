@@ -127,7 +127,7 @@ def probe(ctx: click.Context, ip: str, mac: str) -> None:
         click.echo(f"  light / noise       : {r.light} / {r.noise}")
         click.echo(f"  co2 raw / db        : {r.co2_raw} / {r.db_co2}")
         click.echo(f"  voc raw / db tvoc   : {r.voc_raw} / {r.db_tvoc}")
-        click.echo(f"  battery / db_ts     : {r.db_battery} / {r.db_ts}")
+        click.echo(f"  battery / db_ts     : {r.battery} / {r.db_ts}")
         click.echo(f"  -> juice row        : {to_juice_row(r, offset)}")
         return 0
 

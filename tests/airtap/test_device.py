@@ -40,16 +40,29 @@ def test_gather_reads_every_node_and_prints_prefixed_block():
         "/data/etc/tmp/noise_level",
     ):
         assert node in s
-    for prefix in ("SHT=", "PM=", "LIGHT=", "NOISE=", "CO2=", "VOC=", "DB="):
+    assert "/sys/class/power_supply/battery/capacity" in s
+    for prefix in ("SHT=", "PM=", "LIGHT=", "NOISE=", "BATT=", "CO2=", "VOC=", "DB="):
         assert prefix in s
-    assert "table_host_cache_data" in s
-    assert "temperature,humidity,co2,pm25,pm10,tvoc,noise,battery,timestamp" in s
+    # co2/tvoc and the calibration reference come from the retained per-metric
+    # tables, joined on timestamp — never the volatile host_cache queue.
+    assert "table_host_cache_data" not in s
+    for table in (
+        "table_co2e_data",
+        "table_tvoc_data",
+        "table_temp_data",
+        "table_humi_data",
+        "table_pm25_data",
+        "table_pm10_data",
+        "table_noise_data",
+    ):
+        assert table in s
 
 
 def test_backfill_script_filters_by_timestamp():
     s = backfill_script(1797900000)
-    assert "WHERE timestamp >= 1797900000" in s
-    assert "ORDER BY timestamp" in s
+    assert "WHERE c.timestamp >= 1797900000" in s
+    assert "ORDER BY c.timestamp" in s
+    assert "table_host_cache_data" not in s
 
 
 def test_backfill_script_preserves_query_exit_status():

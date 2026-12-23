@@ -26,9 +26,10 @@ GATHER = "\n".join(
         "PM=pm1=34,pm25=42,pm10=44,temperature=616,humidity=96,sn=45B01C9A",
         "LIGHT=light=8",
         "NOISE=70",
+        "BATT=100",
         "CO2=co2_ppm=505,temperature=226,humidity=414",
         "VOC=tvoc=30501",
-        "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|100.0|1797957900",
+        "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|1797957900",
     ]
 )
 
@@ -51,14 +52,14 @@ def test_parse_gather_full():
     assert (r.pm1, r.pm25, r.pm10) == (34.0, 42.0, 44.0)
     assert r.light == 8.0
     assert r.noise == 70.0
+    assert r.battery == 100.0  # sysfs power-supply capacity, not the DB
     assert r.co2_raw == 505.0
     assert r.voc_raw == 30501.0
-    # Database row (calibrated).
+    # Per-metric DB row (calibrated); battery is not among its columns.
     assert r.db_temperature == 22.6
     assert r.db_humidity == 41.4
     assert r.db_co2 == 500.0
     assert r.db_tvoc == 75.0
-    assert r.db_battery == 100.0
     assert r.db_ts == datetime(2026, 12, 22, 16, 45, tzinfo=UTC)
 
 
@@ -115,9 +116,10 @@ def test_to_juice_row_applies_offset_and_sources():
     # temp is sysfs + offset = calibrated (≈ the db value at this moment).
     assert abs(row["temperature"] - 22.6) < 1e-9
     assert abs(row["humidity"] - 41.4) < 1e-9
-    # PM and noise are sysfs; co2/tvoc/battery are the database's.
+    # PM, noise and battery are sysfs; co2/tvoc are the database's.
     assert row["pm25"] == 42.0 and row["pm10"] == 44.0 and row["noise"] == 70.0
-    assert row["co2"] == 500.0 and row["tvoc"] == 75.0 and row["battery"] == 100.0
+    assert row["battery"] == 100.0  # from the BATT= sysfs line, not the DB row
+    assert row["co2"] == 500.0 and row["tvoc"] == 75.0
     assert row["mac"] == MAC and row["ts"].startswith("2026-12-22T15:30")
 
 
@@ -141,17 +143,40 @@ def test_offset_leaves_none_as_none():
 
 
 def test_parse_db_line_and_projection():
-    line = "22.6|41.4|500.0|37.0|40.0|75.0|70.0|100.0|1797957900"
+    line = "22.6|41.4|500.0|37.0|40.0|75.0|70.0|1797957900"
     r = parse_db_line(MAC, line)
     assert r is not None
     assert r.ts == datetime(2026, 12, 22, 16, 45, tzinfo=UTC)
     row = db_juice_row(r)
     # calibrated db values map straight across, no offset
     assert row["temperature"] == 22.6 and row["humidity"] == 41.4
-    assert row["co2"] == 500.0 and row["noise"] == 70.0 and row["battery"] == 100.0
+    assert row["co2"] == 500.0 and row["noise"] == 70.0
+    # battery has no retained per-metric table, so a historical row cannot carry it
+    assert row["battery"] is None
     assert set(row) == {"ts", "mac", *JUICE_FIELDS}
 
 
 def test_parse_db_line_rejects_malformed():
     assert parse_db_line(MAC, "") is None
     assert parse_db_line(MAC, "22.6|41.4") is None  # wrong arity → no ts
+
+
+def test_db_line_with_old_battery_arity_rejected():
+    # The pre-change 9-value row (…|noise|battery|ts) is now the wrong arity and
+    # is ignored rather than mis-assigned, since battery left the DB columns.
+    assert parse_db_line(MAC, "22.6|41.4|500.0|37.0|40.0|75.0|70.0|100.0|1797957900") is None
+
+
+def test_battery_comes_from_sysfs_and_absent_is_none():
+    # No BATT= line → battery is None, even though the DB row is present.
+    block = "\n".join(
+        ["SHT=temperature=244,humidity=359", "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|1797957900"]
+    )
+    r = parse_gather(TS, MAC, block)
+    assert r.battery is None
+    assert to_juice_row(r, Offset())["battery"] is None
+
+
+def test_battery_sentinel_is_none():
+    r = parse_gather(TS, MAC, "BATT=99999")
+    assert r.battery is None

@@ -117,7 +117,15 @@ class Collector:
         return parse_gather(ts, dev.mac, text)
 
     def _ingest(self, mac: str, r: Reading) -> None:
-        """Update the offset from a fresh DB row, then buffer the calibrated row."""
+        """Update the offset from a fresh DB row, then buffer the calibrated row.
+
+        co2/tvoc need no carry-forward state here: the per-metric tables airtap
+        reads are retained ~24 h on the board, so the "latest row" is present on
+        every minute between the 15-min marks and the device's own retention
+        carries the value forward. (The earlier host_cache source emptied on a
+        cloud-connected board, which is why those fields had to be read from the
+        retained tables instead.)
+        """
         if r.db_ts is not None:
             learned = learn_offset(r)
             if learned is not None:

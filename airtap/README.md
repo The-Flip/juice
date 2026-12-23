@@ -18,12 +18,21 @@ local SQLite database (`/userdata/etc/Snow2.db`). airtap reads two things per
 minute over one multiplexed SSH connection:
 
 - **sysfs nodes** — live, every minute: temperature & humidity (SHTV4),
-  PM1/2.5/10 (pm9500), light (OPT3004), noise (a mic-derived level file).
-- the database's newest **`table_host_cache_data`** row — the firmware-
-  **calibrated** metrics, but only updated every ~15 min: CO₂, tVOC and battery
-  come from here (direct CO₂ is only intermittently valid; tVOC sysfs is a raw
-  signal needing Sensirion's gas-index algorithm), and so does the calibration
-  reference below.
+  PM1/2.5/10 (pm9500), light (OPT3004), noise (a mic-derived level file), and
+  battery (`/sys/class/power_supply/battery/capacity`).
+- the database's newest **per-metric** rows (`table_co2e_data`,
+  `table_tvoc_data`, `table_temp_data`, `table_humi_data`, …, joined on their
+  shared timestamp) — the firmware-**calibrated** metrics, updated every ~15 min:
+  CO₂ and tVOC come from here (direct CO₂ is only intermittently valid; tVOC
+  sysfs is a raw signal needing Sensirion's gas-index algorithm), and so does the
+  calibration reference below.
+
+  > airtap deliberately does **not** read `table_host_cache_data`. That table is
+  > the device's *pending-upload-to-the-Qingping-cloud queue*: it fills at each
+  > 15-min mark and the device empties it the moment it reaches the cloud. A
+  > cloud-connected board therefore holds ~no rows there, so reading it lost
+  > CO₂/tVOC on every minute between the marks (and the self-heal recovered
+  > nothing). The per-metric tables are retained ~24 h regardless of cloud sync.
 
 It builds one `air_readings`-shaped row per monitor per minute. **light and pm1
 are read and buffered but not sent to juice yet** (juice has no column for them);
@@ -34,7 +43,7 @@ in juice.
 
 The SHTV4 temperature/humidity read ~2 °C / %RH above the calibrated database
 values. airtap learns a per-device offset (`db − sysfs`, relearned at each fresh
-15-min database row) and adds it, so the 1-minute series is continuous with, and
+15-min per-metric row) and adds it, so the 1-minute series is continuous with, and
 anchored to, the calibrated 15-minute values rather than stepping ~2 °C. PM and
 noise need no offset (they already match the database).
 
@@ -52,8 +61,10 @@ noise need no offset (they already match the database).
   loses nothing. juice dedupes on `(ts, mac)`, so a replay after a lost ack is
   harmless.
 - **Gap self-heal**: on startup and every few hours, airtap pulls the last
-  ~24 h of calibrated 15-min rows from each board's own database, so a window
-  missed while airtap or the box was down recovers from the board's own history.
+  ~24 h of calibrated 15-min rows from each board's own per-metric tables, so a
+  window missed while airtap or the box was down recovers from the board's own
+  history (battery, a live sysfs value, is not in those rows, so recovered rows
+  carry no battery).
 
 ## SSH auth — password into a multiplexed master
 

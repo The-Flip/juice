@@ -47,10 +47,28 @@ _NODES = {
     "V": "/sys/bus/i2c/devices/1-0059/voc_sgp40_read",
 }
 _NOISE_FILE = "/data/etc/tmp/noise_level"
+# Battery is a live power-supply node, not a database field: unlike co2/tvoc it
+# has no retained per-metric table, and reading it live gives a 1-min value.
+_BATTERY_FILE = "/sys/class/power_supply/battery/capacity"
 _DB_PATH = "/userdata/etc/Snow2.db"
 _DB_COPY = "/tmp/airtap-read.db"
-# host_cache columns, must match airtap.readings.DB_COLUMNS then the timestamp.
-_DB_SELECT_COLS = "temperature,humidity,co2,pm25,pm10,tvoc,noise,battery,timestamp"
+
+# The calibrated 15-min series lives in per-metric tables that the board retains
+# ~24 h regardless of cloud sync. We reconstruct one row by joining them on the
+# shared timestamp, producing exactly airtap.readings.DB_COLUMNS then the
+# timestamp — the pipe-separated shape the DB parser expects. (The device's
+# `table_host_cache_data` is its pending-upload-to-cloud queue; it empties as
+# soon as the device reaches the Qingping cloud, so it is deliberately unused.)
+_DB_SELECT_COLS = "tp.value, h.value, c.value, p25.value, p10.value, v.value, ns.value, c.timestamp"
+_DB_FROM_JOIN = (
+    "table_co2e_data c "
+    "JOIN table_temp_data tp USING(timestamp) "
+    "JOIN table_humi_data h USING(timestamp) "
+    "JOIN table_pm25_data p25 USING(timestamp) "
+    "JOIN table_pm10_data p10 USING(timestamp) "
+    "JOIN table_tvoc_data v USING(timestamp) "
+    "JOIN table_noise_data ns USING(timestamp)"
+)
 
 # How long a master connection persists with no client. Comfortably longer than
 # the poll cadence, so reads reuse it; short enough that a crashed airtap's
@@ -70,7 +88,7 @@ class _MasterDownError(Exception):
 
 
 def gather_script() -> str:
-    """The remote shell that reads every sensor + the latest database row.
+    """The remote shell that reads every sensor + the latest per-metric DB row.
 
     Prints one prefixed line per source (see `airtap.readings.parse_gather`); a
     node that can't be read just yields an empty value, not a failure, so one
@@ -81,29 +99,31 @@ def gather_script() -> str:
     return (
         f"{reads}; "
         f"N=$(cat {_NOISE_FILE} 2>/dev/null); "
+        f"B=$(cat {_BATTERY_FILE} 2>/dev/null); "
         f"cp {_DB_PATH} {_DB_COPY} 2>/dev/null; "
-        f'D=$(sqlite3 {_DB_COPY} "SELECT {_DB_SELECT_COLS} FROM table_host_cache_data '
-        f'ORDER BY timestamp DESC LIMIT 1" 2>/dev/null | head -1); '
+        f'D=$(sqlite3 {_DB_COPY} "SELECT {_DB_SELECT_COLS} FROM {_DB_FROM_JOIN} '
+        f'ORDER BY c.timestamp DESC LIMIT 1" 2>/dev/null | head -1); '
         f"rm -f {_DB_COPY}; "
-        r"printf 'SHT=%s\nPM=%s\nLIGHT=%s\nNOISE=%s\nCO2=%s\nVOC=%s\nDB=%s\n' "
-        r'"$T" "$P" "$L" "$N" "$C" "$V" "$D"'
+        r"printf 'SHT=%s\nPM=%s\nLIGHT=%s\nNOISE=%s\nBATT=%s\nCO2=%s\nVOC=%s\nDB=%s\n' "
+        r'"$T" "$P" "$L" "$N" "$B" "$C" "$V" "$D"'
     )
 
 
 def backfill_script(since_unix: int) -> str:
-    """Remote shell that dumps the host_cache rows since `since_unix` (one per line).
+    """Remote shell that dumps the per-metric rows since `since_unix` (one per line).
 
     Each line is the same pipe-separated shape as the gather's DB= value, so the
     collector reuses the DB parser. Used to recover the calibrated 15-min series
-    after airtap (or the box) was offline — the board keeps ~24 h locally.
+    after airtap (or the box) was offline — the board keeps ~24 h of the
+    per-metric tables locally, whether or not it has reached the cloud.
     """
     # Keep the query's exit status across the cleanup `rm` (whose own success
     # would otherwise mask a failed copy/query as an empty — "zero rows" —
     # result). A successful query with no rows still exits 0.
     return (
         f"cp {_DB_PATH} {_DB_COPY} 2>/dev/null; "
-        f'sqlite3 {_DB_COPY} "SELECT {_DB_SELECT_COLS} FROM table_host_cache_data '
-        f'WHERE timestamp >= {int(since_unix)} ORDER BY timestamp"; rc=$?; '
+        f'sqlite3 {_DB_COPY} "SELECT {_DB_SELECT_COLS} FROM {_DB_FROM_JOIN} '
+        f'WHERE c.timestamp >= {int(since_unix)} ORDER BY c.timestamp"; rc=$?; '
         f"rm -f {_DB_COPY}; exit $rc"
     )
 
@@ -191,7 +211,7 @@ class Device:
         return await self._run(gather_script())
 
     async def backfill(self, since_unix: int) -> str:
-        """Dump host_cache rows since `since_unix`. Raises SSHError on failure."""
+        """Dump per-metric rows since `since_unix`. Raises SSHError on failure."""
         return await self._run(backfill_script(since_unix))
 
     async def _run(self, remote_cmd: str) -> str:
