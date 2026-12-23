@@ -1659,6 +1659,26 @@ class Store:
             [mac, seen_ts, seen_ts],
         )
 
+    def register_air_sensor(self, mac: str, seen_ts: datetime) -> None:
+        """Record a monitor, offline, if it is not known yet; else change nothing.
+
+        For the local collector when only *old* readings arrived (a backlog drain
+        after an outage): the monitor should appear in the roster so `/api/air`
+        can list it, but must not be marked present. `seen_ts` is the newest such
+        reading — older than the offline window by construction, so the sensor
+        reads offline. An already-known monitor is left untouched (ON CONFLICT DO
+        NOTHING), so this never disturbs its presence or name. Presence is
+        refreshed only by `touch_air_sensor`, from a fresh reading.
+        """
+        self._conn.execute(
+            """
+            INSERT INTO air_sensors (mac, name, first_seen, last_seen, online)
+            VALUES (?, '', ?, ?, FALSE)
+            ON CONFLICT (mac) DO NOTHING
+            """,
+            [mac, seen_ts, seen_ts],
+        )
+
     def air_sensor_online(self, mac: str) -> bool | None:
         """The online flag stored at the last poll, or None for a sensor never seen.
 
