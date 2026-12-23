@@ -206,3 +206,21 @@ async def test_backlog_drain_does_not_mark_a_disconnected_sensor_online(store):
     stale_after = now - timedelta(minutes=15)
     sensor = next(s for s in store.list_air_sensors(stale_after=stale_after) if s["mac"] == MAC)
     assert sensor["online"] is False
+
+
+async def test_backlog_only_monitor_is_registered_offline(store):
+    # A monitor never seen live, whose only rows are an old backlog drain, still
+    # gets an air_sensors row so /api/air can list it — but offline, not present.
+    client = await _client(store)
+    try:
+        old = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
+        resp = await client.post(
+            URL, json=[_row(ts=old)], headers={"Authorization": f"Bearer {TOKEN}"}
+        )
+        assert resp.status == 200
+    finally:
+        await client.close()
+    stale_after = datetime.now(UTC) - timedelta(minutes=15)
+    sensors = {s["mac"]: s for s in store.list_air_sensors(stale_after=stale_after)}
+    assert MAC in sensors  # registered, so the dashboard can show it
+    assert sensors[MAC]["online"] is False  # but not marked present

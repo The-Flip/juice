@@ -97,6 +97,10 @@ async def handle_air_ingest(request: web.Request) -> web.Response:
     for mac in macs:
         if newest[mac] >= fresh_enough:
             store.touch_air_sensor(mac, now)
+        else:
+            # Backlog-only this batch: register the monitor so /api/air can list
+            # it, but offline, and leave an already-known one's presence alone.
+            store.register_air_sensor(mac, newest[mac])
     new = store.insert_air_readings(rows)
     if new:
         log.info(
