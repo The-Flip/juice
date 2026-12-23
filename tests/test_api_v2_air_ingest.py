@@ -7,6 +7,8 @@ rejects a malformed body.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
@@ -53,6 +55,12 @@ def _row(minute=30, **kw):
     return row
 
 
+def _fresh(secs_ago=0, **kw):
+    # A reading timestamped ~now, so it falls inside the presence window and
+    # refreshes the sensor's last_seen/online (unlike _row's fixed past ts).
+    return _row(ts=(datetime.now(UTC) - timedelta(seconds=secs_ago)).isoformat(), **kw)
+
+
 def test_route_only_exists_with_token(store):
     paths = {r.resource.canonical for r in _app(store, token=None).router.routes()}
     assert URL not in paths
@@ -72,19 +80,16 @@ async def test_stores_readings_with_token(store):
     client = await _client(store)
     try:
         resp = await client.post(
-            URL, json=[_row(30), _row(31)], headers={"Authorization": f"Bearer {TOKEN}"}
+            URL, json=[_fresh(0), _fresh(30)], headers={"Authorization": f"Bearer {TOKEN}"}
         )
         assert resp.status == 200
         assert (await resp.json())["new"] == 2
     finally:
         await client.close()
-    hist = store.air_history(
-        MAC,
-        __import__("datetime").datetime(2026, 12, 22),
-        __import__("datetime").datetime(2026, 12, 23),
-    )
+    now = datetime.now(UTC).replace(tzinfo=None)
+    hist = store.air_history(MAC, now - timedelta(minutes=5), now + timedelta(minutes=1))
     assert len(hist) == 2
-    # the sensor was created/touched
+    # a recent reading created/touched the sensor
     assert any(s["mac"] == MAC for s in store.list_air_sensors())
 
 
@@ -160,3 +165,44 @@ async def test_overflowing_integer_metric_stored_null(store):
     finally:
         await client.close()
     assert store.air_latest()[MAC]["co2"] is None
+
+
+async def test_recent_reading_marks_sensor_online(store):
+    # A reading inside the presence window refreshes last_seen, so /air's
+    # staleness check reports the monitor online.
+    client = await _client(store)
+    try:
+        resp = await client.post(URL, json=[_fresh()], headers={"Authorization": f"Bearer {TOKEN}"})
+        assert resp.status == 200
+    finally:
+        await client.close()
+    stale_after = datetime.now(UTC) - timedelta(minutes=15)
+    sensor = next(s for s in store.list_air_sensors(stale_after=stale_after) if s["mac"] == MAC)
+    assert sensor["online"] is True
+
+
+async def test_backlog_drain_does_not_mark_a_disconnected_sensor_online(store):
+    # A monitor last genuinely seen an hour ago (it disconnected); then its
+    # buffered backlog drains in. The old rows insert as history, but their
+    # receipt must not refresh presence — last_seen stays old and /air's window
+    # keeps reading the monitor offline, rather than lighting it up for 15 min.
+    disconnected = datetime.now(UTC) - timedelta(hours=1)
+    store.touch_air_sensor(MAC, disconnected)
+    client = await _client(store)
+    try:
+        backlog = _row(ts=(disconnected + timedelta(minutes=5)).isoformat())  # ~55 min old
+        resp = await client.post(URL, json=[backlog], headers={"Authorization": f"Bearer {TOKEN}"})
+        assert resp.status == 200
+    finally:
+        await client.close()
+    now = datetime.now(UTC)
+    # The backlog row is stored as history ...
+    hist = store.air_history(
+        MAC, (now - timedelta(hours=2)).replace(tzinfo=None), now.replace(tzinfo=None)
+    )
+    assert len(hist) == 1
+    # ... but last_seen was not bumped to now, so the monitor still reads offline
+    # (if the row had touched presence, last_seen=now would read it online here).
+    stale_after = now - timedelta(minutes=15)
+    sensor = next(s for s in store.list_air_sensors(stale_after=stale_after) if s["mac"] == MAC)
+    assert sensor["online"] is False

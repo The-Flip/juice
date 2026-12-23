@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import logging
 import math
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from aiohttp import web
 
@@ -42,6 +42,13 @@ _MAX_ROWS = 20_000
 # fold it to NULL, consistent with _metric's documented fallback.
 _FLOAT32_MAX = 3.4028235e38
 
+# Only a reading at least this recent refreshes a monitor's presence (last_seen
+# and online). A backlog drain after a juice outage ships rows minutes-to-hours
+# old; those still insert as history but must not claim the monitor is here now,
+# or a since-disconnected one would read online until the window expired. Kept
+# in step with juice/server.py's _AIR_OFFLINE_AFTER — the window /air reads back.
+_PRESENCE_WINDOW = timedelta(minutes=15)
+
 
 @access(Access.SERVICE)
 async def handle_air_ingest(request: web.Request) -> web.Response:
@@ -56,6 +63,7 @@ async def handle_air_ingest(request: web.Request) -> web.Response:
 
     rows: list[tuple] = []
     macs: set[str] = set()
+    newest: dict[str, datetime] = {}  # each mac's most recent reading time
     for i, item in enumerate(body):
         if not isinstance(item, dict):
             return error(400, BAD_REQUEST, f"row {i} is not an object")
@@ -67,17 +75,28 @@ async def handle_air_ingest(request: web.Request) -> web.Response:
         # bad ts would otherwise fail in insert_air_readings' cast, after the
         # sensor row was already changed, and surface as a 500.
         try:
-            datetime.fromisoformat(ts)
+            when = datetime.fromisoformat(ts)
         except ValueError:
             return error(400, BAD_REQUEST, f"row {i} has an invalid ts: {ts!r}")
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
         macs.add(mac)
+        if (prev := newest.get(mac)) is None or when > prev:
+            newest[mac] = when
         # ts stays a string: insert_air_readings casts it (TIMESTAMPTZ::TIMESTAMP).
         rows.append((ts, mac, *(_metric(item.get(m)) for m in _METRICS)))
 
     store = request.app["store"]
     now = datetime.now(UTC)
+    # Refresh presence only from a reading that is actually recent. A backlog
+    # drain ships old rows; they still insert as history (below), but stamping
+    # last_seen=now for them would read a since-disconnected monitor as online
+    # until the staleness window expired. last_seen stays receipt-time, not the
+    # reading's own ts, so presence never depends on the monitor's clock.
+    fresh_enough = now - _PRESENCE_WINDOW
     for mac in macs:
-        store.touch_air_sensor(mac, now)
+        if newest[mac] >= fresh_enough:
+            store.touch_air_sensor(mac, now)
     new = store.insert_air_readings(rows)
     if new:
         log.info(
