@@ -59,7 +59,11 @@ class Collector:
         self._buffer = buffer
         self._devices: Sequence[_Readable] = devices
         self._offsets: dict[str, Offset] = {}
-        self._last_db_ts: dict[str, datetime] = {}
+        # Per device, the DB timestamp each field's offset was last learned from.
+        # Tracked per field (not one timestamp for the pair) so a field already
+        # learned from a row is not relearned against a later minute's sysfs
+        # value, while a field missing on that row stays eligible to learn later.
+        self._learned_ts: dict[str, dict[str, datetime]] = {}
         # Bound even the password self-heal path so one board can't stall a cycle.
         self._read_budget = cfg.ssh.command_timeout + 35.0
 
@@ -114,17 +118,35 @@ class Collector:
 
     def _ingest(self, mac: str, r: Reading) -> None:
         """Update the offset from a fresh DB row, then buffer the calibrated row."""
-        if r.db_ts is not None and r.db_ts != self._last_db_ts.get(mac):
+        if r.db_ts is not None:
             learned = learn_offset(r)
             if learned is not None:
-                # Merge, not replace: a reading whose SHT failed yields no
-                # correction and must not discard the last good offset. Only mark
-                # this db row done once *this* reading learned both fields, so a
-                # field missing now is still picked up from the same row on a
-                # later minute (rather than skipped and sent raw).
-                self._offsets[mac] = self._offsets.get(mac, Offset()).merge(learned)
-                if learned.complete:
-                    self._last_db_ts[mac] = r.db_ts
+                # Learn each field at most once per DB row, independently. A
+                # correction already taken from this row must not be recomputed
+                # against a later minute's sysfs value — that would pin the
+                # field's output back to the stale DB value instead of tracking
+                # real change — yet a field the row did not yield (SHT failed, or
+                # the DB column was absent) stays eligible to learn on a later
+                # minute while the row is still current. Merge, not replace, so a
+                # cycle that learns nothing keeps the last good offset.
+                done = self._learned_ts.setdefault(mac, {})
+                take = Offset(
+                    temperature=(
+                        learned.temperature
+                        if learned.temperature is not None and done.get("temperature") != r.db_ts
+                        else None
+                    ),
+                    humidity=(
+                        learned.humidity
+                        if learned.humidity is not None and done.get("humidity") != r.db_ts
+                        else None
+                    ),
+                )
+                if take.temperature is not None:
+                    done["temperature"] = r.db_ts
+                if take.humidity is not None:
+                    done["humidity"] = r.db_ts
+                self._offsets[mac] = self._offsets.get(mac, Offset()).merge(take)
         self._buffer.append(r, to_juice_row(r, self._offsets.get(mac, Offset())))
 
     async def backfill(self, hours: int) -> int:

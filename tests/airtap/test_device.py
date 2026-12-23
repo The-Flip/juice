@@ -10,8 +10,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from airtap.config import DeviceSpec, Ssh
-from airtap.device import backfill_script, gather_script, master_argv, read_argv
+from airtap.device import (
+    Device,
+    SSHError,
+    _MasterDownError,
+    backfill_script,
+    gather_script,
+    master_argv,
+    read_argv,
+)
 
 SPEC = DeviceSpec(ip="192.168.2.72", mac="582D34717E82", name="workshop")
 SSH = Ssh(user="root", password="rockchip", connect_timeout=10)
@@ -77,3 +87,30 @@ def test_read_argv_reuses_the_master_without_auth():
     assert "ControlPath=/state/cm-582D34717E82.sock" in joined
     assert argv[-2] == "root@192.168.2.72"
     assert argv[-1] == "echo hi"
+
+
+async def test_run_retries_once_then_converts_a_dead_master_to_ssherror(tmp_path):
+    # If the master is still down after one reopen+retry, _run must surface
+    # SSHError (the documented type `gather`/`backfill`/`probe` expect), not let
+    # the internal _MasterDownError escape.
+    dev = Device(SPEC, SSH, tmp_path)
+    reads = 0
+
+    async def never_alive() -> bool:
+        return False
+
+    async def reopen() -> None:
+        return None
+
+    async def always_down(_cmd: str) -> str:
+        nonlocal reads
+        reads += 1
+        raise _MasterDownError("transport down")
+
+    dev._master_alive = never_alive  # type: ignore[method-assign]
+    dev._open_master = reopen  # type: ignore[method-assign]
+    dev._read = always_down  # type: ignore[method-assign]
+
+    with pytest.raises(SSHError):
+        await dev.gather()
+    assert reads == 2  # the initial read and exactly one retry

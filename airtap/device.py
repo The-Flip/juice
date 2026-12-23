@@ -203,7 +203,15 @@ class Device:
             # The master died under us (reboot, idle); reopen once and retry.
             log.info("Air %s: master connection down; reopening", self.name)
             await self._open_master()
-            return await self._read(remote_cmd)
+            try:
+                return await self._read(remote_cmd)
+            except _MasterDownError as exc:
+                # Still down after a fresh master: this is a real failure, not an
+                # internal signal. Surface it as SSHError so callers (gather,
+                # backfill, `airtap probe`) see the documented exception type.
+                raise SSHError(
+                    f"{self.name}: transport still down after reopening the master: {exc}"
+                ) from exc
 
     async def _read(self, remote_cmd: str) -> str:
         argv = read_argv(self.spec, self.ssh, self._sock, remote_cmd)

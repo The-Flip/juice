@@ -147,3 +147,16 @@ async def test_out_of_range_metric_stored_null(store):
     finally:
         await client.close()
     assert store.air_latest()[MAC]["co2"] is None
+
+
+async def test_overflowing_integer_metric_stored_null(store):
+    # float() of a huge JSON integer raises OverflowError before the magnitude
+    # check; the handler must still fold it to NULL, not 500 the whole batch.
+    client = await _client(store)
+    try:
+        h = {"Authorization": f"Bearer {TOKEN}"}
+        resp = await client.post(URL, json=[_row(co2=10**400)], headers=h)
+        assert resp.status == 200
+    finally:
+        await client.close()
+    assert store.air_latest()[MAC]["co2"] is None

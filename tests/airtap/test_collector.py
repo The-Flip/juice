@@ -133,6 +133,35 @@ async def test_offset_preserved_when_sht_missing_on_fresh_db_row(tmp_path):
     assert abs(latest["temperature"] - 20.0) < 1e-9
 
 
+async def test_one_field_missing_does_not_relearn_the_other(tmp_path):
+    # A fresh DB row yields a temperature correction but no humidity one (the SHT
+    # humidity read failed). The temperature offset must be frozen at what that
+    # row gave — a later minute whose sysfs temperature has moved must track the
+    # change, not be pinned back to the DB temperature by relearning the row.
+    base = "\n".join(
+        [
+            "SHT=temperature=244",  # humidity absent this cycle
+            "PM=pm1=34,pm25=42,pm10=44",
+            "LIGHT=light=8",
+            "NOISE=70",
+            "CO2=co2_ppm=99999",
+            "VOC=tvoc=30501",
+            "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|100.0|1797957900",
+        ]
+    )
+    dev = FakeDevice("AA", "a", gather=base)
+    coll, buf = _collector(tmp_path, [dev])
+    await coll.collect_once(TS)  # temp offset = 22.6 - 24.4 = -1.8; humidity unlearned
+
+    # Same DB row (timestamp unchanged), but sysfs temperature has risen to 25.0.
+    dev._gather = base.replace("SHT=temperature=244", "SHT=temperature=250")
+    await coll.collect_once(TS.replace(minute=31))
+
+    latest = max(buf.unsent(), key=lambda r: r.row["ts"]).row
+    # Frozen offset applied: 25.0 + (-1.8) = 23.2 — not pinned back to 22.6.
+    assert abs(latest["temperature"] - 23.2) < 1e-9
+
+
 async def test_backfill_buffers_db_rows(tmp_path):
     back = "\n".join(
         [

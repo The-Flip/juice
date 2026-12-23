@@ -92,7 +92,9 @@ def _metric(v: object) -> float | None:
         return None
     try:
         f = float(v)  # type: ignore[arg-type]
-    except TypeError, ValueError:
+    except TypeError, ValueError, OverflowError:
+        # OverflowError: float() of a huge JSON integer (e.g. 10**400) raises
+        # before the magnitude check below could fold it; treat it the same.
         return None
     if not math.isfinite(f) or abs(f) > _FLOAT32_MAX:
         return None

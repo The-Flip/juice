@@ -64,6 +64,22 @@ async def test_non_2xx_is_not_an_ack(tmp_path):
     assert buf.pending_count() == 2
 
 
+async def test_redirect_is_not_followed_or_acked(tmp_path):
+    # A 302 with a Location must not be chased to its target: following it could
+    # reach a 200 (an HTML page) that juice never used to store the rows, which
+    # would falsely ack them. Redirects off → the guard sees the 302 and raises.
+    buf = _buffer_with(tmp_path, 2)
+    up = Uplink(_cfg(), buf)
+    with aioresponses() as m:
+        m.post(URL, status=302, headers={"Location": "https://juice.example/elsewhere"})
+        # Where it would land if followed — a 200 that must never be reached.
+        m.get("https://juice.example/elsewhere", status=200, payload={"new": 2})
+        async with aiohttp.ClientSession() as s:
+            with pytest.raises(RuntimeError):
+                await up.flush_once(s)
+    assert buf.pending_count() == 2
+
+
 async def test_sends_bearer_token_and_json_body(tmp_path):
     buf = _buffer_with(tmp_path, 1)
     up = Uplink(_cfg(), buf)

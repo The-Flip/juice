@@ -53,10 +53,13 @@ class Uplink:
                 json=body,
                 headers={"Authorization": f"Bearer {self._cfg.token}"},
                 timeout=aiohttp.ClientTimeout(total=self._cfg.timeout_seconds),
+                allow_redirects=False,
             ) as resp:
-                # Only a 2xx is an ack. aiohttp can return a 3xx (e.g. a 302 with
-                # no Location) without raising, and marking those rows sent would
-                # drop them though juice never stored them.
+                # Only a 2xx is an ack. Don't follow redirects: a 302 with a
+                # Location would otherwise be chased to its target, and a 200 (an
+                # HTML page, say) from there would look like an ack though juice
+                # never stored the rows. With following off the guard sees the
+                # 3xx itself (as it does a 302 without Location) and we raise.
                 if not 200 <= resp.status < 300:
                     text = (await resp.text())[:200]
                     raise RuntimeError(f"air ingest HTTP {resp.status}: {text}")

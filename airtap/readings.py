@@ -143,11 +143,6 @@ class Offset:
             humidity=other.humidity if other.humidity is not None else self.humidity,
         )
 
-    @property
-    def complete(self) -> bool:
-        """Both corrections learned — nothing left to pick up from this db row."""
-        return self.temperature is not None and self.humidity is not None
-
 
 def learn_offset(reading: Reading) -> Offset | None:
     """The offset implied by a reading's database row, or None if it has none.
