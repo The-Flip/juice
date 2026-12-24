@@ -119,6 +119,13 @@ class Collector:
             if isinstance(res, BaseException):
                 log.warning("Air %s: read failed: %s", dev.name, res)
                 continue
+            if res.db_read_failed:
+                # The sysfs metrics are fine, but the per-metric DB query failed
+                # (missing table, failed copy, …): co2/tvoc are NULL this minute.
+                # Surface it rather than let the gap pass silently, as it used to.
+                log.warning(
+                    "Air %s: per-metric DB read failed; co2/tvoc NULL this minute", dev.name
+                )
             self._ingest(dev.mac, res)
             ok += 1
         return ok

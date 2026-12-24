@@ -109,11 +109,15 @@ def gather_script() -> str:
         f"N=$(cat {_NOISE_FILE} 2>/dev/null); "
         f"B=$(cat {_BATTERY_FILE} 2>/dev/null); "
         f"cp {_DB_PATH} {_DB_COPY} 2>/dev/null; "
+        # Capture sqlite3's own exit status (DRC) before `rm` overwrites $?. No
+        # `| head -1`: LIMIT 1 already yields one line, and a pipe would hand back
+        # head's status, hiding a failed query (missing table, bad copy) behind a
+        # silent empty DB= and a NULL co2/tvoc minute. The parser reports DRC≠0.
         f'D=$(sqlite3 {_DB_COPY} "SELECT {_DB_SELECT_COLS} FROM {_DB_FROM_JOIN} '
-        f'ORDER BY c.timestamp DESC LIMIT 1" 2>/dev/null | head -1); '
+        f'ORDER BY c.timestamp DESC LIMIT 1" 2>/dev/null); DRC=$?; '
         f"rm -f {_DB_COPY}; "
-        r"printf 'SHT=%s\nPM=%s\nLIGHT=%s\nNOISE=%s\nBATT=%s\nCO2=%s\nVOC=%s\nDB=%s\n' "
-        r'"$T" "$P" "$L" "$N" "$B" "$C" "$V" "$D"'
+        r"printf 'SHT=%s\nPM=%s\nLIGHT=%s\nNOISE=%s\nBATT=%s\nCO2=%s\nVOC=%s\nDB=%s\nDBRC=%s\n' "
+        r'"$T" "$P" "$L" "$N" "$B" "$C" "$V" "$D" "$DRC"'
     )
 
 

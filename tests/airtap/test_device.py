@@ -41,8 +41,12 @@ def test_gather_reads_every_node_and_prints_prefixed_block():
     ):
         assert node in s
     assert "/sys/class/power_supply/battery/capacity" in s
-    for prefix in ("SHT=", "PM=", "LIGHT=", "NOISE=", "BATT=", "CO2=", "VOC=", "DB="):
+    for prefix in ("SHT=", "PM=", "LIGHT=", "NOISE=", "BATT=", "CO2=", "VOC=", "DB=", "DBRC="):
         assert prefix in s
+    # The DB query's own exit status is captured (not masked by a `head` pipe),
+    # so a failed per-metric read surfaces instead of a silent NULL minute.
+    assert "DRC=$?" in s
+    assert "| head -1" not in s
     # co2/tvoc and the calibration reference come from the retained per-metric
     # tables, joined on timestamp — never the volatile host_cache queue.
     assert "table_host_cache_data" not in s

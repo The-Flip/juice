@@ -22,6 +22,7 @@ GATHER = "\n".join(
         "CO2=co2_ppm=99999",
         "VOC=tvoc=30501",
         "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|1797957900",
+        "DBRC=0",
     ]
 )
 
@@ -210,6 +211,27 @@ async def test_co2_tvoc_present_on_every_minute_between_db_marks(tmp_path):
         assert row["co2"] == 500.0
         assert row["tvoc"] == 75.0
         assert row["battery"] == 100.0  # live sysfs, present every minute
+
+
+async def test_db_read_failure_still_buffers_the_minute_with_null_co2(tmp_path):
+    # A failed per-metric query (DBRC != 0) must not drop the sysfs reading: the
+    # minute is still buffered (with NULL co2/tvoc) and the device counted read.
+    gather = "\n".join(
+        [
+            "SHT=temperature=244,humidity=359",
+            "PM=pm1=34,pm25=42,pm10=44",
+            "NOISE=70",
+            "BATT=100",
+            "DB=",
+            "DBRC=1",
+        ]
+    )
+    coll, buf = _collector(tmp_path, [FakeDevice("AA", "a", gather=gather)])
+    ok = await coll.collect_once(TS)
+    assert ok == 1
+    row = buf.unsent()[0].row
+    assert row["co2"] is None and row["tvoc"] is None
+    assert row["pm25"] == 42.0 and row["battery"] == 100.0  # sysfs unaffected
 
 
 async def test_backfill_buffers_db_rows(tmp_path):

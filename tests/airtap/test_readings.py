@@ -30,6 +30,7 @@ GATHER = "\n".join(
         "CO2=co2_ppm=505,temperature=226,humidity=414",
         "VOC=tvoc=30501",
         "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|1797957900",
+        "DBRC=0",
     ]
 )
 
@@ -61,6 +62,7 @@ def test_parse_gather_full():
     assert r.db_co2 == 500.0
     assert r.db_tvoc == 75.0
     assert r.db_ts == datetime(2026, 12, 22, 16, 45, tzinfo=UTC)
+    assert r.db_read_failed is False  # DBRC=0
 
 
 def test_sentinels_become_none():
@@ -180,6 +182,14 @@ def test_battery_comes_from_sysfs_and_absent_is_none():
 def test_battery_sentinel_is_none():
     r = parse_gather(TS, MAC, "BATT=99999")
     assert r.battery is None
+
+
+def test_db_read_failure_is_flagged():
+    # A non-zero DB query status (missing table, failed copy) must surface, not
+    # pass as a silent NULL minute. An absent or zero DBRC means no failure.
+    assert parse_gather(TS, MAC, "DBRC=1").db_read_failed is True
+    assert parse_gather(TS, MAC, "DBRC=0").db_read_failed is False
+    assert parse_gather(TS, MAC, "NOISE=70").db_read_failed is False  # no DBRC line
 
 
 def test_db_line_with_a_null_field_keeps_arity_and_sets_that_field_none():

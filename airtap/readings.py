@@ -109,6 +109,7 @@ class Reading:
     light: float | None = None
     noise: float | None = None
     battery: float | None = None  # sysfs power-supply capacity (live, 1-min)
+    db_read_failed: bool = False  # the per-metric sqlite3 query exited non-zero
     co2_raw: float | None = None  # opportunistic; mostly a sentinel → None
     voc_raw: float | None = None  # raw SGP40 signal, not an index; record only
     # per-metric tables (calibrated, ~15-min)
@@ -214,6 +215,7 @@ P_BATT = "BATT="
 P_CO2 = "CO2="
 P_VOC = "VOC="
 P_DB = "DB="
+P_DBRC = "DBRC="  # the DB query's exit status; non-zero → the read failed
 
 
 def parse_gather(ts: datetime, mac: str, text: str) -> Reading:
@@ -221,7 +223,7 @@ def parse_gather(ts: datetime, mac: str, text: str) -> Reading:
     lines: dict[str, str] = {}
     for raw in text.splitlines():
         line = raw.strip()
-        for prefix in (P_SHT, P_PM, P_LIGHT, P_NOISE, P_BATT, P_CO2, P_VOC, P_DB):
+        for prefix in (P_SHT, P_PM, P_LIGHT, P_NOISE, P_BATT, P_CO2, P_VOC, P_DB, P_DBRC):
             if line.startswith(prefix):
                 lines[prefix] = line[len(prefix) :]
                 break
@@ -244,6 +246,8 @@ def parse_gather(ts: datetime, mac: str, text: str) -> Reading:
     r.voc_raw = _clean(parse_kv(lines.get(P_VOC, "")).get("tvoc"))
 
     _apply_db(r, lines.get(P_DB, ""))
+    rc = _scalar(lines.get(P_DBRC, ""))
+    r.db_read_failed = rc is not None and rc != 0.0
     return r
 
 
