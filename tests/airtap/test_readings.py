@@ -180,3 +180,13 @@ def test_battery_comes_from_sysfs_and_absent_is_none():
 def test_battery_sentinel_is_none():
     r = parse_gather(TS, MAC, "BATT=99999")
     assert r.battery is None
+
+
+def test_db_line_with_a_null_field_keeps_arity_and_sets_that_field_none():
+    # A LEFT-joined sensor with no row at this timestamp comes back as an empty
+    # field between the pipes; the others must still parse and the row stand.
+    r = parse_db_line(MAC, "22.6|41.4|500.0||40.0|75.0|70.0|1797957900")
+    assert r is not None
+    assert r.db_co2 == 500.0 and r.db_tvoc == 75.0
+    assert r.db_pm25 is None  # the empty (NULL) column
+    assert r.db_temperature == 22.6

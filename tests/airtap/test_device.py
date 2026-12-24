@@ -56,6 +56,9 @@ def test_gather_reads_every_node_and_prints_prefixed_block():
         "table_noise_data",
     ):
         assert table in s
+    # Driven from co2e with LEFT joins, so a missing sensor row at a timestamp
+    # yields a NULL field, not a dropped minute's CO₂/tVOC.
+    assert "LEFT JOIN" in s
 
 
 def test_backfill_script_filters_by_timestamp():

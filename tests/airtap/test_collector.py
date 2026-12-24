@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from airtap.buffer import Buffer
 from airtap.collector import Collector
@@ -161,6 +161,37 @@ async def test_one_field_missing_does_not_relearn_the_other(tmp_path):
     latest = max(buf.unsent(), key=lambda r: r.row["ts"]).row
     # Frozen offset applied: 25.0 + (-1.8) = 23.2 — not pinned back to 22.6.
     assert abs(latest["temperature"] - 23.2) < 1e-9
+
+
+async def test_stale_db_reference_is_not_learned_until_fresh(tmp_path):
+    # The per-metric read returns the latest *retained* row, which on a restart
+    # mid-window can predate the sysfs reading. Learning db − sysfs from it would
+    # bake in drift, so a reference older than the freshness window is not
+    # learned: temp ships uncalibrated until a fresh mark arrives. co2/tvoc still
+    # carry forward from that row regardless of the gate.
+    stale_ts = int((TS - timedelta(minutes=20)).timestamp())
+    stale = "\n".join(
+        [
+            "SHT=temperature=244,humidity=359",
+            "PM=pm1=34,pm25=42,pm10=44",
+            "NOISE=70",
+            "BATT=100",
+            f"DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|{stale_ts}",
+        ]
+    )
+    dev = FakeDevice("AA", "a", gather=stale)
+    coll, buf = _collector(tmp_path, [dev])
+    await coll.collect_once(TS)
+    assert "AA" not in coll._offsets  # nothing learned from the stale row
+    row = max(buf.unsent(), key=lambda r: r.row["ts"]).row
+    assert row["temperature"] == 24.4  # raw sysfs, uncalibrated fallback
+    assert row["co2"] == 500.0 and row["tvoc"] == 75.0  # carried forward anyway
+
+    # A fresh mark (within the window) is learned normally.
+    fresh_ts = int((TS - timedelta(minutes=1)).timestamp())
+    dev._gather = stale.replace(f"|70.0|{stale_ts}", f"|70.0|{fresh_ts}")
+    await coll.collect_once(TS.replace(minute=31))
+    assert abs(coll._offsets["AA"].temperature - (22.6 - 24.4)) < 1e-9
 
 
 async def test_co2_tvoc_present_on_every_minute_between_db_marks(tmp_path):

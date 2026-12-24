@@ -59,15 +59,23 @@ _DB_COPY = "/tmp/airtap-read.db"
 # timestamp — the pipe-separated shape the DB parser expects. (The device's
 # `table_host_cache_data` is its pending-upload-to-cloud queue; it empties as
 # soon as the device reaches the Qingping cloud, so it is deliberately unused.)
+#
+# The firmware writes all per-metric rows on one 15-min grid (verified aligned on
+# all three boards: identical row counts and min/max timestamps), so the join is
+# complete in practice. We drive from table_co2e_data (CO₂, a metric juice must
+# not lose) and **LEFT** JOIN the rest, so if the firmware ever omits one
+# sensor's row at a timestamp, that field comes back NULL (parsed to None) rather
+# than dropping the whole minute's CO₂/tVOC — the parser already treats an absent
+# field as None.
 _DB_SELECT_COLS = "tp.value, h.value, c.value, p25.value, p10.value, v.value, ns.value, c.timestamp"
 _DB_FROM_JOIN = (
     "table_co2e_data c "
-    "JOIN table_temp_data tp USING(timestamp) "
-    "JOIN table_humi_data h USING(timestamp) "
-    "JOIN table_pm25_data p25 USING(timestamp) "
-    "JOIN table_pm10_data p10 USING(timestamp) "
-    "JOIN table_tvoc_data v USING(timestamp) "
-    "JOIN table_noise_data ns USING(timestamp)"
+    "LEFT JOIN table_temp_data tp USING(timestamp) "
+    "LEFT JOIN table_humi_data h USING(timestamp) "
+    "LEFT JOIN table_pm25_data p25 USING(timestamp) "
+    "LEFT JOIN table_pm10_data p10 USING(timestamp) "
+    "LEFT JOIN table_tvoc_data v USING(timestamp) "
+    "LEFT JOIN table_noise_data ns USING(timestamp)"
 )
 
 # How long a master connection persists with no client. Comfortably longer than
