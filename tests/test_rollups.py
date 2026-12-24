@@ -15,7 +15,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from juice.rollups import RETRO_PLAY_HOURS_MIGRATION, apply_retro_migration
+from juice.rollups import (
+    AIR_CLAMP_REPAIR_MIGRATION,
+    RETRO_PLAY_HOURS_MIGRATION,
+    apply_air_clamp_repair,
+    apply_retro_migration,
+)
 from juice.store import Store
 
 
@@ -90,6 +95,97 @@ class TestRetroPlayHoursMigration:
             "SELECT SUM(play_seconds) FROM hourly_play_seconds WHERE machine_id = ?", [mid]
         ).fetchone()[0]
         assert play == pytest.approx(3000.0)
+
+
+class TestAirClampRepair:
+    """The one-off migration that nulls firmware-clamped air marks already stored
+    before airtap learned to reject them (temperature 50.0 C / humidity 100.0
+    %RH, the device's error record; the raw sysfs read underneath was fine)."""
+
+    MAC = "582D34717E3A"
+    T0 = datetime(2026, 12, 23, 22, 0, 0, tzinfo=UTC)
+
+    def _seed(self, store: Store) -> None:
+        # (ts, mac, temperature, humidity, co2, pm25, pm10, tvoc, noise, battery)
+        store.insert_air_readings(
+            [
+                # normal marks
+                (self.T0, self.MAC, 21.7, 27.8, 640.0, 10.0, 10.0, 47.0, 61.0, 100.0),
+                (
+                    self.T0 + timedelta(minutes=1),
+                    self.MAC,
+                    21.8,
+                    27.9,
+                    641.0,
+                    10.0,
+                    10.0,
+                    47.0,
+                    61.0,
+                    100.0,
+                ),
+                # clamped marks: temp/humidity pegged, but co2/pm/tvoc/noise still good
+                (
+                    self.T0 + timedelta(minutes=2),
+                    self.MAC,
+                    50.0,
+                    100.0,
+                    642.0,
+                    11.0,
+                    11.0,
+                    48.0,
+                    62.0,
+                    100.0,
+                ),
+                (
+                    self.T0 + timedelta(minutes=3),
+                    self.MAC,
+                    50.2,
+                    99.7,
+                    643.0,
+                    11.0,
+                    11.0,
+                    48.0,
+                    62.0,
+                    100.0,
+                ),
+            ]
+        )
+
+    def _rows(self, store: Store) -> list[dict]:
+        return store.air_history(self.MAC, self.T0, self.T0 + timedelta(hours=1))
+
+    def test_nulls_only_the_clamped_temp_and_humidity_and_marks_once(self, store: Store) -> None:
+        self._seed(store)
+        assert store.has_migration(AIR_CLAMP_REPAIR_MIGRATION) is False
+
+        apply_air_clamp_repair(store)
+
+        rows = self._rows(store)
+        # The two normal marks are untouched.
+        assert rows[0]["temperature"] == pytest.approx(21.7)
+        assert rows[1]["humidity"] == pytest.approx(27.9)
+        # The two clamped marks: temperature and humidity nulled...
+        assert rows[2]["temperature"] is None and rows[2]["humidity"] is None
+        assert rows[3]["temperature"] is None and rows[3]["humidity"] is None
+        # ...but the good metrics in the same rows survive (fields nulled, not rows deleted).
+        assert rows[2]["co2"] == pytest.approx(642.0) and rows[2]["noise"] == pytest.approx(62.0)
+        assert rows[3]["pm25"] == pytest.approx(11.0)
+        assert store.has_migration(AIR_CLAMP_REPAIR_MIGRATION) is True
+
+    def test_is_noop_when_already_applied(self, store: Store) -> None:
+        self._seed(store)
+        store.mark_migration(AIR_CLAMP_REPAIR_MIGRATION)
+
+        apply_air_clamp_repair(store)
+
+        # Marker already set, so the clamped values are left as they were.
+        assert self._rows(store)[2]["temperature"] == pytest.approx(50.0)
+
+    def test_repair_is_idempotent_and_counts_what_it_nulls(self, store: Store) -> None:
+        self._seed(store)
+        # Two clamped rows × (temperature + humidity) = 4 values nulled, then none.
+        assert store.repair_air_clamps() == 4
+        assert store.repair_air_clamps() == 0
 
 
 class TestTheRollupsRunOffTheEventLoop:

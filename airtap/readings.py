@@ -44,6 +44,21 @@ SENTINELS = frozenset({99999.0, -128.0})
 # The device reports SHTV4 temperature and humidity as an integer ×10.
 SHT_SCALE = 10.0
 
+# Plausible bounds for a *calibrated* per-metric mark (db_temperature,
+# db_humidity), for the museum's climate-controlled indoor air. The device's
+# firmware occasionally writes a clamped error record — temperature pegged to
+# 50.0 °C and humidity to 100.0 %RH at the same 15-min mark — when it rejects a
+# sample (observed on two of three monitors, ~once a day; see api/air). That is
+# the device's own calibrated figure, not a sysfs artifact, so the raw SHT read
+# underneath is fine. A mark outside these bounds is treated as absent, like a
+# sentinel: it is not stored, and — the load-bearing part — never learned as an
+# offset (`db − sysfs` ≈ +27 °C), which would otherwise smear ~50 °C across
+# every 1-minute reading until the next mark, a 15–25 min plateau.
+CALIBRATED_BOUNDS = {
+    "temperature": (-10.0, 45.0),  # °C; the firmware clamp is 50.0
+    "humidity": (0.0, 99.0),  # %RH; the firmware clamp is 100.0
+}
+
 # The columns of juice's air_readings table, in the order insert_air_readings
 # expects after (ts, mac). The POST body and the server handler both key off
 # this list, so the two stay in step.
@@ -60,6 +75,15 @@ def _clean(v: float | None) -> float | None:
     if v is None:
         return None
     return None if v in SENTINELS else v
+
+
+def _plausible(field: str, v: float | None) -> float | None:
+    """A calibrated mark within its indoor bound, or None when the firmware
+    clamped it to an error value (see CALIBRATED_BOUNDS)."""
+    if v is None:
+        return None
+    lo, hi = CALIBRATED_BOUNDS[field]
+    return v if lo <= v <= hi else None
 
 
 def parse_kv(s: str) -> dict[str, float]:
@@ -308,6 +332,9 @@ def _apply_db(r: Reading, db: str) -> None:
             setattr(r, f"db_{name}", _clean(float(raw)))
         except ValueError:
             pass
+    # Reject a firmware-clamped calibrated mark before it is learned or stored.
+    r.db_temperature = _plausible("temperature", r.db_temperature)
+    r.db_humidity = _plausible("humidity", r.db_humidity)
     try:
         r.db_ts = datetime.fromtimestamp(int(parts[-1]), UTC)
     except ValueError, OSError, OverflowError:

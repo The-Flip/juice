@@ -200,3 +200,47 @@ def test_db_line_with_a_null_field_keeps_arity_and_sets_that_field_none():
     assert r.db_co2 == 500.0 and r.db_tvoc == 75.0
     assert r.db_pm25 is None  # the empty (NULL) column
     assert r.db_temperature == 22.6
+
+
+# The device's per-metric tables occasionally clamp a bad 15-min mark to an
+# error record — temperature 50.0 C and humidity 100.0 %RH, both pegged to
+# their maxima at the same mark — while the raw SHT reads normally. Such a mark
+# must be treated as absent: not stored, and above all not learnable as an
+# offset (db − sysfs ≈ +27), which would otherwise smear ~50 C across every
+# 1-min reading until the next mark (a 15–25 min plateau).
+CLAMPED_DB = "50.0|100.0|500.0|37.0|40.0|75.0|70.0|1797957900"
+
+
+def test_clamped_calibrated_mark_becomes_none_but_keeps_the_rest():
+    block = "\n".join(["SHT=temperature=234,humidity=350", f"DB={CLAMPED_DB}", "DBRC=0"])
+    r = parse_gather(TS, MAC, block)
+    assert r.db_temperature is None  # 50.0 C clamp rejected
+    assert r.db_humidity is None  # 100.0 %RH clamp rejected
+    assert r.db_ts is not None  # the mark still carries its timestamp
+    assert r.db_co2 == 500.0  # untouched metrics in the same record survive
+    assert r.db_tvoc == 75.0
+    # The raw sysfs read, which was fine, is left alone.
+    assert r.temp_raw == 23.4 and r.humidity_raw == 35.0
+
+
+def test_clamped_mark_is_not_learned_as_an_offset():
+    r = parse_gather(TS, MAC, "\n".join(["SHT=temperature=234,humidity=350", f"DB={CLAMPED_DB}"]))
+    off = learn_offset(r)
+    assert off is not None  # db_ts present, so an Offset is returned
+    assert off.temperature is None  # but nothing learnable from the clamp
+    assert off.humidity is None
+
+
+def test_db_juice_row_drops_a_clamped_mark():
+    r = parse_db_line(MAC, CLAMPED_DB)
+    assert r is not None
+    row = db_juice_row(r)
+    assert row["temperature"] is None and row["humidity"] is None
+    assert row["co2"] == 500.0  # good metrics in the same record are kept
+
+
+def test_plausible_calibrated_values_pass_through():
+    # A normal indoor mark is untouched; the bound is well above museum air.
+    r = parse_db_line(MAC, "23.0|41.4|500.0|37.0|40.0|75.0|70.0|1797957900")
+    assert r is not None
+    assert r.db_temperature == 23.0 and r.db_humidity == 41.4
