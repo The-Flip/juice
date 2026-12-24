@@ -19,7 +19,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from airtap.buffer import Buffer
@@ -39,6 +39,17 @@ log = logging.getLogger(__name__)
 # Re-run the device-database backfill this often, to heal any window airtap
 # missed while the loop was alive but a device was briefly unreachable.
 _BACKFILL_INTERVAL_S = 6 * 3600
+
+# How recent a calibrated DB row must be, relative to the minute being read, to
+# learn the temp/humidity offset from it. The per-metric read returns the latest
+# *retained* 15-min row, which can be up to ~15 min old; learning `db − sysfs`
+# against it when it predates the sysfs reading would bake a drifted bias into
+# the offset. In steady state airtap sees each row the minute it is written
+# (~1 min old) and learns once per row, so this only gates the stale row a
+# restart lands on mid-window: those minutes ship uncalibrated (offset unlearned)
+# until the next fresh mark, rather than carrying a wrong offset. co2/tvoc still
+# carry forward from the retained row regardless — only offset learning is gated.
+_OFFSET_MAX_AGE = timedelta(minutes=5)
 
 
 class _Readable(Protocol):
@@ -108,6 +119,13 @@ class Collector:
             if isinstance(res, BaseException):
                 log.warning("Air %s: read failed: %s", dev.name, res)
                 continue
+            if res.db_read_failed:
+                # The sysfs metrics are fine, but the per-metric DB query failed
+                # (missing table, failed copy, …): co2/tvoc are NULL this minute.
+                # Surface it rather than let the gap pass silently, as it used to.
+                log.warning(
+                    "Air %s: per-metric DB read failed; co2/tvoc NULL this minute", dev.name
+                )
             self._ingest(dev.mac, res)
             ok += 1
         return ok
@@ -117,8 +135,16 @@ class Collector:
         return parse_gather(ts, dev.mac, text)
 
     def _ingest(self, mac: str, r: Reading) -> None:
-        """Update the offset from a fresh DB row, then buffer the calibrated row."""
-        if r.db_ts is not None:
+        """Update the offset from a fresh DB row, then buffer the calibrated row.
+
+        co2/tvoc need no carry-forward state here: the per-metric tables airtap
+        reads are retained ~24 h on the board, so the "latest row" is present on
+        every minute between the 15-min marks and the device's own retention
+        carries the value forward. (The earlier host_cache source emptied on a
+        cloud-connected board, which is why those fields had to be read from the
+        retained tables instead.)
+        """
+        if r.db_ts is not None and r.ts - r.db_ts <= _OFFSET_MAX_AGE:
             learned = learn_offset(r)
             if learned is not None:
                 # Learn each field at most once per DB row, independently. A

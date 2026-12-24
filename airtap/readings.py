@@ -7,11 +7,18 @@ Two sources feed one reading:
 
 - **sysfs** nodes, read live every minute: temperature and humidity (SHTV4, the
   device reports them ×10), PM1/2.5/10 (pm9500), light (OPT3004), noise (a mic
-  level file), and — opportunistically — a raw CO₂ ppm and the raw SGP40 VOC
-  signal, kept for the record but not sent to juice.
-- the device's **SQLite** `table_host_cache_data`, whose newest row holds the
-  firmware-**calibrated** metrics but only advances every ~15 minutes: CO₂, tVOC
-  and battery come from here, and so does the calibration reference (below).
+  level file), battery (the power-supply capacity node), and — opportunistically
+  — a raw CO₂ ppm and the raw SGP40 VOC signal, kept for the record but not sent
+  to juice.
+- the device's **SQLite** per-metric tables (`table_co2e_data`,
+  `table_tvoc_data`, `table_temp_data`, `table_humi_data`, …), whose newest rows
+  hold the firmware-**calibrated** metrics but only advance every ~15 minutes:
+  CO₂ and tVOC come from here, and so does the calibration reference (below).
+  These tables are retained ~24 h on the board regardless of cloud sync — unlike
+  `table_host_cache_data`, which is the device's pending-upload-to-cloud queue
+  and empties the moment the device reaches the Qingping cloud, so airtap does
+  not read it (an earlier version did, and lost CO₂/tVOC on every
+  cloud-connected board between the 15-min marks).
 
 **Calibration.** The SHTV4 temperature and humidity read ~2 °C / %RH above the
 calibrated database values. airtap learns a per-device offset — `db − sysfs` at
@@ -42,9 +49,10 @@ SHT_SCALE = 10.0
 # this list, so the two stay in step.
 JUICE_FIELDS = ("temperature", "humidity", "co2", "pm25", "pm10", "tvoc", "noise", "battery")
 
-# The host_cache columns airtap selects, in order. temperature/humidity are the
-# calibration reference; co2/tvoc/battery are what juice stores from here.
-DB_COLUMNS = ("temperature", "humidity", "co2", "pm25", "pm10", "tvoc", "noise", "battery")
+# The per-metric columns airtap selects, in order, followed by the timestamp.
+# temperature/humidity are the calibration reference; co2/tvoc are what juice
+# stores from here. battery is read live from sysfs, not the database.
+DB_COLUMNS = ("temperature", "humidity", "co2", "pm25", "pm10", "tvoc", "noise")
 
 
 def _clean(v: float | None) -> float | None:
@@ -100,9 +108,11 @@ class Reading:
     pm10: float | None = None
     light: float | None = None
     noise: float | None = None
+    battery: float | None = None  # sysfs power-supply capacity (live, 1-min)
+    db_read_failed: bool = False  # the per-metric sqlite3 query exited non-zero
     co2_raw: float | None = None  # opportunistic; mostly a sentinel → None
     voc_raw: float | None = None  # raw SGP40 signal, not an index; record only
-    # host_cache (calibrated, ~15-min)
+    # per-metric tables (calibrated, ~15-min)
     db_temperature: float | None = None
     db_humidity: float | None = None
     db_co2: float | None = None
@@ -110,7 +120,6 @@ class Reading:
     db_pm10: float | None = None
     db_tvoc: float | None = None
     db_noise: float | None = None
-    db_battery: float | None = None
     db_ts: datetime | None = None
 
 
@@ -165,9 +174,9 @@ def to_juice_row(reading: Reading, offset: Offset) -> dict[str, float | None | s
     """Project a reading onto juice's air_readings fields, calibrated.
 
     temperature/humidity: sysfs + offset (continuous with the calibrated series).
-    pm25/pm10/noise: sysfs, which already matches the database.
-    co2/tvoc/battery: the latest database row, carried forward between its
-    ~15-min updates. light and pm1 are deliberately not here.
+    pm25/pm10/noise/battery: sysfs (pm/noise already match the database).
+    co2/tvoc: the latest per-metric row, carried forward between its ~15-min
+    updates by the board's own retention. light and pm1 are deliberately not here.
     """
     return {
         "ts": _iso(reading.ts),
@@ -179,7 +188,7 @@ def to_juice_row(reading: Reading, offset: Offset) -> dict[str, float | None | s
         "pm10": reading.pm10,
         "tvoc": reading.db_tvoc,
         "noise": reading.noise,
-        "battery": reading.db_battery,
+        "battery": reading.battery,
     }
 
 
@@ -202,9 +211,11 @@ P_SHT = "SHT="
 P_PM = "PM="
 P_LIGHT = "LIGHT="
 P_NOISE = "NOISE="
+P_BATT = "BATT="
 P_CO2 = "CO2="
 P_VOC = "VOC="
 P_DB = "DB="
+P_DBRC = "DBRC="  # the DB query's exit status; non-zero → the read failed
 
 
 def parse_gather(ts: datetime, mac: str, text: str) -> Reading:
@@ -212,7 +223,7 @@ def parse_gather(ts: datetime, mac: str, text: str) -> Reading:
     lines: dict[str, str] = {}
     for raw in text.splitlines():
         line = raw.strip()
-        for prefix in (P_SHT, P_PM, P_LIGHT, P_NOISE, P_CO2, P_VOC, P_DB):
+        for prefix in (P_SHT, P_PM, P_LIGHT, P_NOISE, P_BATT, P_CO2, P_VOC, P_DB, P_DBRC):
             if line.startswith(prefix):
                 lines[prefix] = line[len(prefix) :]
                 break
@@ -230,10 +241,13 @@ def parse_gather(ts: datetime, mac: str, text: str) -> Reading:
 
     r.light = _clean(parse_kv(lines.get(P_LIGHT, "")).get("light"))
     r.noise = _clean(_scalar(lines.get(P_NOISE, "")))
+    r.battery = _clean(_scalar(lines.get(P_BATT, "")))
     r.co2_raw = _clean(parse_kv(lines.get(P_CO2, "")).get("co2_ppm"))
     r.voc_raw = _clean(parse_kv(lines.get(P_VOC, "")).get("tvoc"))
 
     _apply_db(r, lines.get(P_DB, ""))
+    rc = _scalar(lines.get(P_DBRC, ""))
+    r.db_read_failed = rc is not None and rc != 0.0
     return r
 
 
@@ -255,8 +269,9 @@ def parse_db_line(mac: str, line: str) -> Reading | None:
 def db_juice_row(reading: Reading) -> dict[str, float | None | str]:
     """Project a database-only (backfill) reading onto juice's fields.
 
-    The host_cache values are already calibrated, so they map straight across —
-    no offset, and no sysfs light/pm1.
+    The per-metric values are already calibrated, so they map straight across —
+    no offset, and no sysfs light/pm1. battery is None: it is a live sysfs value
+    with no retained per-metric table, so a historical row cannot carry it.
     """
     return {
         "ts": _iso(reading.ts),
@@ -268,7 +283,7 @@ def db_juice_row(reading: Reading) -> dict[str, float | None | str]:
         "pm10": reading.db_pm10,
         "tvoc": reading.db_tvoc,
         "noise": reading.db_noise,
-        "battery": reading.db_battery,
+        "battery": None,
     }
 
 
@@ -277,7 +292,7 @@ def _scale(v: float | None) -> float | None:
 
 
 def _apply_db(r: Reading, db: str) -> None:
-    """Fill a Reading's db_* fields from a pipe-separated host_cache row.
+    """Fill a Reading's db_* fields from a pipe-separated per-metric join row.
 
     Format is DB_COLUMNS then a unix timestamp, e.g. `22.6|41.4|500|37|...|179…`.
     An empty string (no database row available) leaves them all None.

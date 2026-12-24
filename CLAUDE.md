@@ -329,10 +329,14 @@ token-gated `POST /api/v2/air/ingest` rather than a WebSocket, because air is
 system `ssh` client — **password auth** into one `ControlMaster` master per
 board (the boards' read-only rootfs can't hold an ssh key), opened by driving
 the password through a pty once, with per-minute reads reusing the socket. It reads
-sysfs for the live 1-min metrics and the device's own SQLite for the calibrated
-15-min CO₂/tVOC/battery, learns a per-device temp/humidity offset from that
-database, and self-heals gaps from the board's ~24 h of retained history. A row
-is marked sent only after juice's 2xx (durability, like tap). Deployed with
+sysfs for the live 1-min metrics (temp/humidity/PM/light/noise/**battery**) and
+the device's own SQLite **per-metric tables** (`table_co2e_data`,
+`table_tvoc_data`, `table_temp_data`, …, joined on timestamp) for the calibrated
+15-min CO₂/tVOC, learns a per-device temp/humidity offset from those, and
+self-heals gaps from the board's ~24 h of retained history. It deliberately does
+**not** read `table_host_cache_data` (the device's pending-upload-to-cloud queue,
+which empties the moment the board reaches the Qingping cloud). A row is marked
+sent only after juice's 2xx (durability, like tap). Deployed with
 `make deploy-air HOST=bumper` (`scripts/deploy-air.sh`, `deploy/airtap/`,
 `Dockerfile.airtap`). Read **`airtap/README.md`** for the design, and
 `airtap.toml.example` for every setting. This **replaced the Qingping cloud
@@ -498,11 +502,15 @@ museum box) reads each monitor over SSH once a minute and POSTs the readings to
 `JUICE_INGEST_TOKEN` (`Access.SERVICE`), registered only when it is set. This replaced the
 Qingping cloud poll, which is **retired**: `serve` opens no cloud session. See `airtap/README.md`.
 
-- Direct sysfs sensors (temp, humidity, PM, light, noise) are read every minute; CO₂/tVOC/
-  battery come from the device's own 15-min database row (`airtap` carries them forward).
-  Temperature/humidity are calibrated with a per-device offset airtap learns from that
-  database. `air_readings` dedupes on `(ts, mac)`, so a replayed batch is harmless. `light`
-  and `pm1` are collected by airtap but **not yet stored in juice** (no column — a later step).
+- Direct sysfs sensors (temp, humidity, PM, light, noise, battery) are read every minute;
+  CO₂/tVOC come from the device's own **per-metric tables** (the 15-min calibrated series,
+  joined on timestamp), carried forward by the board's ~24 h retention between marks.
+  Temperature/humidity are calibrated with a per-device offset airtap learns from those
+  tables. (It does not use `table_host_cache_data`: that is the device's cloud-upload queue
+  and empties once the board reaches the Qingping cloud, which left CO₂/tVOC null between
+  marks on a connected board.) `air_readings` dedupes on `(ts, mac)`, so a replayed batch is
+  harmless. `light` and `pm1` are collected by airtap but **not yet stored in juice** (no
+  column — a later step).
 - View live values + 7-day history at **`/air`** (public-readable, like `/usage`); charts
   read `air_readings` directly (now 1-min dense) and break at gaps (`splitAtGaps`).
 - `juice/retention.py` prunes `air_readings` on a generous flat window

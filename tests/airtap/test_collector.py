@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from airtap.buffer import Buffer
 from airtap.collector import Collector
@@ -18,9 +18,11 @@ GATHER = "\n".join(
         "PM=pm1=34,pm25=42,pm10=44",
         "LIGHT=light=8",
         "NOISE=70",
+        "BATT=100",
         "CO2=co2_ppm=99999",
         "VOC=tvoc=30501",
-        "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|100.0|1797957900",
+        "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|1797957900",
+        "DBRC=0",
     ]
 )
 
@@ -87,8 +89,8 @@ async def test_offset_relearns_when_db_advances(tmp_path):
     await coll.collect_once(TS)
     # New DB row: calibrated temp now 20.0 while sysfs still 24.4 → offset -4.4.
     dev._gather = GATHER.replace(
-        "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|100.0|1797957900",
-        "DB=20.0|50.0|480.0|37.0|40.0|60.0|70.0|100.0|1797958800",
+        "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|1797957900",
+        "DB=20.0|50.0|480.0|37.0|40.0|60.0|70.0|1797958800",
     )
     await coll.collect_once(TS.replace(minute=31))
     rows = {r.row["ts"]: r.row for r in buf.unsent()}
@@ -113,7 +115,7 @@ async def test_offset_preserved_when_sht_missing_on_fresh_db_row(tmp_path):
             "NOISE=70",
             "CO2=co2_ppm=99999",
             "VOC=tvoc=30501",
-            "DB=20.0|50.0|480.0|37.0|40.0|60.0|70.0|100.0|1797958800",
+            "DB=20.0|50.0|480.0|37.0|40.0|60.0|70.0|1797958800",
         ]
     )
     await coll.collect_once(TS.replace(minute=31))
@@ -124,8 +126,8 @@ async def test_offset_preserved_when_sht_missing_on_fresh_db_row(tmp_path):
 
     # SHT returns with the new DB row still current → the old offset still applies.
     dev._gather = GATHER.replace(
-        "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|100.0|1797957900",
-        "DB=20.0|50.0|480.0|37.0|40.0|60.0|70.0|100.0|1797958800",
+        "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|1797957900",
+        "DB=20.0|50.0|480.0|37.0|40.0|60.0|70.0|1797958800",
     )
     await coll.collect_once(TS.replace(minute=32))
     latest = max(buf.unsent(), key=lambda r: r.row["ts"]).row
@@ -146,7 +148,7 @@ async def test_one_field_missing_does_not_relearn_the_other(tmp_path):
             "NOISE=70",
             "CO2=co2_ppm=99999",
             "VOC=tvoc=30501",
-            "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|100.0|1797957900",
+            "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|1797957900",
         ]
     )
     dev = FakeDevice("AA", "a", gather=base)
@@ -162,11 +164,81 @@ async def test_one_field_missing_does_not_relearn_the_other(tmp_path):
     assert abs(latest["temperature"] - 23.2) < 1e-9
 
 
+async def test_stale_db_reference_is_not_learned_until_fresh(tmp_path):
+    # The per-metric read returns the latest *retained* row, which on a restart
+    # mid-window can predate the sysfs reading. Learning db − sysfs from it would
+    # bake in drift, so a reference older than the freshness window is not
+    # learned: temp ships uncalibrated until a fresh mark arrives. co2/tvoc still
+    # carry forward from that row regardless of the gate.
+    stale_ts = int((TS - timedelta(minutes=20)).timestamp())
+    stale = "\n".join(
+        [
+            "SHT=temperature=244,humidity=359",
+            "PM=pm1=34,pm25=42,pm10=44",
+            "NOISE=70",
+            "BATT=100",
+            f"DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|{stale_ts}",
+        ]
+    )
+    dev = FakeDevice("AA", "a", gather=stale)
+    coll, buf = _collector(tmp_path, [dev])
+    await coll.collect_once(TS)
+    assert "AA" not in coll._offsets  # nothing learned from the stale row
+    row = max(buf.unsent(), key=lambda r: r.row["ts"]).row
+    assert row["temperature"] == 24.4  # raw sysfs, uncalibrated fallback
+    assert row["co2"] == 500.0 and row["tvoc"] == 75.0  # carried forward anyway
+
+    # A fresh mark (within the window) is learned normally.
+    fresh_ts = int((TS - timedelta(minutes=1)).timestamp())
+    dev._gather = stale.replace(f"|70.0|{stale_ts}", f"|70.0|{fresh_ts}")
+    await coll.collect_once(TS.replace(minute=31))
+    assert abs(coll._offsets["AA"].temperature - (22.6 - 24.4)) < 1e-9
+
+
+async def test_co2_tvoc_present_on_every_minute_between_db_marks(tmp_path):
+    # Regression: on a cloud-connected board the per-metric tables are retained,
+    # so the gather's DB row is present every minute (not only at the 15-min
+    # mark). Two consecutive between-mark minutes carrying the same (unchanged)
+    # DB row must both ship co2/tvoc — the earlier host_cache source emptied
+    # between marks and shipped null, the bug this fixes.
+    dev = FakeDevice("AA", "a")  # same GATHER (same DB timestamp) each minute
+    coll, buf = _collector(tmp_path, [dev])
+    await coll.collect_once(TS.replace(minute=31))
+    await coll.collect_once(TS.replace(minute=32))
+    rows = [r.row for r in buf.unsent()]
+    assert len(rows) == 2
+    for row in rows:
+        assert row["co2"] == 500.0
+        assert row["tvoc"] == 75.0
+        assert row["battery"] == 100.0  # live sysfs, present every minute
+
+
+async def test_db_read_failure_still_buffers_the_minute_with_null_co2(tmp_path):
+    # A failed per-metric query (DBRC != 0) must not drop the sysfs reading: the
+    # minute is still buffered (with NULL co2/tvoc) and the device counted read.
+    gather = "\n".join(
+        [
+            "SHT=temperature=244,humidity=359",
+            "PM=pm1=34,pm25=42,pm10=44",
+            "NOISE=70",
+            "BATT=100",
+            "DB=",
+            "DBRC=1",
+        ]
+    )
+    coll, buf = _collector(tmp_path, [FakeDevice("AA", "a", gather=gather)])
+    ok = await coll.collect_once(TS)
+    assert ok == 1
+    row = buf.unsent()[0].row
+    assert row["co2"] is None and row["tvoc"] is None
+    assert row["pm25"] == 42.0 and row["battery"] == 100.0  # sysfs unaffected
+
+
 async def test_backfill_buffers_db_rows(tmp_path):
     back = "\n".join(
         [
-            "22.0|40.0|490.0|30.0|33.0|70.0|68.0|100.0|1797956100",
-            "22.3|40.5|495.0|31.0|34.0|72.0|69.0|100.0|1797957000",
+            "22.0|40.0|490.0|30.0|33.0|70.0|68.0|1797956100",
+            "22.3|40.5|495.0|31.0|34.0|72.0|69.0|1797957000",
         ]
     )
     dev = FakeDevice("AA", "a", backfill=back)
@@ -179,7 +251,7 @@ async def test_backfill_buffers_db_rows(tmp_path):
 
 
 async def test_backfill_dedup_against_existing(tmp_path):
-    line = "22.0|40.0|490.0|30.0|33.0|70.0|68.0|100.0|1797956100"
+    line = "22.0|40.0|490.0|30.0|33.0|70.0|68.0|1797956100"
     dev = FakeDevice("AA", "a", backfill=line)
     coll, buf = _collector(tmp_path, [dev])
     assert await coll.backfill(24) == 1
