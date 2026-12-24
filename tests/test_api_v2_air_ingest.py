@@ -167,6 +167,38 @@ async def test_overflowing_integer_metric_stored_null(store):
     assert store.air_latest()[MAC]["co2"] is None
 
 
+async def test_clamped_temp_and_humidity_stored_null_keeping_the_rest(store):
+    # The monitors occasionally send a firmware-clamped error mark (temperature
+    # 50.0 C / humidity 100.0 %RH). juice nulls those two fields at the door, so
+    # a clamp that reaches ingest after the one-time repair migration — e.g. from
+    # an airtap not yet upgraded — is never stored. The good metrics in the same
+    # row survive (fields nulled, not the whole row dropped).
+    client = await _client(store)
+    try:
+        h = {"Authorization": f"Bearer {TOKEN}"}
+        resp = await client.post(URL, json=[_fresh(temperature=50.0, humidity=100.0)], headers=h)
+        assert resp.status == 200
+    finally:
+        await client.close()
+    latest = store.air_latest()[MAC]
+    assert latest["temperature"] is None and latest["humidity"] is None
+    assert latest["co2"] == pytest.approx(500.0)
+
+
+async def test_plausible_temp_and_humidity_pass_through(store):
+    # A normal indoor mark is untouched; the bounds sit far above museum air.
+    client = await _client(store)
+    try:
+        h = {"Authorization": f"Bearer {TOKEN}"}
+        resp = await client.post(URL, json=[_fresh(temperature=23.0, humidity=55.0)], headers=h)
+        assert resp.status == 200
+    finally:
+        await client.close()
+    latest = store.air_latest()[MAC]
+    assert latest["temperature"] == pytest.approx(23.0)
+    assert latest["humidity"] == pytest.approx(55.0)
+
+
 async def test_recent_reading_marks_sensor_online(store):
     # A reading inside the presence window refreshes last_seen, so /air's
     # staleness check reports the monitor online.

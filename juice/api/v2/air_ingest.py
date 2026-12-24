@@ -42,6 +42,17 @@ _MAX_ROWS = 20_000
 # fold it to NULL, consistent with _metric's documented fallback.
 _FLOAT32_MAX = 3.4028235e38
 
+# Plausible bounds for a calibrated air mark, mirroring
+# airtap.readings.CALIBRATED_BOUNDS. A separate copy on purpose: airtap imports
+# no juice and need not ship in juice's image, so the two cannot share the
+# constant. The Qingping monitors occasionally send a firmware-clamped error
+# record (temperature 50.0 C / humidity 100.0 %RH); folding an out-of-bounds
+# value to NULL here is the always-on guard that keeps a clamp out of storage
+# even after the one-time repair migration has run — e.g. a clamp from an airtap
+# that has not been upgraded yet. The bounds sit far above museum air (max seen
+# ~23 C / ~55 %RH); Store.repair_air_clamps uses the same numbers for history.
+_BOUNDS = {"temperature": (-10.0, 45.0), "humidity": (0.0, 99.0)}
+
 # Only a reading at least this recent refreshes a monitor's presence (last_seen
 # and online). A backlog drain after a juice outage ships rows minutes-to-hours
 # old; those still insert as history but must not claim the monitor is here now,
@@ -84,7 +95,7 @@ async def handle_air_ingest(request: web.Request) -> web.Response:
         if (prev := newest.get(mac)) is None or when > prev:
             newest[mac] = when
         # ts stays a string: insert_air_readings casts it (TIMESTAMPTZ::TIMESTAMP).
-        rows.append((ts, mac, *(_metric(item.get(m)) for m in _METRICS)))
+        rows.append((ts, mac, *(_bounded(m, _metric(item.get(m))) for m in _METRICS)))
 
     store = request.app["store"]
     now = datetime.now(UTC)
@@ -122,3 +133,13 @@ def _metric(v: object) -> float | None:
     if not math.isfinite(f) or abs(f) > _FLOAT32_MAX:
         return None
     return f
+
+
+def _bounded(metric: str, v: float | None) -> float | None:
+    """Fold a bounded metric (temperature/humidity) to NULL when it is out of
+    range — the monitors' firmware clamp. Other metrics pass through unchanged."""
+    bounds = _BOUNDS.get(metric)
+    if v is None or bounds is None:
+        return v
+    lo, hi = bounds
+    return v if lo <= v <= hi else None
