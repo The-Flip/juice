@@ -548,6 +548,7 @@ class DevicePoller:
                 live.relay_on = switched[0]
                 if not switched[0] and outlet.power_mw is not None:
                     live.power_mw = 0
+                if not switched[0] and outlet.current_ma is not None:
                     live.current_ma = 0
                 continue
             self._switched.pop(outlet.child_id, None)
@@ -699,6 +700,7 @@ class DevicePoller:
             outlet.relay_on = on
             if not on and outlet.power_mw is not None:
                 outlet.power_mw = 0
+            if not on and outlet.current_ma is not None:
                 outlet.current_ma = 0
 
     async def set_alias(self, child_id: str, alias: str) -> None:
