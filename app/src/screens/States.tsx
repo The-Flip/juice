@@ -915,8 +915,11 @@ function eventExamples(now: number): PowerEvent[] {
     { action: 'unassign', operation_id: 'r1', message: 'Unused' },
     { action: 'unassign', operation_id: 'r2', result: 'error', error: 'the strip did not answer (after 6 attempts)', message: 'Unused' },
     { action: 'assign', operation_id: 'r3', actor: 'dana@example.org', message: 'Example - M0000' },
+    // What the detectors on trial noticed.
+    { source: 'fuse', actor: 'system', result: 'shadow', error: 'averaging about 190 W; its limit is 154 W' },
+    { source: 'stuck_load', actor: 'system', result: 'shadow', error: 'a steady 88 W for over 90 seconds; it idles at 44 W and normally sits no higher than 60 W' },
   ]
-  const ago = [2, 40, 40, 75, 60 * 6, 60 * 30, 60 * 50, 60 * 50, 60 * 24 * 9, 60 * 24 * 9, 60 * 24 * 400, 5, 60, 75, 90, 60 * 30, 60 * 30, 10, 10, 20, 30]
+  const ago = [2, 40, 40, 75, 60 * 6, 60 * 30, 60 * 50, 60 * 50, 60 * 24 * 9, 60 * 24 * 9, 60 * 24 * 400, 5, 60, 75, 90, 60 * 30, 60 * 30, 10, 10, 20, 30, 45, 50]
   return rows.map((row, i) => ({
     event_id: 100 - i,
     ts: minutesAgo(now, ago[i] ?? 0),

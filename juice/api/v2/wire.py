@@ -688,8 +688,20 @@ class PowerEvent(Wire):
     ]
     # Who started it: one person (`individual`, or a `reboot`'s two legs), a
     # bulk run (`all_on`, `all_off`), or juice itself (`overload`, `flipfix`).
-    source: Literal["individual", "reboot", "all_on", "all_off", "overload", "flipfix"]
-    # `shadow`: an overload shutdown that the shadow mode only logged.
+    # `fuse` and `stuck_load` are the detectors on trial (juice/fuse_watch.py):
+    # their rows are always a `turn_off` with result `shadow`, and nothing was
+    # turned off.
+    source: Literal[
+        "individual",
+        "reboot",
+        "all_on",
+        "all_off",
+        "overload",
+        "flipfix",
+        "fuse",
+        "stuck_load",
+    ]
+    # `shadow`: only noted, as overload protection's shadow mode does.
     result: Literal["ok", "error", "refused", "shadow"]
     actor: str
     error: str | None

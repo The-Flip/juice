@@ -302,7 +302,7 @@ function useGraphEvents(assetId: string, day: string | null): { events: readonly
   const marks = useMemo(
     () =>
       signedIn && events.data
-        ? recentEntries(events.data.events, me, events.data.events.length).map((e) => ({ at: e.at, text: e.text }))
+        ? recentEntries(events.data.events, me, events.data.events.length).map((e) => ({ at: e.at, text: e.short ?? e.text }))
         : [],
     [events.data, me, signedIn],
   )

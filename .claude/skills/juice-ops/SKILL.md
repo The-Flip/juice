@@ -185,6 +185,21 @@ are parked devices and do not count) and the frame count per 5-minute window
 reconnects, each ~1–2 s of missed frames; the cutover ran 32 h at 298–299 with
 0 skew before the flip).
 
+**The fuse watch (on trial).** Alerts go to Discord and the game's history; it
+switches nothing off. A game with no limits is not watched. To see and change
+limits on production, with `JUICE_PROD_URL` and `JUICE_INGEST_TOKEN` set:
+
+    uv run juice fuse-limits show
+    uv run python scripts/fit-fuses.py --out limits.json   # from data/archive, ~1 min
+    uv run juice fuse-limits push limits.json --note "why"
+    uv run juice fuse-limits set M0003 --play 95 --note "new coils"
+    uv run juice fuse-limits set --all --margin 1.3        # fewer alerts
+
+Read the "highest moments" the fit prints before pushing: a fault nobody noticed
+looks like hard play there. Add it to `FAULTS` in the script and fit again.
+Changes apply at once, and old limits stay in the table. To review the trial,
+compare the `fuse` and `stuck_load` rows of `power_events` with FlipFix.
+
 **Env vars that no longer do anything**: `JUICE_COLLECTOR`, `JUICE_TAP_SHADOW`,
 `JUICE_INGEST_SKIP_TO`, `KASA_USERNAME`, `KASA_PASSWORD` (tap has its own copy
 of the Kasa credentials in `deploy/tap/`). Remove them from Railway when

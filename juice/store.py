@@ -10,7 +10,7 @@ import os
 import tempfile
 import uuid
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -25,6 +25,7 @@ from juice.floor_layout import (
     FloorPlace,
     in_reading_order,
 )
+from juice.fuse import FuseLimits
 from juice.locks import LockNote
 from juice.state import OFF_WATTS, Activity, Calibration, classify
 
@@ -94,6 +95,22 @@ CREATE TABLE IF NOT EXISTS power_baselines (
     machine_id     SMALLINT PRIMARY KEY,
     baseline_watts FLOAT NOT NULL,
     computed_at    TIMESTAMP NOT NULL
+);
+
+-- What the virtual fuse and the stuck-load detector take as normal for a machine
+-- (juice/fuse.py). Rows are only added, by a person through /api/v2/fuse-limits;
+-- the newest of a machine applies. juice never writes one for itself.
+CREATE SEQUENCE IF NOT EXISTS fuse_limit_id_seq START 1;
+
+CREATE TABLE IF NOT EXISTS fuse_limits (
+    limit_id   BIGINT    PRIMARY KEY,
+    machine_id SMALLINT  NOT NULL,
+    play_w     DOUBLE    NOT NULL,
+    margin     DOUBLE    NOT NULL,
+    idle_w     DOUBLE    NOT NULL,
+    steady_w   DOUBLE,              -- NULL = it normally only idles
+    set_at     TIMESTAMP NOT NULL,
+    note       VARCHAR
 );
 
 CREATE SEQUENCE IF NOT EXISTS power_event_id_seq START 1;
@@ -538,6 +555,15 @@ def _migrate(conn: duckdb.DuckDBPyConnection) -> None:
     for col in ("watts", "voltage", "amps", "total_kwh"):
         if notnull_by_name.get(col):
             conn.execute(f"ALTER TABLE readings ALTER COLUMN {col} DROP NOT NULL")
+
+
+@dataclass(frozen=True, slots=True)
+class FuseLimitRow:
+    """A machine's fuse limits, and when and why they were set."""
+
+    limits: FuseLimits
+    set_at: datetime
+    note: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2483,6 +2509,47 @@ class Store:
         ).fetchall()
         return {row[0]: float(row[1]) for row in rows}
 
+    def add_fuse_limits(
+        self, limits: Mapping[str, FuseLimits], *, set_at: datetime, note: str | None
+    ) -> None:
+        """Set machines' fuse limits, all of them or none.
+
+        A `KeyError` naming the asset id when juice has no such machine.
+        """
+        conn = self._require_conn(None)
+        ids = dict(conn.execute("SELECT asset_id, machine_id FROM machines").fetchall())
+        rows = [
+            [
+                ids[asset_id],
+                lim.play_w,
+                lim.margin,
+                lim.idle_w,
+                lim.steady_w,
+                _naive_utc(set_at),
+                note,
+            ]
+            for asset_id, lim in limits.items()
+        ]
+        if not rows:
+            return
+        with self._tx(conn):
+            conn.executemany(
+                "INSERT INTO fuse_limits VALUES (nextval('fuse_limit_id_seq'), ?, ?, ?, ?, ?, ?, ?)",
+                rows,
+            )
+
+    def get_fuse_limits(self) -> dict[str, FuseLimitRow]:
+        """asset_id -> the limits in force, for every machine that has any."""
+        rows = self._conn.execute(
+            """
+            SELECT m.asset_id, f.play_w, f.margin, f.idle_w, f.steady_w, f.set_at, f.note
+            FROM fuse_limits f JOIN machines m USING (machine_id)
+            QUALIFY row_number() OVER (PARTITION BY f.machine_id ORDER BY f.limit_id DESC) = 1
+            ORDER BY m.asset_id
+            """
+        ).fetchall()
+        return {r[0]: FuseLimitRow(FuseLimits(*r[1:5]), r[5], r[6]) for r in rows}
+
     def get_recent_watts(self, plug_id: int, seconds: int = 3600) -> list[float | None]:
         """Fetch the last N seconds of watt readings for a plug.
 
@@ -2666,7 +2733,8 @@ class Store:
         of the machines that were on its outlet before it.
         `since` and `until` (naive UTC): only events at or after, and before.
         `locks`: False leaves out `lock` and `unlock` rows, and the label writes'
-        `assign`, `unassign` and `label`, for the old pages, which know only switching.
+        `assign`, `unassign` and `label`, and what the fuse watch only noticed, for
+        the old pages, which know only switching and read a `shadow` as done.
         """
         conditions: list[str] = []
         params: list[object] = []
@@ -2687,6 +2755,7 @@ class Store:
             params.append(until)
         if not locks:
             conditions.append("pe.action NOT IN ('lock', 'unlock', 'assign', 'unassign', 'label')")
+            conditions.append("pe.source NOT IN ('fuse', 'stuck_load')")
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         params.append(limit)
         rows = self._conn.execute(

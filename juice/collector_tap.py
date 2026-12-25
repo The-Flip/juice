@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from juice import calibration_labels, perf
+from juice import calibration_labels, fuse_watch, perf
 from juice.api.v2 import tap_wire as wire
 from juice.commands import ATTEMPT_BUDGET_S
 from juice.floor_state import FloorState, publish
@@ -576,6 +576,7 @@ async def apply_live(
         cache_reading(state, plug_id, reading, now, device_id)
         if reading.watts is not None:
             update_buffer(state, plug_id, reading.watts)
+            fuse_watch.watch(state, store, plug_id, now, reading.watts)
             await check_overload(state, store, plug_id, now, reading.watts)
         outcome.applied += 1
 
@@ -1520,6 +1521,7 @@ async def tap_collector_startup(
     # baseline, both of which `hydrate_assignments` just set with no await
     # between it and here -- so this clears nothing; it states the intent.
     state.overload_windows.clear()
+    fuse_watch.configure(state, store)
     state.flipfix_url = flipfix_url
     state.flipfix_key = flipfix_key
     state.public_url = (public_url or "").rstrip("/") or None
@@ -1527,6 +1529,7 @@ async def tap_collector_startup(
     if flipfix_url and flipfix_key:
         await _fetch_roster(state, flipfix_url, flipfix_key)
     reconcile_from_store(state, store, state.flipfix_machines, datetime.now(UTC), control=control)
+    fuse_watch.log_uncovered(state)
     seed_buffers(state, store)
     await rollups.apply_retro_migration()
     await rollups.apply_air_clamp_repair()
@@ -1639,3 +1642,4 @@ async def run_tap_collector(
         await asyncio.gather(live_loop(projector), startup_then_housekeeping())
     finally:
         await cancel_overload_shutdowns(state)
+        await fuse_watch.cancel_alerts(state)

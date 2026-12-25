@@ -18,6 +18,7 @@ from juice.api.v2 import (
     collections,
     floor,
     floor_map,
+    fuse_limits,
     infrastructure,
     ingest,
     lock,
@@ -94,6 +95,8 @@ ROUTES: tuple[Route, ...] = (
 SERVICE_ROUTES: tuple[Route, ...] = (
     Route("GET", "/api/v2/ingest", ingest.handle_ingest),
     Route("POST", "/api/v2/air/ingest", air_ingest.handle_air_ingest),
+    Route("GET", "/api/v2/fuse-limits", fuse_limits.handle_get),
+    Route("PUT", "/api/v2/fuse-limits", fuse_limits.handle_put),
 )
 
 

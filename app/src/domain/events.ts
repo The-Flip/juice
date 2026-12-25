@@ -13,6 +13,8 @@ export const RECENT_ENTRIES = 5
 export interface RecentEntry {
   key: string
   text: string
+  /** The same in a few words, where the graph has no room for `text`. */
+  short?: string
   tone: 'done' | 'problem'
   /** When it happened (ms). */
   at: number
@@ -107,7 +109,7 @@ function isOverloadsLock(lock: PowerEvent, off: PowerEvent): boolean {
   )
 }
 
-function describe(event: PowerEvent, me: string | null): { text: string; tone: RecentEntry['tone'] } {
+function describe(event: PowerEvent, me: string | null): Pick<RecentEntry, 'text' | 'short' | 'tone'> {
   const ok = event.result === 'ok' || event.result === 'shadow'
   const tone = ok ? 'done' : 'problem'
   const reason = event.error ? `: ${event.error}` : ''
@@ -144,7 +146,7 @@ function describe(event: PowerEvent, me: string | null): { text: string; tone: R
 function describeSwitch(
   event: PowerEvent,
   { tone, ok, reason, name, whose }: { tone: RecentEntry['tone']; ok: boolean; reason: string; name: string; whose: string },
-): { text: string; tone: RecentEntry['tone'] } {
+): Pick<RecentEntry, 'text' | 'short' | 'tone'> {
   const to = event.action === 'turn_on' ? 'on' : 'off'
   switch (event.source) {
     case 'individual':
@@ -173,6 +175,19 @@ function describeSwitch(
             : ok
               ? `juice turned this off for drawing too much${reason}`
               : `juice couldn’t turn this off for drawing too much${reason}`,
+      }
+    // The detectors on trial only notice: the game was left as it was.
+    case 'fuse':
+      return {
+        tone: 'problem',
+        text: `juice noticed this drawing more than hard play does, and left it on (a detector on trial)${reason}`,
+        short: 'juice: high draw',
+      }
+    case 'stuck_load':
+      return {
+        tone: 'problem',
+        text: `juice noticed what may be a coil stuck on, and left it on (a detector on trial)${reason}`,
+        short: 'juice: stuck coil?',
       }
     case 'flipfix': {
       const note = event.error ? `: ${event.error.replace(/^FlipFix: /, '')}` : ''

@@ -524,6 +524,117 @@ def prune_cmd(db: str, days: int | None, dry_run: bool) -> None:
         click.echo(f"Deleted {deleted} readings older than {cutoff}.")
 
 
+@cli.command("alert-test")
+@click.option("--webhook-url", envvar="JUICE_ALERT_WEBHOOK_URL", hidden=True)
+def alert_test(webhook_url: str | None) -> None:
+    """Send a test message to the Discord channel in JUICE_ALERT_WEBHOOK_URL."""
+    from juice import discord
+
+    if not webhook_url:
+        raise click.ClickException("JUICE_ALERT_WEBHOOK_URL is not set")
+    if not asyncio.run(discord.post(webhook_url, "Test from juice: alerts reach this channel.")):
+        raise click.ClickException("Discord did not take it")
+    click.echo("Sent. Check your phone.")
+
+
+@cli.group("fuse-limits")
+@click.option(
+    "--url",
+    envvar="JUICE_PROD_URL",
+    default="http://127.0.0.1:8000",
+    show_default=True,
+    help="The juice server ($JUICE_PROD_URL).",
+)
+@click.option(
+    "--token", envvar=["JUICE_INGEST_TOKEN", "TAP_UPLINK_TOKEN"], help="The server's ingest token."
+)
+@click.pass_context
+def fuse_limits(ctx: click.Context, url: str, token: str | None) -> None:
+    """See and revise what the fuse watch takes as normal for each machine.
+
+    Changes apply at once, on the server at --url. scripts/fit-fuses.py works
+    limits out from the archive.
+    """
+    from juice.fuse_client import Client
+
+    if not token:
+        raise click.UsageError("no token: set JUICE_INGEST_TOKEN")
+    ctx.obj = Client(url, token)
+
+
+@fuse_limits.command("show")
+@click.pass_obj
+def fuse_limits_show(client) -> None:  # noqa: ANN001
+    """The limits in force, and the games with none."""
+    click.echo(client.describe())
+
+
+def _put_fuse_limits(client, limits: list[dict], note: str | None, yes: bool) -> None:  # noqa: ANN001
+    changes = client.changes(limits)
+    if not changes:
+        click.echo("Nothing would change.")
+        return
+    click.echo("\n".join(changes))
+    if not yes:
+        click.confirm(f"Set these on {client.url}?", abort=True)
+    client.put(limits, note)
+    click.echo("Set.")
+
+
+@fuse_limits.command("push")
+@click.argument("file", type=click.File())
+@click.option("--note", help="Why, kept with the limits.")
+@click.option("--yes", is_flag=True, help="Don't ask.")
+@click.pass_obj
+def fuse_limits_push(client, file, note: str | None, yes: bool) -> None:  # noqa: ANN001
+    """Send the limits scripts/fit-fuses.py wrote to FILE."""
+    import json
+
+    _put_fuse_limits(client, json.load(file)["limits"], note, yes)
+
+
+@fuse_limits.command("set")
+@click.argument("asset_ids", nargs=-1)
+@click.option("--all", "every", is_flag=True, help="Every machine that has limits.")
+@click.option("--play", "play_w", type=float, help="The hottest normal play, in watts.")
+@click.option("--margin", type=float, help="The limit is this times --play.")
+@click.option("--idle", "idle_w", type=float, help="What it draws idling, in watts.")
+@click.option("--steady", "steady_w", type=float, help="The highest level it normally sits at.")
+@click.option("--no-steady", is_flag=True, help="It normally only idles.")
+@click.option("--note", help="Why, kept with the limits.")
+@click.option("--yes", is_flag=True, help="Don't ask.")
+@click.pass_obj
+def fuse_limits_set(  # noqa: ANN201
+    client,  # noqa: ANN001
+    asset_ids: tuple[str, ...],
+    every: bool,
+    play_w: float | None,
+    margin: float | None,
+    idle_w: float | None,
+    steady_w: float | None,
+    no_steady: bool,
+    note: str | None,
+    yes: bool,
+):
+    """Change machines' limits, leaving what isn't named as it is.
+
+    \b
+    juice fuse-limits set M0003 --play 95 --note "new coils"
+    juice fuse-limits set --all --margin 1.3
+    """
+    if every == bool(asset_ids):
+        raise click.UsageError("name machines, or give --all")
+    if steady_w is not None and no_steady:
+        raise click.UsageError("--steady and --no-steady contradict each other")
+    given = {"play_w": play_w, "margin": margin, "idle_w": idle_w, "steady_w": steady_w}
+    change: dict = {key: value for key, value in given.items() if value is not None}
+    if no_steady:
+        change["steady_w"] = None
+    if not change:
+        raise click.UsageError("nothing to change")
+    _put_fuse_limits(client, client.revised(None if every else asset_ids, change), note, yes)
+
+
 @cli.command("perf-report")
 @click.option("--db", type=click.Path(exists=True, dir_okay=False), help="DuckDB file path.")
 @click.option(
