@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from airtap.buffer import Buffer
 from airtap.collector import Collector
 from airtap.config import Config
+from airtap.readings import Offset
 
 TS = datetime(2026, 12, 22, 15, 30, tzinfo=UTC)
 
@@ -184,12 +185,14 @@ async def test_one_field_missing_does_not_relearn_the_other(tmp_path):
     assert abs(latest["temperature"] - 23.2) < 1e-9
 
 
-async def test_stale_db_reference_is_not_learned_until_fresh(tmp_path):
-    # The per-metric read returns the latest *retained* row, which on a restart
-    # mid-window can predate the sysfs reading. Learning db − sysfs from it would
-    # bake in drift, so a reference older than the freshness window is not
-    # learned: temp ships uncalibrated until a fresh mark arrives. co2/tvoc still
-    # carry forward from that row regardless of the gate.
+async def test_stale_db_reference_primes_an_unlearned_offset(tmp_path):
+    # On a restart mid-window the per-metric read returns the latest *retained*
+    # row, which can be up to ~15 min old. With no offset learned yet, priming
+    # from that stale mark still beats shipping raw sysfs for the rest of the
+    # window: any calibration is closer than none, and the next fresh mark
+    # refreshes it within 15 min. (Steady-state learning stays gated — the next
+    # test.) Without this, a deploy/restart left a multi-minute notch where temp
+    # read ~1.8 C high and humidity ~2.3 %RH low until the next quarter-hour.
     stale_ts = int((TS - timedelta(minutes=20)).timestamp())
     stale = "\n".join(
         [
@@ -203,16 +206,72 @@ async def test_stale_db_reference_is_not_learned_until_fresh(tmp_path):
     dev = FakeDevice("AA", "a", gather=stale)
     coll, buf = _collector(tmp_path, [dev])
     await coll.collect_once(TS)
-    assert "AA" not in coll._offsets  # nothing learned from the stale row
-    row = max(buf.unsent(), key=lambda r: r.row["ts"]).row
-    assert row["temperature"] == 24.4  # raw sysfs, uncalibrated fallback
-    assert row["co2"] == 500.0 and row["tvoc"] == 75.0  # carried forward anyway
-
-    # A fresh mark (within the window) is learned normally.
-    fresh_ts = int((TS - timedelta(minutes=1)).timestamp())
-    dev._gather = stale.replace(f"|70.0|{stale_ts}", f"|70.0|{fresh_ts}")
-    await coll.collect_once(TS.replace(minute=31))
+    # Primed from the stale row rather than left raw.
     assert abs(coll._offsets["AA"].temperature - (22.6 - 24.4)) < 1e-9
+    assert abs(coll._offsets["AA"].humidity - (41.4 - 35.9)) < 1e-9
+    row = max(buf.unsent(), key=lambda r: r.row["ts"]).row
+    assert abs(row["temperature"] - 22.6) < 1e-9  # calibrated, not 24.4 raw
+    assert abs(row["humidity"] - 41.4) < 1e-9  # calibrated, not 35.9 raw
+    assert row["co2"] == 500.0 and row["tvoc"] == 75.0  # carried forward too
+
+
+async def test_a_stale_mark_does_not_overwrite_a_learned_offset(tmp_path):
+    # Once a field has an offset, a newer-but-stale reference (a read lagging the
+    # mark by more than the freshness window) must not relearn it: learning
+    # db − sysfs from a row that predates the sysfs reading would bake drift into
+    # a good offset. The gate only lifts for an unlearned field (previous test).
+    fresh_ts = int((TS - timedelta(minutes=1)).timestamp())
+    fresh = "\n".join(
+        [
+            "SHT=temperature=244,humidity=359",
+            "PM=pm1=34,pm25=42,pm10=44",
+            "NOISE=70",
+            "BATT=100",
+            f"DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|{fresh_ts}",
+        ]
+    )
+    dev = FakeDevice("AA", "a", gather=fresh)
+    coll, buf = _collector(tmp_path, [dev])
+    await coll.collect_once(TS)  # learns offset -1.8 from the fresh mark
+    assert abs(coll._offsets["AA"].temperature - (22.6 - 24.4)) < 1e-9
+
+    # A new mark, but the read lags it by 6 min (> the 5-min window), carrying a
+    # different calibrated value. The learned offset must stand.
+    later = TS.replace(minute=50)
+    stale_ts = int((later - timedelta(minutes=6)).timestamp())
+    dev._gather = fresh.replace(
+        f"DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|{fresh_ts}",
+        f"DB=20.0|50.0|480.0|37.0|40.0|60.0|70.0|{stale_ts}",
+    )
+    await coll.collect_once(later)
+    assert abs(coll._offsets["AA"].temperature - (22.6 - 24.4)) < 1e-9  # unchanged
+    row = max(buf.unsent(), key=lambda r: r.row["ts"]).row
+    assert abs(row["temperature"] - 22.6) < 1e-9  # 24.4 + (-1.8), old offset still applied
+
+
+async def test_cold_start_does_not_prime_from_a_stale_clamp(tmp_path):
+    # Priming from a stale mark must still reject a firmware clamp: the bounds
+    # guard (airtap.readings) nulls the 50 C / 100 %RH mark before it is ever a
+    # candidate offset, so a cold start that lands on a clamped retained row
+    # ships raw sysfs, not a ~+27 C offset. The two fixes compose.
+    stale_ts = int((TS - timedelta(minutes=20)).timestamp())
+    clamp = "\n".join(
+        [
+            "SHT=temperature=244,humidity=359",
+            "PM=pm1=34,pm25=42,pm10=44",
+            "NOISE=70",
+            "BATT=100",
+            f"DB=50.0|100.0|500.0|37.0|40.0|75.0|70.0|{stale_ts}",
+        ]
+    )
+    dev = FakeDevice("AA", "a", gather=clamp)
+    coll, buf = _collector(tmp_path, [dev])
+    await coll.collect_once(TS)
+    # Clamp nulled before learning → nothing to prime → raw sysfs shipped.
+    assert coll._offsets.get("AA", Offset()).temperature is None
+    row = max(buf.unsent(), key=lambda r: r.row["ts"]).row
+    assert row["temperature"] == 24.4  # raw sysfs
+    assert row["co2"] == 500.0  # good metric still flows
 
 
 async def test_co2_tvoc_present_on_every_minute_between_db_marks(tmp_path):
