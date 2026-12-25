@@ -20,6 +20,9 @@ case "$file" in
   *) exit 0 ;;
 esac
 
+# shellcheck source=find-node.sh
+source "$root/.claude/hooks/find-node.sh"
+
 cd "$app" || exit 0
 if ! out="$(npm run --silent typecheck 2>&1 && npm run --silent lint 2>&1)"; then
   {

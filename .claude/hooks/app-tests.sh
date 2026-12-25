@@ -14,6 +14,9 @@ app="$root/app"
 [[ -f "$app/package.json" ]] || exit 0
 [[ -n "$(git -C "$root" status --porcelain -- app 2>/dev/null)" ]] || exit 0
 
+# shellcheck source=find-node.sh
+source "$root/.claude/hooks/find-node.sh"
+
 again="$(jq -r '.stop_hook_active // false')"
 
 cd "$app" || exit 0
