@@ -478,7 +478,7 @@ class Uplink:
                         1 if outlet.relay_on else 0,
                         outlet.power_mw,
                         outlet.voltage_mv,
-                        None,
+                        outlet.current_ma,
                         None,
                     ]
                 )

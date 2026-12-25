@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from datetime import UTC, datetime, timedelta
 
+import duckdb
 import pytest
 
 from juice import minutes, rollups
@@ -36,12 +37,18 @@ def _assign(store: Store, plug: int, asset: str, at: datetime, calibration=CALIB
     return game
 
 
-def _read(store, plug, start, watts, *, relay=True, every=SECOND) -> None:
+def _read(store, plug, start, watts, *, amps=None, relay=True, every=SECOND) -> None:
     # In one statement: a row at a time is a few hundred a second.
     store._conn.execute(
-        "INSERT INTO readings (ts, plug_id, watts, relay_on) "
-        "SELECT unnest(?::TIMESTAMP[]), ?, unnest(?::FLOAT[]), ?",
-        [[start + i * every for i in range(len(watts))], plug, watts, relay],
+        "INSERT INTO readings (ts, plug_id, watts, amps, relay_on) "
+        "SELECT unnest(?::TIMESTAMP[]), ?, unnest(?::FLOAT[]), unnest(?::FLOAT[]), ?",
+        [
+            [start + i * every for i in range(len(watts))],
+            plug,
+            watts,
+            amps or [None] * len(watts),
+            relay,
+        ],
     )
 
 
@@ -70,6 +77,11 @@ def _rows(store: Store) -> list[tuple]:
     ).fetchall()
 
 
+def _amps(store: Store) -> dict[datetime, tuple[float | None, float | None]]:
+    rows = store._conn.execute("SELECT minute, avg_amps, peak_amps FROM minute_power").fetchall()
+    return {minute: (avg, peak) for minute, avg, peak in rows}
+
+
 def _statuses(store: Store) -> dict[datetime, str]:
     return {r[1]: r[4] for r in _rows(store)}
 
@@ -79,6 +91,18 @@ class TestAMinute:
         _read(store, plug, T0, [100.0] * 59 + [400.0] + [100.0] * 120)
         minutes.refresh(store)
         assert _rows(store)[0] == (plug, T0, pytest.approx(105), 400, "powered")
+
+    def test_has_the_average_and_the_peak_current(self, store: Store, plug: int) -> None:
+        amps = [1.0] * 58 + [4.0, None] + [1.0] * 120
+        _read(store, plug, T0, [100.0] * 180, amps=amps)
+        minutes.refresh(store)
+        # The unmeasured second counts for nothing, rather than as zero.
+        assert _amps(store)[T0] == (pytest.approx(62 / 59), 4.0)
+
+    def test_without_a_current_measured_has_none(self, store: Store, plug: int) -> None:
+        _read(store, plug, T0, [100.0] * 180)
+        minutes.refresh(store)
+        assert _amps(store)[T0] == (None, None)
 
     def test_waits_until_the_next_one_is_over(self, store: Store, plug: int) -> None:
         _read(store, plug, T0, _steady(119))
@@ -249,6 +273,15 @@ class TestWhatItCovers:
         minutes.refresh(store)
         assert T0 + 5 * MINUTE in _statuses(store)
 
+    def test_late_readings_rewrite_the_current_too(self, store: Store, plug: int) -> None:
+        half = timedelta(milliseconds=500)
+        _read(store, plug, T0, _steady(600), amps=[1.0] * 600)
+        minutes.refresh(store)
+        _read(store, plug, T0 + half, _steady(600), amps=[3.0] * 600)
+        _late(store, T0)
+        minutes.refresh(store)
+        assert _amps(store)[T0 + MINUTE] == (pytest.approx(2.0), 3.0)
+
     def test_readings_older_than_all_of_it_are_left_to_the_backfill(
         self, store: Store, plug: int
     ) -> None:
@@ -307,3 +340,22 @@ async def test_the_loop_reaches_back_only_while_closed(
         task.cancel()
         worker.close()
     assert (min(_statuses(store)) == T0) is closed
+
+
+def test_a_database_from_before_the_current_keeps_its_minutes(tmp_path) -> None:
+    path = str(tmp_path / "old.duckdb")
+    with duckdb.connect(path) as old:
+        old.execute(
+            "CREATE TABLE minute_power (plug_id SMALLINT NOT NULL, minute TIMESTAMP NOT NULL, "
+            "avg_watts FLOAT, peak_watts FLOAT, status VARCHAR NOT NULL)"
+        )
+        old.execute("INSERT INTO minute_power VALUES (1, ?, 100, 120, 'attract')", [T0])
+    for _ in range(2):  # opening it again changes nothing
+        with Store(path) as store:
+            assert _rows(store) == [(1, T0, 100, 120, "attract")]
+            assert _amps(store) == {T0: (None, None)}
+    with Store(path) as store:
+        plug = store.ensure_plug("STRIP", "00", "Game - M0001", has_emeter=True)
+        _read(store, plug, T0 + HOUR, _steady(180), amps=[1.5] * 180)
+        minutes.refresh(store)
+        assert _amps(store)[T0 + HOUR] == (1.5, 1.5)

@@ -838,6 +838,29 @@ class TestLive:
         assert "ON1" in devices
         assert "OFF1" not in devices
 
+    async def test_live_carries_the_current_and_null_where_it_was_not_measured(self, buf):
+        from tap.device import DeviceState
+        from tap.health import OutletHealth
+
+        health = Health()
+        strip = health.device("ON1", host="10.0.0.1")
+        strip.state = DeviceState.ONLINE
+        strip.outlets["ON100"] = OutletHealth(
+            child_id="ON100", relay_on=True, power_mw=5000, voltage_mv=119_000, current_ma=61
+        )
+        strip.outlets["ON101"] = OutletHealth(child_id="ON101", relay_on=True)
+
+        server = FakeServer()
+        async with _running(server, buf, health):
+            await wait_for(lambda: server.live_frames, timeout=8)
+        rows = {
+            row[2]: dict(zip(wire.ROW_FIELDS, row, strict=True))
+            for row in server.live_frames[0]["rows"]
+        }
+        assert rows["ON100"]["current_ma"] == 61
+        assert rows["ON101"]["current_ma"] is None
+        assert rows["ON100"]["energy_wh"] is None
+
 
 class TestRewindBeatsAnInFlightSend:
     """`send_json` suspends whenever the transport is paused — which is exactly

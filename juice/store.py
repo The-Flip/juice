@@ -302,7 +302,9 @@ CREATE TABLE IF NOT EXISTS minute_power (
     minute     TIMESTAMP NOT NULL,
     avg_watts  FLOAT,
     peak_watts FLOAT,
-    status     VARCHAR   NOT NULL
+    status     VARCHAR   NOT NULL,
+    avg_amps   FLOAT,  -- NULL = not measured, or a minute from before these two
+    peak_amps  FLOAT
 );
 
 -- The unbroken stretch `minute_power` covers: [from_minute, to_minute).
@@ -547,6 +549,12 @@ def _migrate(conn: duckdb.DuckDBPyConnection) -> None:
     reading_cols = {row[1] for row in conn.execute("PRAGMA table_info('readings')").fetchall()}
     if "relay_on" not in reading_cols:
         conn.execute("ALTER TABLE readings ADD COLUMN relay_on BOOLEAN")
+
+    # Minutes from before these stay NULL.
+    minute_cols = {row[1] for row in conn.execute("PRAGMA table_info('minute_power')").fetchall()}
+    for column in ("avg_amps", "peak_amps"):
+        if minute_cols and column not in minute_cols:
+            conn.execute(f"ALTER TABLE minute_power ADD COLUMN {column} FLOAT")
 
     # Drop NOT NULL on readings power columns so EP10-style outlets can record
     # ON state with NULL power fields.

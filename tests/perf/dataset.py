@@ -71,9 +71,9 @@ FROM range(date_trunc('hour', ?::TIMESTAMP), ?::TIMESTAMP, INTERVAL 1 HOUR) t(ts
 
 # Production has done its backfill, and classifying 90 days here would take minutes.
 _MINUTES = """
-INSERT INTO minute_power
+INSERT INTO minute_power (plug_id, minute, avg_watts, peak_watts, status, avg_amps, peak_amps)
 SELECT plug_id, date_trunc('minute', ts) AS minute, avg(watts), max(watts),
-       CASE WHEN max(watts) = 0 THEN 'off' ELSE 'attract' END
+       CASE WHEN max(watts) = 0 THEN 'off' ELSE 'attract' END, avg(amps), max(amps)
 FROM readings WHERE ts < ?::TIMESTAMP
 GROUP BY ALL ORDER BY minute, plug_id
 """

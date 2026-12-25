@@ -291,13 +291,14 @@ class TestCommands:
             await wait_for(lambda: "CMD200" in health.devices.get("CMD2", _NO_DEVICE).outlets)
             outlet = health.devices["CMD2"].outlets["CMD200"]
             assert outlet.relay_on is True and outlet.power_mw == 42_000
+            assert outlet.current_ma == 350
             # From here no sweep completes, so only the command can move Health.
             device.hang = True
             sweeps_before = device.sweeps
             await poller.set_relay("CMD200", False)
             assert device.sweeps == sweeps_before
             assert outlet.relay_on is False
-            assert outlet.power_mw == 0
+            assert outlet.power_mw == 0 and outlet.current_ma == 0
             await poller.set_relay("CMD200", True)
             assert outlet.relay_on is True
             # Draw after power-on is not known until a sweep measures it.
@@ -323,14 +324,16 @@ class TestCommands:
             await wait_for(lambda: device.sweeping)
             await poller.set_relay("CMD300", False)
             assert outlet.relay_on is False and outlet.power_mw == 0
+            assert outlet.current_ma == 0
             # That sweep finishes with its pre-switch reading (relay on, 42 W)...
             await wait_for(lambda: device.sweeps > sweeps_seen)
             assert outlet.relay_on is False
-            assert outlet.power_mw == 0
+            assert outlet.power_mw == 0 and outlet.current_ma == 0
             # ...and the one after it reads the switch off the patched roster.
             await wait_for(lambda: device.sweeps > sweeps_seen + 1)
             assert outlet.relay_on is False
             assert outlet.power_mw == 42_000, "a sweep taken after the switch is believed"
+            assert outlet.current_ma == 350
         finally:
             await poller.stop()
 

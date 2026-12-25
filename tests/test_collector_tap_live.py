@@ -53,39 +53,46 @@ def _plug(state: FloorState, store: Store, child: str, *, device=DEV, metered=Tr
     return plug_id
 
 
-def _row(child: str, *, device=DEV, relay=1, mw=42_000, mv=119_000, ts: datetime = NOW) -> list:
-    """A live row as `Uplink._live_rows` builds it: current_ma and energy_wh
-    are always null on the live wire."""
-    return [int(ts.timestamp() * 1000), device, child, relay, mw, mv, None, None]
+def _row(
+    child: str, *, device=DEV, relay=1, mw=42_000, mv=119_000, ma=None, ts: datetime = NOW
+) -> list:
+    """A live row as `Uplink._live_rows` builds it: energy_wh is always null on
+    the live wire, and so was current_ma from a tap older than December 2026."""
+    return [int(ts.timestamp() * 1000), device, child, relay, mw, mv, ma, None]
 
 
 class TestLiveRowsBecomeReadings:
     """Byte-for-byte what `poll_once` would have cached for the same outlet."""
 
     def test_a_metered_outlet_that_is_on(self) -> None:
-        reading = live_reading(_row("A", relay=1, mw=42_500, mv=119_000), "outlet A", True)
+        reading = live_reading(_row("A", relay=1, mw=42_500, mv=119_000, ma=412), "outlet A", True)
         assert reading == PlugReading(
             child_id="A",
             alias="outlet A",
             is_on=True,
             watts=42.5,
             voltage=119.0,
-            amps=None,
+            amps=0.412,
             total_kwh=None,
         )
+
+    def test_an_older_tap_sends_no_current(self) -> None:
+        reading = live_reading(_row("A", mw=42_500, ma=None), "outlet A", True)
+        assert reading.watts == 42.5 and reading.amps is None
 
     def test_a_metered_outlet_that_is_off_reads_zero_like_the_recorder(self) -> None:
         """The cloud recorder wrote and cached all-zeros for a metered OFF outlet,
         and every stored reading before the cutover has that shape; a tap reads
         the meter anyway and may report a few mW of nothing. The cache must say
         what the stored history does."""
-        reading = live_reading(_row("A", relay=0, mw=12, mv=118_000), "outlet A", True)
+        reading = live_reading(_row("A", relay=0, mw=12, mv=118_000, ma=3), "outlet A", True)
         assert reading == PlugReading("A", "outlet A", False, 0.0, 0.0, 0.0, 0.0)
 
     def test_a_meterless_outlet_has_no_watts_either_way(self) -> None:
         assert live_reading(_row("A", relay=1, mw=None, mv=None), "outlet A", False).watts is None
         assert live_reading(_row("A", relay=0, mw=None, mv=None), "outlet A", False).watts is None
         assert live_reading(_row("A", relay=1, mw=None, mv=None), "outlet A", False).is_on is True
+        assert live_reading(_row("A", relay=0, mw=None, mv=None), "outlet A", False).amps is None
 
     def test_an_unmeasured_watt_on_a_metered_outlet_stays_unknown(self) -> None:
         """A failed meter read inside a good sweep is null on the wire and must

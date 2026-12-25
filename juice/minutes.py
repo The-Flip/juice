@@ -47,7 +47,8 @@ _CLOSED_FROM, _CLOSED_UNTIL = 23, 8  # hours of the museum's day
 _LOCAL_TZ = ZoneInfo("America/Chicago")
 
 _READ = """
-SELECT plug_id, list(ts ORDER BY ts), list(watts ORDER BY ts), list(relay_on ORDER BY ts)
+SELECT plug_id, list(ts ORDER BY ts), list(watts ORDER BY ts), list(relay_on ORDER BY ts),
+       list(amps ORDER BY ts)
 FROM readings
 WHERE ts >= ?::TIMESTAMP AND ts < ?::TIMESTAMP
 GROUP BY plug_id
@@ -55,10 +56,11 @@ GROUP BY plug_id
 
 # One JSON parameter: DuckDB's client takes 0.2 ms over every value of a list.
 _WRITE = """
-INSERT INTO minute_power
+INSERT INTO minute_power (plug_id, minute, avg_watts, peak_watts, status, avg_amps, peak_amps)
 SELECT * FROM (
     SELECT unnest((j->0)::SMALLINT[]) AS plug_id, unnest((j->1)::TIMESTAMP[]) AS minute,
-           unnest((j->2)::FLOAT[]), unnest((j->3)::FLOAT[]), unnest((j->4)::VARCHAR[])
+           unnest((j->2)::FLOAT[]), unnest((j->3)::FLOAT[]), unnest((j->4)::VARCHAR[]),
+           unnest((j->5)::FLOAT[]), unnest((j->6)::FLOAT[])
     FROM (SELECT ?::JSON AS j)
 )
 ORDER BY minute, plug_id
@@ -136,7 +138,7 @@ def _write(store: Store, c: duckdb.DuckDBPyConnection, start: datetime, end: dat
     return len(rows)
 
 
-_Row = tuple[int, datetime, float | None, float | None, Status]
+_Row = tuple[int, datetime, float | None, float | None, Status, float | None, float | None]
 
 
 def _rows(c: duckdb.DuckDBPyConnection, start: datetime, end: datetime) -> list[_Row]:
@@ -146,10 +148,12 @@ def _rows(c: duckdb.DuckDBPyConnection, start: datetime, end: datetime) -> list[
     # An outlet at a time: turning the lot into Python lists at once holds the
     # interpreter lock long enough to stall the event loop (0.4 s for 6 hours).
     while row := result.fetchone():
-        plug_id, times, watts, relays = row
+        plug_id, times, watts, relays, amps = row
         # Nearly always one; two when the outlet changed games in the slice.
         for since, until, calibration in _periods(calibrations[plug_id], start, end):
-            found += minute_rows(plug_id, times, watts, relays, calibration, since, until)
+            found += minute_rows(
+                plug_id, times, watts, relays, calibration, since, until, amps=amps
+            )
     return found
 
 
@@ -161,6 +165,8 @@ def minute_rows(
     calibration: Calibration | None,
     start: datetime,
     end: datetime,
+    *,
+    amps: Sequence[float | None] | None = None,
 ) -> list[_Row]:
     activities = (
         classify(watts, calibration, times=times, horizon=HORIZON)
@@ -173,18 +179,24 @@ def minute_rows(
             minutes[_minute(ts)].append(i)
     rows: list[_Row] = []
     for minute, samples in minutes.items():
-        measured = [w for i in samples if (w := watts[i]) is not None]
         votes = Counter(reading_status(watts[i], relays[i], activities[i]) for i in samples)
         rows.append(
             (
                 plug_id,
                 minute,
-                sum(measured) / len(measured) if measured else None,
-                max(measured, default=None),
+                *_average_and_peak(watts, samples),
                 votes.most_common(1)[0][0],
+                *(_average_and_peak(amps, samples) if amps is not None else (None, None)),
             )
         )
     return rows
+
+
+def _average_and_peak(
+    values: Sequence[float | None], samples: Sequence[int]
+) -> tuple[float | None, float | None]:
+    measured = [v for i in samples if (v := values[i]) is not None]
+    return (sum(measured) / len(measured) if measured else None, max(measured, default=None))
 
 
 def reading_status(watts: float | None, relay: bool | None, activity: Activity | None) -> Status:

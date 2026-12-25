@@ -168,6 +168,7 @@ class TestHealthMirrorsTheSweep:
         assert device.state is DeviceState.ONLINE
         assert device.outlets["A00"].relay_on is True
         assert device.outlets["A00"].power_mw == 42_000
+        assert device.outlets["A00"].current_ma == 350
         assert device.outlets["A01"].relay_on is False
 
     def test_a_later_sweep_updates_in_place(self) -> None:
