@@ -98,6 +98,26 @@ async def test_offset_relearns_when_db_advances(tmp_path):
     assert abs(latest["temperature"] - 20.0) < 1e-9
 
 
+async def test_clamped_db_mark_keeps_prior_offset_and_ships_sane_temp(tmp_path):
+    # The device clamps a bad 15-min mark to 50.0 C / 100.0 %RH. It must not be
+    # learned as an offset: the prior good offset (-1.8) stays, so the minute
+    # ships ~22.6 C from the healthy sysfs read — not the ~50 C plateau the raw
+    # clamp would have smeared across every minute until the next mark.
+    dev = FakeDevice("AA", "a")
+    coll, buf = _collector(tmp_path, [dev])
+    await coll.collect_once(TS)  # learns offset ≈ -1.8 for temp and humidity
+    dev._gather = GATHER.replace(
+        "DB=22.6|41.4|500.0|37.0|40.0|75.0|70.0|1797957900",
+        "DB=50.0|100.0|480.0|37.0|40.0|60.0|70.0|1797958800",  # clamped, db_ts advanced
+    )
+    await coll.collect_once(TS.replace(minute=31))
+    latest = max(buf.unsent(), key=lambda r: r.row["ts"]).row
+    assert abs(coll._offsets["AA"].temperature - (22.6 - 24.4)) < 1e-9  # offset not poisoned
+    assert abs(latest["temperature"] - 22.6) < 1e-9  # sysfs 24.4 + (-1.8), not ~50
+    assert abs(latest["humidity"] - 41.4) < 1e-9
+    assert latest["co2"] == 480.0  # the good metric in the clamped record still flows
+
+
 async def test_offset_preserved_when_sht_missing_on_fresh_db_row(tmp_path):
     # A new DB row arrives, but this cycle's SHT read failed (empty sysfs temp).
     # The learned offset must not be discarded, and the field stays eligible to

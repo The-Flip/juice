@@ -61,6 +61,11 @@ _DEFAULT_PLAY_LOOKBACK_HOURS = 49
 # span is simply missing from it.
 RETRO_PLAY_HOURS_MIGRATION = "retro_play_hours_v1"
 
+# One-off repair of air readings stored before airtap learned to reject the
+# monitors' firmware-clamped error marks (temperature 50.0 C / humidity 100.0
+# %RH). See `Store.repair_air_clamps` and `airtap.readings.CALIBRATED_BOUNDS`.
+AIR_CLAMP_REPAIR_MIGRATION = "air_clamp_repair_v1"
+
 # How often the rollups are refreshed. The cadence they had as a step in the
 # cloud recorder's poll loop, so `/usage` is no less fresh than it was.
 ROLLUP_INTERVAL_SECONDS = 60.0
@@ -253,6 +258,23 @@ def apply_retro_migration(store: Store, conn: duckdb.DuckDBPyConnection | None =
     log.info("Retroactive play-hours migration complete")
 
 
+def apply_air_clamp_repair(store: Store, conn: duckdb.DuckDBPyConnection | None = None) -> None:
+    """Null firmware-clamped air marks already stored, once per DB.
+
+    airtap now rejects a clamped calibrated mark at collection, but rows written
+    before that guard existed still hold temperature 50.0 C / humidity 100.0
+    %RH plateaus. Null those fields (keeping the good metrics in the same row);
+    guarded by a persisted marker, so it runs a single time and is a no-op on
+    later startups. Runs on the rollup worker's thread, beside the retro
+    migration.
+    """
+    if store.has_migration(AIR_CLAMP_REPAIR_MIGRATION, conn):
+        return
+    nulled = store.repair_air_clamps(conn)
+    store.mark_migration(AIR_CLAMP_REPAIR_MIGRATION, conn)
+    log.info("Air clamp repair: nulled %d clamped temperature/humidity value(s)", nulled)
+
+
 class RollupWorker:
     """Runs the rollup passes on one thread with a connection of its own.
 
@@ -316,6 +338,13 @@ class RollupWorker:
 
     def _retro(self) -> None:
         self._run(lambda conn: apply_retro_migration(self._store, conn))
+
+    async def apply_air_clamp_repair(self) -> None:
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(self._pool, self._air_clamp_repair)
+
+    def _air_clamp_repair(self) -> None:
+        self._run(lambda conn: apply_air_clamp_repair(self._store, conn))
 
     async def rebuild_play_hours(self, machine_id: int) -> int:
         """Recompute one machine's whole play history, on the worker thread.

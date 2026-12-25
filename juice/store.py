@@ -1836,6 +1836,39 @@ class Store:
             c.execute("DELETE FROM air_readings WHERE ts < ?", [cutoff])
         return deleted
 
+    def repair_air_clamps(self, conn: duckdb.DuckDBPyConnection | None = None) -> int:
+        """Null calibrated temperature/humidity in air_readings that fall outside
+        the plausible indoor band, returning how many values were nulled.
+
+        These are the device firmware's clamped error marks (temperature 50.0 C,
+        humidity 100.0 %RH) stored before airtap learned to reject them
+        (`airtap.readings.CALIBRATED_BOUNDS`); the raw sysfs read underneath was
+        fine, so only these two fields are wrong. It nulls those fields and keeps
+        the rest of the row (co2, pm, tvoc, noise are good at a clamped mark), so
+        the chart simply gaps the bad metric rather than losing the minute. The
+        bounds match the collector's and sit far above museum air (max seen ~23 C
+        / ~53 %RH), so no real reading is touched. `NOT BETWEEN` never matches
+        NULL, so a second run nulls nothing — idempotent.
+        """
+        c = self._require_conn(conn)
+        with self._tx(c):
+            t = c.execute(
+                "SELECT count(*) FROM air_readings WHERE temperature NOT BETWEEN -10 AND 45"
+            ).fetchone()[0]
+            h = c.execute(
+                "SELECT count(*) FROM air_readings WHERE humidity NOT BETWEEN 0 AND 99"
+            ).fetchone()[0]
+            if t:
+                c.execute(
+                    "UPDATE air_readings SET temperature = NULL "
+                    "WHERE temperature NOT BETWEEN -10 AND 45"
+                )
+            if h:
+                c.execute(
+                    "UPDATE air_readings SET humidity = NULL WHERE humidity NOT BETWEEN 0 AND 99"
+                )
+        return t + h
+
     def ensure_machine(self, asset_id: str, name: str) -> int:
         """Upsert a machine, returning its machine_id. Caches for repeated calls."""
         cached = self._machine_cache.get(asset_id)

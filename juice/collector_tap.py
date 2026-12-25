@@ -1529,6 +1529,7 @@ async def tap_collector_startup(
     reconcile_from_store(state, store, state.flipfix_machines, datetime.now(UTC), control=control)
     seed_buffers(state, store)
     await rollups.apply_retro_migration()
+    await rollups.apply_air_clamp_repair()
     await rollups.refresh()
     log.info(
         "tap collector: %d plugs, %d assigned, %d FlipFix machines; waiting for a tap",
