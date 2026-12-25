@@ -1,0 +1,152 @@
+"""Feeds the live readings to the two detectors on trial (juice/fuse.py) and
+says what they find: a log line, a row in the game's history, a Discord post.
+
+**It never switches anything.** The guard that does is `juice/overload.py`,
+which neither knows about this nor waits for it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import TYPE_CHECKING, Literal
+from urllib.parse import quote
+
+from juice import discord
+from juice.fuse import Episode, FuseLimits, StuckLoad, VirtualFuse, is_stuck
+
+if TYPE_CHECKING:
+    from juice.floor_state import FloorState
+    from juice.store import Store
+
+log = logging.getLogger(__name__)
+
+Kind = Literal["fuse", "stuck_load"]
+
+# A detector that raises does so on every reading, for every outlet.
+_ERROR_EVERY_S = 600.0
+
+
+@dataclass(slots=True)
+class PlugWatch:
+    """The detectors of one outlet, for the game they were started for."""
+
+    asset_id: str
+    fuse: VirtualFuse = field(default_factory=VirtualFuse)
+    fuse_episode: Episode = field(default_factory=Episode)
+    load: StuckLoad = field(default_factory=StuckLoad)
+    load_episode: Episode = field(default_factory=Episode)
+
+
+def configure(state: FloorState, store: Store) -> None:
+    """Load the limits and the settings: part of the collector's startup."""
+    setting = os.environ.get("JUICE_FUSE_WATCH", "on").strip().lower()
+    if setting not in ("on", "off"):
+        log.warning("Invalid JUICE_FUSE_WATCH=%r; expected on or off -- using 'on'", setting)
+    state.fuse_watch_on = setting != "off"
+    state.alert_webhook_url = os.environ.get("JUICE_ALERT_WEBHOOK_URL") or None
+    load_limits(state, store)
+    log.info(
+        "Fuse watch: %s, %d machines have limits, Discord alerts %s",
+        "on" if state.fuse_watch_on else "off",
+        len(state.fuse_limits),
+        "on" if state.alert_webhook_url else "off",
+    )
+
+
+def load_limits(state: FloorState, store: Store) -> None:
+    state.fuse_limits = {asset: row.limits for asset, row in store.get_fuse_limits().items()}
+
+
+def uncovered(state: FloorState) -> list[tuple[str, str]]:
+    """The games on the floor with no limits, as (asset_id, name)."""
+    return sorted(
+        (asset, name)
+        for name, asset, _year in state.assignments.values()
+        if asset not in state.fuse_limits
+    )
+
+
+def log_uncovered(state: FloorState) -> None:
+    if state.fuse_watch_on and (games := uncovered(state)):
+        log.warning(
+            "Fuse watch: no limits for %d games: %s",
+            len(games),
+            ", ".join(f"{name} ({asset})" for asset, name in games),
+        )
+
+
+def watch(state: FloorState, store: Store, plug_id: int, ts: datetime, watts: float) -> None:
+    """Take a live reading. Never raises: the overload guard runs after it."""
+    try:
+        _watch(state, store, plug_id, ts, watts)
+    except Exception:  # noqa: BLE001 - see above
+        now = ts.timestamp()
+        if now - state.fuse_error_logged_at >= _ERROR_EVERY_S:
+            state.fuse_error_logged_at = now
+            log.exception("Fuse watch failed on plug %d", plug_id)
+
+
+def _watch(state: FloorState, store: Store, plug_id: int, ts: datetime, watts: float) -> None:
+    if not state.fuse_watch_on or (assignment := state.assignments.get(plug_id)) is None:
+        return
+    name, asset_id, _year = assignment
+    if (limits := state.fuse_limits.get(asset_id)) is None:
+        return
+    watched = state.fuse_watches.get(plug_id)
+    if watched is None or watched.asset_id != asset_id:
+        watched = state.fuse_watches[plug_id] = PlugWatch(asset_id)
+    now = ts.timestamp()
+
+    heat = watched.fuse.add(now, watts)
+    if watched.fuse_episode.begins(heat > limits.limit_w, now):
+        _alert(state, store, plug_id, ts, name, asset_id, "fuse", heat, limits)
+
+    level = watched.load.add(now, watts, limits.idle_w)
+    stuck = level is not None and is_stuck(level, limits)
+    if watched.load_episode.begins(stuck, now) and level is not None:
+        _alert(state, store, plug_id, ts, name, asset_id, "stuck_load", level, limits)
+
+
+def _alert(
+    state: FloorState,
+    store: Store,
+    plug_id: int,
+    ts: datetime,
+    name: str,
+    asset_id: str,
+    kind: Kind,
+    level: float,
+    limits: FuseLimits,
+) -> None:
+    if kind == "fuse":
+        found = f"{level:.0f} W of sustained heating against a {limits.limit_w:.0f} W limit"
+        said = f"**{name}** is drawing more than hard play: {found}."
+    else:
+        usual = f"it idles at {limits.idle_w:.0f} W"
+        if limits.steady_w is not None:
+            usual += f" and normally sits no higher than {limits.steady_w:.0f} W"
+        found = f"a steady {level:.0f} W for over 90 seconds; {usual}"
+        said = f"**{name}** may have a coil stuck on: {found}."
+    log.warning("FUSE WATCH (%s) %s (%s): %s", kind, name, asset_id, found)
+    # Said first: the audit write is the one that can fail.
+    if state.alert_webhook_url:
+        link = f"\n{state.public_url}/m/{quote(asset_id, safe='')}" if state.public_url else ""
+        text = f"{said} Juice has NOT turned it off.{link}"
+        task = asyncio.create_task(
+            discord.post(state.alert_webhook_url, text), name=f"fuse-alert-{asset_id}"
+        )
+        state.alert_tasks.add(task)
+        task.add_done_callback(state.alert_tasks.discard)
+    store.record_power_event(ts, plug_id, "turn_off", kind, "system", "shadow", error=found)
+
+
+async def cancel_alerts(state: FloorState) -> None:
+    """For the collector's own shutdown."""
+    tasks = list(state.alert_tasks)
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)

@@ -174,6 +174,11 @@ function describeSwitch(
               ? `juice turned this off for drawing too much${reason}`
               : `juice couldn’t turn this off for drawing too much${reason}`,
       }
+    // The detectors on trial only notice: the game was left as it was.
+    case 'fuse':
+      return { tone: 'problem', text: `juice noticed this drawing more than hard play does, and left it on${reason}` }
+    case 'stuck_load':
+      return { tone: 'problem', text: `juice noticed what may be a coil stuck on, and left it on${reason}` }
     case 'flipfix': {
       const note = event.error ? `: ${event.error.replace(/^FlipFix: /, '')}` : ''
       return { tone, text: ok ? `juice reported this to FlipFix${note}` : `juice couldn’t report this to FlipFix${note}` }

@@ -37,6 +37,7 @@ class TestOpen:
                 "calibration_samples",
                 "power_baselines",
                 "power_events",
+                "fuse_limits",
                 "hourly_usage",
                 "hourly_strip_peak",
                 "hourly_play_seconds",

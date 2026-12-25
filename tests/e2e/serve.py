@@ -23,6 +23,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from juice import fuse_watch
 from juice.collector_tap import TapCommandFailedError, hydrate_assignments, update_buffer
 from juice.floor_state import FloorState
 from juice.outlet_labels import LABEL_MAX
@@ -377,6 +378,7 @@ async def _run(
             tap_control = TapControl()
             tap_devices = roster_projection(state, store, tap_control)
             tap_live = LiveProjector(state, store, reported=tap_control.reported_devices)
+            fuse_watch.configure(state, store)
             ticker = asyncio.create_task(live_loop(tap_live))
         runner = await start_server(
             state,

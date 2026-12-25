@@ -723,7 +723,7 @@ export interface PowerEvent {
   operation_id: string | null
   plug_id: number
   result: 'error' | 'ok' | 'refused' | 'shadow'
-  source: 'all_off' | 'all_on' | 'flipfix' | 'individual' | 'overload' | 'reboot'
+  source: 'all_off' | 'all_on' | 'flipfix' | 'fuse' | 'individual' | 'overload' | 'reboot' | 'stuck_load'
   ts: string
 }
 /**

@@ -23,6 +23,8 @@ from datetime import datetime
 from juice.commands import CommandRegistry
 from juice.control import Controllable
 from juice.flipfix import MachineInfo
+from juice.fuse import FuseLimits
+from juice.fuse_watch import PlugWatch
 from juice.locks import LockNote, UnsavedLock
 from juice.overload import OverloadWindow
 from juice.readings import PlugReading
@@ -164,6 +166,15 @@ class FloorState:
     # When a plug's last shutdown *failed* (plug_id -> the firing reading's
     # ts), so the window waits `OVERLOAD_RETRY_COOLDOWN_S` before re-firing.
     overload_failed_at: dict[int, datetime] = field(default_factory=dict)
+    # The fuse watch (juice/fuse_watch.py), which only ever tells people: the
+    # limits in force (asset_id -> limits), the detectors of each outlet, and
+    # the Discord posts still being sent.
+    fuse_watch_on: bool = True
+    fuse_limits: dict[str, FuseLimits] = field(default_factory=dict)
+    fuse_watches: dict[int, PlugWatch] = field(default_factory=dict)
+    fuse_error_logged_at: float = 0.0
+    alert_webhook_url: str | None = field(default=None, repr=False)
+    alert_tasks: set[asyncio.Task] = field(default_factory=set)
     # FlipFix creds, so an overload shutdown can file a problem report + mark the
     # machine broken. None when FlipFix isn't configured (reporting skipped).
     flipfix_url: str | None = None

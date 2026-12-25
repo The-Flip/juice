@@ -142,6 +142,17 @@ describe('recentEntries', () => {
     ])
   })
 
+  it('says what the detectors on trial noticed, and that the game was left on', () => {
+    const found = [
+      event({ source: 'fuse', actor: 'system', result: 'shadow', error: '190 W of sustained heating against a 154 W limit' }),
+      event({ source: 'stuck_load', actor: 'system', result: 'shadow', error: 'a steady 88 W for over 90 seconds; it idles at 44 W' }),
+    ]
+    expect(texts(found)).toEqual([
+      'juice noticed this drawing more than hard play does, and left it on: 190 W of sustained heating against a 154 W limit',
+      'juice noticed what may be a coil stuck on, and left it on: a steady 88 W for over 90 seconds; it idles at 44 W',
+    ])
+  })
+
   it('says who locked the game which way and why, and who unlocked it', () => {
     expect(
       texts([

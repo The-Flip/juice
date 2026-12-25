@@ -258,6 +258,22 @@ FlipFix, and marks the machine broken. Modes: `live` / `shadow` / `off`
 
 This is the highest-stakes thing juice does and currently has almost no UI presence.
 
+### Fuse watch (on trial)
+```
+fuse_limits(limit_id, machine_id, play_w, margin, idle_w, steady_w, set_at, note)
+```
+Two detectors beside the overload guard that **only tell people** (the game's history,
+the log, Discord) and never switch anything:
+
+- **Virtual fuse**: heats with watts², cools with a 54 s time constant, about like a
+  slow-blow MDL. Over its limit, `max(40 W, play_w × margin)`, it alerts.
+- **Stuck load**: ~100 s of steady draw well above `idle_w` and 8% above `steady_w`, the
+  highest level the machine normally sits at. This is the quiet fault the guard and any
+  whole-machine fuse miss: a held coil adding 40–80 W.
+
+Rows are only added and the newest applies. Juice never writes one itself: a limit it
+learned would rise to meet a slow fault, as the baseline above did for Trade Winds.
+
 ### Cost
 `COST_PER_KWH = 0.31`. Cost is a pure function of rollup kWh. "Normal day" is defined as
 the **3rd-highest-cost day** in the window — a typical busy day, not the peak. Cost is
@@ -282,7 +298,8 @@ power_events(event_id, ts, plug_id, action, source, operation_id, actor, result,
 
 - `action` — on / off / reboot, or lock / unlock (a `lock` row carries its
   `lock_mode` and `message`)
-- `source` — where it came from: manual UI, bulk operation, `reboot`, overload shutdown
+- `source` — where it came from: manual UI, bulk operation, `reboot`, overload shutdown,
+  or a detector on trial (`fuse`, `stuck_load`; always `shadow`, nothing was switched)
 - `actor` — the authenticated user, or the system
 - `result` — `ok` / `error` / `refused` (refused = blocked by a lock)
 

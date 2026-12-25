@@ -2004,9 +2004,11 @@
             "all_off",
             "all_on",
             "flipfix",
+            "fuse",
             "individual",
             "overload",
-            "reboot"
+            "reboot",
+            "stuck_load"
           ]
         },
         "ts": {

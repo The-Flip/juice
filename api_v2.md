@@ -801,7 +801,9 @@ id as `operation_id`, and the relabel's game as `machine`, whatever the
 outlet held at the time: an `assign` that failed left it holding nothing, and
 the game's history still shows it. `asset_id` accepts any game FlipFix knows,
 on an outlet or not. A lock's `source` is `individual`, or `overload`
-for the lock an overload shutdown sets.
+for the lock an overload shutdown sets. A `source` of `fuse` or `stuck_load` is
+a detector on trial: its rows are a `turn_off` with a `result` of `shadow`,
+**nothing was turned off**, and `error` says what it noticed.
 `since` and `until` (ISO 8601 times with their offset) keep the events at or
 after one and before the other: a graph's stretch of time.
 Cursor-paginate on `next_before`; when it is `null` you have reached the end.
@@ -965,6 +967,23 @@ frame is what drives §5's `reading_tick`: readings land at the collector's
 1 Hz and the tick is published on every frame, plus one within
 `LIVE_PUBLISH_INTERVAL_S` (0.25 s) of a command moving a relay — tap sends
 that frame at once. (The cloud recorder this replaced ticked every 6–9 s.)
+
+### `GET` / `PUT /api/v2/fuse-limits` — for the command line
+
+What the detectors on trial take as normal for each machine
+(`juice/fuse_watch.py`). Service routes like the collectors': the same bearer
+token, absent without one, and no browser session reaches them. `juice
+fuse-limits` is the client. Both answer
+
+    {"watching": true,
+     "limits": [{"asset_id": "M0005", "play_w": 134.0, "margin": 1.15, "limit_w": 154.1,
+                 "idle_w": 44.0, "steady_w": null, "set_at": "…Z", "note": null}],
+     "uncovered": [{"asset_id": "M0037", "name": "Duck Locker"}]}
+
+`limit_w` is worked out: `play_w` × `margin`, at least 40. A PUT sends
+`{"limits": [{asset_id, play_w, margin, idle_w, steady_w}], "note": "…"}`: the
+machines it names get new limits at once, all or (400) none; the rest keep
+theirs. `uncovered` are games on the floor with no limits, which are not watched.
 
 ---
 
