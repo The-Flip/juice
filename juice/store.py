@@ -2733,7 +2733,8 @@ class Store:
         of the machines that were on its outlet before it.
         `since` and `until` (naive UTC): only events at or after, and before.
         `locks`: False leaves out `lock` and `unlock` rows, and the label writes'
-        `assign`, `unassign` and `label`, for the old pages, which know only switching.
+        `assign`, `unassign` and `label`, and what the fuse watch only noticed, for
+        the old pages, which know only switching and read a `shadow` as done.
         """
         conditions: list[str] = []
         params: list[object] = []
@@ -2754,6 +2755,7 @@ class Store:
             params.append(until)
         if not locks:
             conditions.append("pe.action NOT IN ('lock', 'unlock', 'assign', 'unassign', 'label')")
+            conditions.append("pe.source NOT IN ('fuse', 'stuck_load')")
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         params.append(limit)
         rows = self._conn.execute(

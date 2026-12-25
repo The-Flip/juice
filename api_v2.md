@@ -803,7 +803,8 @@ the game's history still shows it. `asset_id` accepts any game FlipFix knows,
 on an outlet or not. A lock's `source` is `individual`, or `overload`
 for the lock an overload shutdown sets. A `source` of `fuse` or `stuck_load` is
 a detector on trial: its rows are a `turn_off` with a `result` of `shadow`,
-**nothing was turned off**, and `error` says what it noticed.
+**nothing was turned off**, and `error` says what it noticed. It sends no stream
+frame; Discord is how people hear at once.
 `since` and `until` (ISO 8601 times with their offset) keep the events at or
 after one and before the other: a graph's stretch of time.
 Cursor-paginate on `next_before`; when it is `null` you have reached the end.

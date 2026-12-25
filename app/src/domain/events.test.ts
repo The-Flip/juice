@@ -144,13 +144,15 @@ describe('recentEntries', () => {
 
   it('says what the detectors on trial noticed, and that the game was left on', () => {
     const found = [
-      event({ source: 'fuse', actor: 'system', result: 'shadow', error: '190 W of sustained heating against a 154 W limit' }),
+      event({ source: 'fuse', actor: 'system', result: 'shadow', error: 'averaging about 190 W; its limit is 154 W' }),
       event({ source: 'stuck_load', actor: 'system', result: 'shadow', error: 'a steady 88 W for over 90 seconds; it idles at 44 W' }),
     ]
     expect(texts(found)).toEqual([
-      'juice noticed this drawing more than hard play does, and left it on: 190 W of sustained heating against a 154 W limit',
-      'juice noticed what may be a coil stuck on, and left it on: a steady 88 W for over 90 seconds; it idles at 44 W',
+      'juice noticed this drawing more than hard play does, and left it on (a detector on trial): averaging about 190 W; its limit is 154 W',
+      'juice noticed what may be a coil stuck on, and left it on (a detector on trial): a steady 88 W for over 90 seconds; it idles at 44 W',
     ])
+    // A graph writes these along its height, where a sentence would not fit.
+    expect(recentEntries(found, null).map((entry) => entry.short)).toEqual(['juice: high draw', 'juice: stuck coil?'])
   })
 
   it('says who locked the game which way and why, and who unlocked it', () => {

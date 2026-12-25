@@ -123,7 +123,7 @@ def _alert(
     limits: FuseLimits,
 ) -> None:
     if kind == "fuse":
-        found = f"{level:.0f} W of sustained heating against a {limits.limit_w:.0f} W limit"
+        found = f"averaging about {level:.0f} W; its limit is {limits.limit_w:.0f} W"
         said = f"**{name}** is drawing more than hard play: {found}."
     else:
         usual = f"it idles at {limits.idle_w:.0f} W"

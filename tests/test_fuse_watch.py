@@ -67,6 +67,8 @@ class TestWatch:
         assert "https://juice.example/m/M0005" in posts[0]
         (row,) = store.recent_power_events(limit=10)
         assert (row["source"], row["action"], row["result"]) == ("stuck_load", "turn_off", "shadow")
+        # The old pages read every `turn_off` as done.
+        assert store.recent_power_events(limit=10, locks=False) == []
         state.plug_objects[plug_id].turn_off.assert_not_called()
         assert state.lock_modes == {}
 
@@ -75,7 +77,7 @@ class TestWatch:
         state, plug_id, posts = floor
         await feed(state, store, plug_id, [47.0] * 60 + [300.0] * 60)
         assert len(posts) == 1
-        assert "154 W limit" in posts[0]
+        assert "its limit is 154 W" in posts[0]
         assert [r["source"] for r in store.recent_power_events(limit=10)] == ["fuse"]
 
     @pytest.mark.asyncio
