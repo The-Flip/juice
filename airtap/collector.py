@@ -52,6 +52,28 @@ _BACKFILL_INTERVAL_S = 6 * 3600
 _OFFSET_MAX_AGE = timedelta(minutes=5)
 
 
+def _offset_to_take(
+    learned: float | None,
+    current: float | None,
+    learned_from: datetime | None,
+    db_ts: datetime,
+    fresh: bool,
+) -> float | None:
+    """The correction to take for one field this cycle, or None to keep what we have.
+
+    Take it when the row offers this field (`learned` is not None) and we have
+    not already taken this row's value for it (`learned_from != db_ts`), provided
+    either the row is fresh (steady-state learning) or the field has no offset
+    yet (`current is None` — cold-start priming, where a stale mark still beats
+    raw). Returning None leaves the field's current offset untouched.
+    """
+    if learned is None or learned_from == db_ts:
+        return None
+    if fresh or current is None:
+        return learned
+    return None
+
+
 class _Readable(Protocol):
     """The device surface the collector needs (airtap.device.Device satisfies it)."""
 
@@ -135,7 +157,7 @@ class Collector:
         return parse_gather(ts, dev.mac, text)
 
     def _ingest(self, mac: str, r: Reading) -> None:
-        """Update the offset from a fresh DB row, then buffer the calibrated row.
+        """Update the offset from the DB row, then buffer the calibrated row.
 
         co2/tvoc need no carry-forward state here: the per-metric tables airtap
         reads are retained ~24 h on the board, so the "latest row" is present on
@@ -143,36 +165,43 @@ class Collector:
         carries the value forward. (The earlier host_cache source emptied on a
         cloud-connected board, which is why those fields had to be read from the
         retained tables instead.)
+
+        Offset learning is gated by freshness (`_OFFSET_MAX_AGE`), so a stale
+        retained row never biases an offset that is already good — with one
+        exception: the first time a field is seen, any calibration beats shipping
+        raw, so a cold start (a deploy/restart that lands mid-window) primes each
+        field from the latest retained mark at once rather than reading ~1-2 C
+        uncalibrated until the next fresh mark. The next fresh mark refreshes it
+        either way. Each field is learned at most once per DB row, independently:
+        a correction already taken from a row must not be recomputed against a
+        later minute's sysfs value (that would pin the output back to the stale
+        DB value instead of tracking real change), yet a field the row did not
+        yield (SHT failed, or the column was absent) stays eligible to learn on a
+        later minute while the row is current. Merge, not replace, so a cycle that
+        learns nothing keeps the last good offset.
         """
-        if r.db_ts is not None and r.ts - r.db_ts <= _OFFSET_MAX_AGE:
-            learned = learn_offset(r)
-            if learned is not None:
-                # Learn each field at most once per DB row, independently. A
-                # correction already taken from this row must not be recomputed
-                # against a later minute's sysfs value — that would pin the
-                # field's output back to the stale DB value instead of tracking
-                # real change — yet a field the row did not yield (SHT failed, or
-                # the DB column was absent) stays eligible to learn on a later
-                # minute while the row is still current. Merge, not replace, so a
-                # cycle that learns nothing keeps the last good offset.
-                done = self._learned_ts.setdefault(mac, {})
-                take = Offset(
-                    temperature=(
-                        learned.temperature
-                        if learned.temperature is not None and done.get("temperature") != r.db_ts
-                        else None
-                    ),
-                    humidity=(
-                        learned.humidity
-                        if learned.humidity is not None and done.get("humidity") != r.db_ts
-                        else None
-                    ),
-                )
-                if take.temperature is not None:
-                    done["temperature"] = r.db_ts
-                if take.humidity is not None:
-                    done["humidity"] = r.db_ts
-                self._offsets[mac] = self._offsets.get(mac, Offset()).merge(take)
+        learned = learn_offset(r)
+        if learned is not None and r.db_ts is not None:
+            done = self._learned_ts.setdefault(mac, {})
+            current = self._offsets.get(mac, Offset())
+            fresh = r.ts - r.db_ts <= _OFFSET_MAX_AGE
+            take = Offset(
+                temperature=_offset_to_take(
+                    learned.temperature,
+                    current.temperature,
+                    done.get("temperature"),
+                    r.db_ts,
+                    fresh,
+                ),
+                humidity=_offset_to_take(
+                    learned.humidity, current.humidity, done.get("humidity"), r.db_ts, fresh
+                ),
+            )
+            if take.temperature is not None:
+                done["temperature"] = r.db_ts
+            if take.humidity is not None:
+                done["humidity"] = r.db_ts
+            self._offsets[mac] = current.merge(take)
         self._buffer.append(r, to_juice_row(r, self._offsets.get(mac, Offset())))
 
     async def backfill(self, hours: int) -> int:

@@ -45,7 +45,11 @@ The SHTV4 temperature/humidity read ~2 °C / %RH above the calibrated database
 values. airtap learns a per-device offset (`db − sysfs`, relearned at each fresh
 15-min per-metric row) and adds it, so the 1-minute series is continuous with, and
 anchored to, the calibrated 15-minute values rather than stepping ~2 °C. PM and
-noise need no offset (they already match the database).
+noise need no offset (they already match the database). The offset lives in
+memory, so a restart starts with none; rather than ship ~2 °C of uncalibrated
+sysfs until the next fresh mark, a cold start primes each field from the latest
+*retained* mark at once (even one older than the freshness window — any
+calibration beats none), and the next fresh mark refreshes it.
 
 ## Robustness
 
