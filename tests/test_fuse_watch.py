@@ -210,7 +210,9 @@ class TestDiscord:
             assert await discord.post(url, "@everyone hello") is sent
         assert len(seen) == tries
         assert seen[0]["allowed_mentions"] == {"parse": []}
-        assert "secret" not in caplog.text
+        # Not the whole log: the stand-in server writes its own access line.
+        ours = [r.getMessage() for r in caplog.records if r.name == "juice.discord"]
+        assert not any("secret" in line for line in ours)
 
     @pytest.mark.asyncio
     async def test_an_unreachable_or_wrong_address_does_not_raise_or_leak(self, caplog) -> None:

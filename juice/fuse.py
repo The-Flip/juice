@@ -113,7 +113,9 @@ class StuckLoad:
         level = None
         if self._number is not None and number != self._number:
             self._close()
-            level = self._level(idle_w)
+            # After a hole, the blocks before it say nothing about now.
+            if number == self._number + 1:
+                level = self._level(idle_w)
         self._number = number
         self._readings.append(watts)
         return level

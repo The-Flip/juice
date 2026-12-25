@@ -9,7 +9,6 @@ rest keep theirs. What it replaced stays in the table.
 from __future__ import annotations
 
 import logging
-import math
 from datetime import UTC, datetime
 
 from aiohttp import web
@@ -104,6 +103,7 @@ def _number(item: dict, key: str, asset_id: str, low: float, high: float) -> flo
     value = item[key]
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValueError(f"{asset_id}: {key} must be a number")
-    if not math.isfinite(value) or not low <= value <= high:
+    # NaN and infinity fail this too, and an integer of any size compares.
+    if not low <= value <= high:
         raise ValueError(f"{asset_id}: {key} must be between {low:g} and {high:g}")
     return float(value)

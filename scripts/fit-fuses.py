@@ -13,7 +13,8 @@ like hard play here and would set a limit too high to catch it again: add it to
 `FAULTS` and run this again.
 
 `--backtest` fits on the readings before `--split`, and counts what the
-detectors would have said from then on, against `FAULTS`.
+detectors would have said, against `FAULTS`. Faults before the split are left
+out of the fit, and counted apart from those after it.
 """
 
 from __future__ import annotations
@@ -41,9 +42,12 @@ from juice.fuse import (  # noqa: E402
     VirtualFuse,
     is_stuck,
 )
+from juice.overload import MAX_GAP_S  # noqa: E402
 
 CENTRAL = ZoneInfo("America/Chicago")
 MARGIN = 1.15
+# Readings from before tap (1 Hz) are too sparse for `StuckLoad` to judge.
+FIRST_DAY = "2026-09-17"
 # Less powered time than this says nothing about what is normal.
 MIN_POWERED_S = 3600
 # A fuse is still hot after the fault ends.
@@ -155,7 +159,7 @@ def trace(job: Job) -> Trace:
             FROM read_parquet(?) r JOIN read_parquet(?) a
               ON a.plug_id = r.plug_id AND r.ts >= a.assigned_from
              AND (a.assigned_until IS NULL OR r.ts < a.assigned_until)
-            WHERE a.machine_id = ? AND r.ts >= ? AND r.watts > 0
+            WHERE a.machine_id = ? AND r.ts >= ? AND r.watts IS NOT NULL
               AND r.plug_id IN (SELECT plug_id FROM read_parquet(?) WHERE machine_id = ?)
             ORDER BY 1
             """,
@@ -169,12 +173,18 @@ def trace(job: Job) -> Trace:
             ],
         ).fetchnumpy()
     ts, watts = np.asarray(got["ts"]), np.asarray(got["watts"])
+    # Hours of nothing cool a fuse as a hole does; a zero beside a load is part of it.
+    drawing = np.concatenate(([False], watts > 0, [False]))
+    kept = drawing[:-2] | drawing[1:-1] | drawing[2:]
+    ts, watts = ts[kept], watts[kept]
     normal = ~fault_mask(ts, job.asset_id)
     if job.fit_until is not None:
         normal &= ts < job.fit_until
     on = watts[normal & (watts > 1)]
-    result = Trace(job.asset_id, job.name, ts, np.zeros(len(ts)), [], None, len(on))
-    if len(on) < MIN_POWERED_S:
+    held = np.minimum(np.diff(ts, append=ts[-1:]), MAX_GAP_S)
+    powered_s = int(held[normal & (watts > 1)].sum())
+    result = Trace(job.asset_id, job.name, ts, np.zeros(len(ts)), [], None, powered_s)
+    if powered_s < MIN_POWERED_S:
         return result
     result.idle_w = float(np.percentile(on, 20))
     fuse, load = VirtualFuse(), StuckLoad()
@@ -260,6 +270,16 @@ def report_fit(traces: list[Trace], out: Path | None) -> None:
         print(f"\nWrote {len(rows)} machines to {out}. Look at the moments above before pushing.")
 
 
+def tally(found: set[str], split: float) -> str:
+    """Faults caught after the split, and the earlier ones the fit left out."""
+    later = {f"{what} {start[5:]}" for _a, what, start, _e in FAULTS if at(start) >= split}
+    early = len(FAULTS) - len(later)
+    return (
+        f"{len(found & later)} of {len(later)} faults after the split, "
+        f"{len(found - later)} of {early} before it"
+    )
+
+
 def report_backtest(traces: list[Trace], split: float) -> None:
     caught: dict[str, list[tuple[str, str]]] = {"fuse": [], "stuck": []}
     others: dict[str, dict[str, list[str]]] = {"fuse": {}, "stuck": {}}
@@ -287,7 +307,7 @@ def report_backtest(traces: list[Trace], split: float) -> None:
                 others[kind][t.name] = [show(ts) for ts in when]
     print(f"Fitted before {show(split)}; other alerts counted from then on.")
     for kind in ("fuse", "stuck"):
-        print(f"\n{kind}: {len(caught[kind])} of {len(FAULTS)} faults")
+        print(f"\n{kind}: {tally({what for what, _ in caught[kind]}, split)}")
         for what, delay in caught[kind]:
             print(f"    {what}: after {delay}")
         print(f"  other alerts: {sum(len(v) for v in others[kind].values())}")
@@ -295,7 +315,7 @@ def report_backtest(traces: list[Trace], split: float) -> None:
             print(f"    {name}: {len(when)}  {', '.join(when[:12])}")
     either = {w for k in caught.values() for w, _ in k}
     missed = [f"{w} {s[5:]}" for _a, w, s, _e in FAULTS if f"{w} {s[5:]}" not in either]
-    print(f"\neither: {len(either)} of {len(FAULTS)}; missed {missed}")
+    print(f"\neither: {tally(either, split)}; missed {missed}")
 
 
 def main() -> None:
@@ -310,6 +330,8 @@ def main() -> None:
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 3))
     args = parser.parse_args()
 
+    if args.since < FIRST_DAY:
+        parser.error(f"--since must be {FIRST_DAY} or later: readings before it are too far apart")
     since = datetime.fromtimestamp(at(args.since), UTC).replace(tzinfo=None)
     split = at(args.split)
     tables = newest_tables(args.archive)

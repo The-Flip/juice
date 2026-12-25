@@ -86,6 +86,7 @@ class TestRoute:
             row(play_w=-1),
             row(play_w="100"),
             row(play_w=True),
+            row(play_w=10**400),
             row(margin=0.5),
             row(idle_w=1e9),
             row(steady_w=20.0),

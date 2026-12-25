@@ -122,6 +122,12 @@ class TestStuckLoad:
         ts = [float(i) for i in range(80)] + [float(i) for i in range(110, 190)]
         assert all(load.add(t, 88.0, 44.0) is None for t in ts)
 
+    def test_the_reading_after_a_hole_does_not_judge_what_came_before(self) -> None:
+        load = StuckLoad()
+        for t in range(100):
+            assert load.add(float(t), 88.0, 44.0) is None
+        assert load.add(4000.0, 0.0, 44.0) is None
+
 
 class TestEpisode:
     def test_one_alert_an_episode(self) -> None:
