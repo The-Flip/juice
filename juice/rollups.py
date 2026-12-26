@@ -36,12 +36,12 @@ import contextlib
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import duckdb
 
-from juice import minutes, perf
+from juice import calibration_labels, minutes, perf
 from juice.store import MAX_ROLLUP_LOOKBACK_HOURS, Store
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -294,6 +294,7 @@ class RollupWorker:
         self._store = store
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="juice-rollups")
         self._conn: duckdb.DuckDBPyConnection | None = None
+        self._refreshed = False
 
     def _connection(self) -> duckdb.DuckDBPyConnection:
         # Created lazily, on the worker thread. Not because it has to be --
@@ -330,7 +331,10 @@ class RollupWorker:
         try:
             return self._run(lambda conn: refresh_rollups(self._store, conn))
         finally:
-            perf.record("rollup", time.perf_counter() - started)
+            # The first reads a database that is not in memory yet.
+            measure = "rollup" if self._refreshed else "first_rollup"
+            self._refreshed = True
+            perf.record(measure, time.perf_counter() - started)
 
     async def apply_retro_migration(self) -> None:
         loop = asyncio.get_running_loop()
@@ -406,6 +410,17 @@ class RollupWorker:
 
     def _save_perf(self, rows: list[perf.Row], forget_before: datetime) -> None:
         self._run(lambda conn: self._store.save_perf(rows, forget_before, conn))
+
+    async def copy_labelled_samples(self, now: datetime, give_up: timedelta) -> list[str]:
+        """Copy kept calibration segments' readings. Not a rollup either: it is
+        here because it reads `readings`, which the event loop must not wait for."""
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(self._pool, self._copy_labelled_samples, now, give_up)
+
+    def _copy_labelled_samples(self, now: datetime, give_up: timedelta) -> list[str]:
+        return self._run(
+            lambda conn: self._store.copy_labelled_samples(now=now, give_up=give_up, conn=conn)
+        )
 
     def close(self, *, timeout: float = CLOSE_TIMEOUT_SECONDS) -> None:
         """Shut down: stop the in-flight pass, close the connection, and wait.
@@ -494,6 +509,11 @@ async def rollup_loop(
             await worker.refresh()
         except Exception:  # noqa: BLE001 - a failed pass must not kill the server
             log.warning("rollup pass failed", exc_info=True)
+        if floor_state is not None:
+            try:
+                await calibration_labels.copy_samples(floor_state, worker, now=datetime.now(UTC))
+            except Exception:  # noqa: BLE001 - nor must this
+                log.warning("copying the calibration samples failed", exc_info=True)
         # Seconds of work a pass, and weeks of it to do the first time.
         if minutes.museum_closed(datetime.now(UTC)):
             try:

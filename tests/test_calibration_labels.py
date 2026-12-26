@@ -11,12 +11,15 @@ with the segment's end.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import threading
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from juice import calibration_labels as labels
 from juice.floor_state import FloorState
+from juice.rollups import RollupWorker, rollup_loop
 from juice.store import Store
 
 T0 = datetime(2026, 12, 7, 18, 0, tzinfo=UTC)
@@ -36,6 +39,13 @@ def store():
         # On its outlet long before any session, as the roster projection records it.
         s.update_assignment(1, mid, T0 - timedelta(days=30))
         yield s
+
+
+@pytest.fixture
+def rollups(store):
+    worker = RollupWorker(store)
+    yield worker
+    worker.close()
 
 
 @pytest.fixture
@@ -247,8 +257,8 @@ class TestForgotten:
 
 
 class TestSamples:
-    def test_copied_once_the_readings_reach_the_end_and_counted_by_drawing_readings(
-        self, state, store
+    async def test_copied_once_the_readings_reach_the_end_and_counted_by_drawing_readings(
+        self, state, store, rollups
     ) -> None:
         _start(state, store, "attract", T0)
         labels.stop(state, store, asset_id="M0001", now=T0 + timedelta(seconds=60))
@@ -256,28 +266,32 @@ class TestSamples:
         _readings(store, T0, 50)
         _readings(store, T0 + timedelta(seconds=50), 5, watts=0.0)
 
-        assert labels.copy_samples(state, store, now=T0 + timedelta(minutes=2)) == []
+        assert await labels.copy_samples(state, rollups, now=T0 + timedelta(minutes=2)) == []
         assert _seconds(store)["attract"] == 60
 
         _readings(store, T0 + timedelta(seconds=55), 10)
-        assert labels.copy_samples(state, store, now=T0 + timedelta(minutes=3)) == ["M0001"]
+        assert await labels.copy_samples(state, rollups, now=T0 + timedelta(minutes=3)) == ["M0001"]
 
         assert _seconds(store)["attract"] == 55
         (segment,) = labels.segments(store, "M0001")
         assert (segment.seconds, segment.measured) == (55, True)
 
-    def test_gives_up_waiting_after_a_day_and_keeps_what_arrived(self, state, store) -> None:
+    async def test_gives_up_waiting_after_a_day_and_keeps_what_arrived(
+        self, state, store, rollups
+    ) -> None:
         _start(state, store, "playing", T0)
         labels.stop(state, store, asset_id="M0001", now=T0 + timedelta(seconds=60))
         _readings(store, T0, 30)
 
-        assert labels.copy_samples(state, store, now=T0 + labels.COPY_GIVE_UP) == []
-        assert labels.copy_samples(
-            state, store, now=T0 + labels.COPY_GIVE_UP + timedelta(minutes=2)
+        assert await labels.copy_samples(state, rollups, now=T0 + labels.COPY_GIVE_UP) == []
+        assert await labels.copy_samples(
+            state, rollups, now=T0 + labels.COPY_GIVE_UP + timedelta(minutes=2)
         ) == ["M0001"]
         assert _seconds(store)["playing"] == 30
 
-    def test_tells_the_stream_when_a_copy_changes_a_games_minutes(self, state, store) -> None:
+    async def test_tells_the_stream_when_a_copy_changes_a_games_minutes(
+        self, state, store, rollups
+    ) -> None:
         """Copying measures a kept segment by its readings, which can change its
         minutes: an open calibration screen reads them again."""
         _start(state, store, "attract", T0)
@@ -285,26 +299,50 @@ class TestSamples:
         _readings(store, T0, 90, watts=0.0)
         events = _calibration_frames(state)
 
-        labels.copy_samples(state, store, now=T0 + timedelta(minutes=2))
+        await labels.copy_samples(state, rollups, now=T0 + timedelta(minutes=2))
 
         assert _frames(events) == [{"type": "calibration", "asset_id": "M0001"}]
 
-    def test_samples_outlive_the_raw_readings(self, state, store) -> None:
+    async def test_the_rollup_loop_copies_them_off_the_event_loop(
+        self, state, store, rollups, monkeypatch
+    ) -> None:
+        """A floor's worth of sessions stopped at once froze production for 4.6 s."""
+        _start(state, store, "attract", T0)
+        labels.stop(state, store, asset_id="M0001", now=T0 + timedelta(seconds=20))
+        _readings(store, T0, 25)
+        copy, threads = store.copy_labelled_samples, []
+
+        def spy(**kwargs):
+            threads.append(threading.current_thread())
+            return copy(**kwargs)
+
+        monkeypatch.setattr(store, "copy_labelled_samples", spy)
+        loop = asyncio.create_task(rollup_loop(store, rollups, state, interval=0.01))
+        async with asyncio.timeout(10):
+            while not labels.sample_count(store, "M0001"):
+                await asyncio.sleep(0.01)
+        loop.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await loop
+        assert labels.sample_count(store, "M0001") == 20
+        assert threading.main_thread() not in threads
+
+    async def test_samples_outlive_the_raw_readings(self, state, store, rollups) -> None:
         _start(state, store, "abandoned", T0)
         labels.stop(state, store, asset_id="M0001", now=T0 + timedelta(seconds=20))
         _readings(store, T0, 25)
-        labels.copy_samples(state, store, now=T0 + timedelta(minutes=1))
+        await labels.copy_samples(state, rollups, now=T0 + timedelta(minutes=1))
 
         store._conn.execute("DELETE FROM readings")
 
         assert _seconds(store)["abandoned"] == 20
         assert labels.sample_count(store, "M0001") == 20
 
-    def test_discarded_and_open_segments_are_not_copied(self, state, store) -> None:
+    async def test_discarded_and_open_segments_are_not_copied(self, state, store, rollups) -> None:
         _start(state, store, "playing", T0)
         labels.cancel(state, store, asset_id="M0001", now=T0 + timedelta(seconds=30))
         _start(state, store, "attract", T0 + timedelta(seconds=30))
         _readings(store, T0, 120)
 
-        assert labels.copy_samples(state, store, now=T0 + timedelta(minutes=5)) == []
+        assert await labels.copy_samples(state, rollups, now=T0 + timedelta(minutes=5)) == []
         assert labels.sample_count(store, "M0001") == 0

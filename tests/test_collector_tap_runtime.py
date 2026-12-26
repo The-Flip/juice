@@ -391,11 +391,10 @@ class TestHousekeeping:
         assert a in state.assignments
         assert any("keeping the last roster" in r.getMessage() for r in caplog.records)
 
-    async def test_a_pass_discards_forgotten_calibration_sessions_and_copies_kept_ones(
-        self, store, state
-    ) -> None:
+    async def test_a_pass_discards_forgotten_calibration_sessions(self, store, state) -> None:
         """docs/app-v2/calibration.md: the minute's housekeeping is what ends a
-        forgotten session and copies a kept one's readings out of `readings`."""
+        forgotten session. Copying a kept one's readings is `rollup_loop`'s: it
+        can take seconds, and this pass runs on the event loop."""
         from juice import calibration_labels as labels
 
         a, _ = _seed(store)
@@ -409,12 +408,6 @@ class TestHousekeeping:
             state, store, asset_id="M0013", plug_id=a, name="Blackout", label="playing",
             actor="dev@localhost", now=kept_at + timedelta(seconds=30),
         )  # fmt: skip
-        store.insert_readings(
-            [
-                ((kept_at + timedelta(seconds=i)).replace(tzinfo=None), a, 90.0, 120.0, 0.8, 1.0)
-                for i in range(40)
-            ]
-        )
 
         await housekeeping_pass(
             state, store, flipfix_url=None, flipfix_key=None, control=TapControl(), now=NOW
@@ -426,7 +419,6 @@ class TestHousekeeping:
             "playing": 0,
             "abandoned": 0,
         }
-        assert labels.sample_count(store, "M0013") == 30
 
     async def test_without_flipfix_the_pass_still_refreshes_operator_state(
         self, store, state

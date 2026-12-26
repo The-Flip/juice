@@ -54,7 +54,7 @@ appear only in plain words behind a collapsed "Details".
 
 Raw `readings` are pruned at 90 days, so a label pointing at a time range
 would lose its data. A closed, kept segment's readings are **copied** into
-`calibration_samples` by the minute's housekeeping once it has been closed for
+`calibration_samples` by the rollup worker, each minute, once it has been closed for
 60 s — readings arrive on their own channel and can lag, or land later still
 in a backfill after a tap outage. 10 minutes at 1 Hz is 600 rows. The backup
 carries both tables, which is the export for now. A copy tells the stream, as
@@ -95,7 +95,7 @@ the wire carries seconds.
 ## Slices
 
 1. **Server**: tables, store, the five routes with `@access`, the SSE event,
-   the housekeeping copy and 60-minute discard, `api_v2.md`, `wire.py`,
+   the minute's copy and the 60-minute discard, `api_v2.md`, `wire.py`,
    `api_v2.schema.json`. Tests: switch is atomic; cancel is excluded; the copy
    waits for late readings; the cap; the game moving outlet; retention leaves
    samples alone.
