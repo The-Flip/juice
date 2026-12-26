@@ -154,7 +154,9 @@ from a `DELETE` without rewriting the file. One file per UTC day makes retention
 too corrupt to open, because the decision is made from the filename. It happens
 at 07:00 UTC, while the museum is closed, and reads none of the files it keeps: a
 full scan of them holds the writer for over a minute, which the watchdog takes
-for a wedged buffer. Only startup does that scan. Writes go
+for a wedged buffer. What a scan learns (row count, time range, last sequence) is
+saved in `meta.sqlite`, so a start scans only the files whose last sequence has
+moved since: none after a clean stop, today's after a crash. Writes go
 through a single-worker thread pool, so a slow disk never stalls a poller.
 
 **The uplink is a cursor tailing the buffer.** There is no separate backfill

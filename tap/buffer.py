@@ -132,6 +132,15 @@ CREATE TABLE IF NOT EXISTS gaps (
     reason    TEXT    NOT NULL,
     PRIMARY KEY (device_id, from_ms, reason)
 );
+-- What a full scan of each day file found, so a start need not repeat it. A row
+-- is believed only while `max_seq` is still the file's own: every write moves it.
+CREATE TABLE IF NOT EXISTS day_stats (
+    day       TEXT    PRIMARY KEY,
+    rows      INTEGER NOT NULL,
+    oldest_ms INTEGER NOT NULL,
+    newest_ms INTEGER NOT NULL,
+    max_seq   INTEGER NOT NULL
+);
 """
 
 
@@ -261,7 +270,7 @@ class Buffer:
     async def open(self) -> None:
         await self._run(self._open_sync)
         await self.prune()
-        await self._run(self._rescan)
+        await self._run(self._load_day_stats)
         # Published now, not after the first commit: a tap restarted with no
         # device answering would otherwise show `newest_cursor: null` on the
         # status page -- exactly when an operator rolling back needs it.
@@ -338,6 +347,7 @@ class Buffer:
         self._executor.shutdown(wait=True)
 
     def _close_sync(self) -> None:
+        self._save_day_stats()
         for conn in self._conns.values():
             conn.close()
         self._conns.clear()
@@ -453,32 +463,62 @@ class Buffer:
             known[(device_id, child_id)] = plug
         return plug
 
-    def _rescan(self) -> None:
-        """Recompute the sequence high-water mark and per-day counts from disk.
+    def _load_day_stats(self) -> None:
+        """Learn the sequence high-water mark and each day file's stats, at open.
 
-        The only full scan in the buffer, and it runs once in a process's life,
-        at open: a month of readings takes over a minute on the museum box, and
-        nothing else gets the writer thread meanwhile.
+        From the saved stats where the file has not changed since, which is an
+        index seek; a scan is ~2 s a day file on the museum box, and nothing is
+        polled until this returns.
         """
         self._day_rows = {}
         self._day_max_seq = {}
         self._day_span = {}
-        high = 0
+        saved = {}
+        if self._meta is not None:
+            saved = {day: stats for day, *stats in self._meta.execute("SELECT * FROM day_stats")}
         for day in self._day_files():
-            conn = self._day_conn(day)
-            row = conn.execute(
-                "SELECT COUNT(*), MIN(ts_ms), MAX(ts_ms), MAX(seq) FROM readings"
-            ).fetchone()
-            count = row[0] if row else 0
+            top = self._day_conn(day).execute("SELECT MAX(seq) FROM readings").fetchone()[0]
+            stats = saved.get(day)
+            if stats is None or stats[3] != top:
+                stats = self._scan_day(day)
+            count, oldest_ms, newest_ms, max_seq = stats
             self._day_rows[day] = count
-            if not count:
-                continue
-            self._day_max_seq[day] = row[3] or 0
-            self._day_span[day] = (row[1], row[2])
-            high = max(high, row[3] or 0)
+            if count:
+                self._day_max_seq[day] = max_seq
+                self._day_span[day] = (oldest_ms, newest_ms)
         # The day files can all have been pruned away; the high-water mark in
         # meta outlives them, and a sequence must never be handed out twice.
+        high = max(self._day_max_seq.values(), default=0)
         self._next_seq = max(high, self._read_high_water()) + 1
+        self._save_day_stats()
+
+    def _scan_day(self, day: str) -> tuple[int, int, int, int]:
+        """One day file's row count, oldest and newest ms, and last sequence."""
+        return (
+            self._day_conn(day)
+            .execute("SELECT COUNT(*), MIN(ts_ms), MAX(ts_ms), MAX(seq) FROM readings")
+            .fetchone()
+        )
+
+    def _save_day_stats(self) -> None:
+        """Save what is known of each day file, for the next start.
+
+        Today's is out of date with the next commit, and is scanned then unless
+        tap closed cleanly. Failing to save costs only that scan.
+        """
+        if self._meta is None:
+            return
+        try:
+            self._meta.executemany(
+                "INSERT OR REPLACE INTO day_stats (day, rows, oldest_ms, newest_ms, max_seq) "
+                "VALUES (?, ?, ?, ?, ?)",
+                [
+                    (day, self._day_rows[day], *span, self._day_max_seq[day])
+                    for day, span in self._day_span.items()
+                ],
+            )
+        except sqlite3.Error as e:
+            log.warning("buffer: could not save the day files' stats: %s", e)
 
     def _read_high_water(self) -> int:
         if self._meta is None:  # pragma: no cover - open() always runs first
@@ -563,6 +603,7 @@ class Buffer:
             if (now - PRUNE_AT).date() != last_prune:
                 last_prune = (now - PRUNE_AT).date()
                 await self.prune()
+                await self._run(self._save_day_stats)
             await self.refresh_stats()
 
     async def flush(self) -> None:
@@ -983,6 +1024,7 @@ class Buffer:
                 datetime.strptime(cutoff, "%Y%m%d").replace(tzinfo=UTC).timestamp() * 1000
             )
             self._meta.execute("DELETE FROM gaps WHERE from_ms < ?", (cutoff_ms,))
+            self._meta.execute("DELETE FROM day_stats WHERE day < ?", (cutoff,))
         return dropped
 
     async def refresh_stats(self) -> None:
@@ -996,8 +1038,8 @@ class Buffer:
         commit is a full scan of the whole buffer roughly once a second — at the
         30-day design size that saturates the single writer thread, overflows
         the queue, and starts dropping the rows this all exists to keep. Counts
-        are maintained incrementally in `_commit` and only re-derived by
-        `_rescan`, which runs at open.
+        are maintained incrementally in `_commit`, from what `_load_day_stats`
+        learned at open.
         """
         days: list[dict] = []
         total = 0
