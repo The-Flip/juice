@@ -220,6 +220,67 @@ class TestRetention:
         finally:
             await b.close()
 
+    async def test_a_prune_reads_no_day_file(self, tmp_path, monkeypatch):
+        """Rescanning ~30 days takes over a minute on the museum box, and holds
+        the writer for all of it: the watchdog restarted tap every night."""
+        b = Buffer(tmp_path / "buffer", retention_days=7)
+        await b.open()
+        try:
+            now = datetime.now(UTC)
+            kept = now - timedelta(days=3)
+            b.submit(_sweep(now - timedelta(days=30), n=1))
+            b.submit(_sweep(kept, n=2))
+            b.submit(_sweep(now, n=1))
+            await b.flush()
+
+            def refuse() -> None:
+                raise AssertionError("prune rescanned the buffer")
+
+            monkeypatch.setattr(b, "_rescan", refuse)
+            assert len(await b.prune()) == 1
+            await b.refresh_stats()
+            pruned = b._health.snapshot()
+            monkeypatch.undo()
+
+            # What it kept in memory is what a full scan would have found.
+            await b._run(b._rescan)
+            await b.refresh_stats()
+            assert b._health.snapshot() == pruned
+            assert b._health.oldest_ts is not None
+            assert abs((b._health.oldest_ts - kept).total_seconds()) < 1
+        finally:
+            await b.close()
+
+    async def test_the_daily_prune_waits_until_the_museum_is_closed(self, tmp_path):
+        """Midnight UTC is 6 PM at the museum, with machines on; 07:00 is not."""
+        midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+        # In the past, so the clock guard never refuses a sweep.
+        clock = [midnight - timedelta(days=1, seconds=1)]
+        b = Buffer(tmp_path / "buffer", retention_days=1, clock=lambda: clock[0])
+        await b.open()
+        writer = asyncio.create_task(b.run())
+
+        async def write_at(ts: datetime) -> list[str]:
+            """Commit one sweep at `ts`; the day files once the writer is done."""
+            clock[0] = ts
+            b.submit(_sweep(ts, n=1))
+            async with asyncio.timeout(5):
+                while b._health.newest_ts != ts:
+                    await asyncio.sleep(0.005)
+            return sorted(p.stem for p in (tmp_path / "buffer").glob("2*.sqlite"))
+
+        try:
+            day = midnight - timedelta(days=1)
+            old, new = (d.strftime("%Y%m%d") for d in (day - timedelta(days=1), day))
+            assert await write_at(day - timedelta(seconds=1)) == [old]
+            assert await write_at(day + timedelta(seconds=1)) == [old, new]
+            assert await write_at(day.replace(hour=6, minute=59)) == [old, new]
+            assert await write_at(day.replace(hour=7)) == [new]
+        finally:
+            writer.cancel()
+            await asyncio.gather(writer, return_exceptions=True)
+            await b.close()
+
 
 class TestOverflow:
     async def test_full_queue_drops_oldest_and_counts_it(self, tmp_path):

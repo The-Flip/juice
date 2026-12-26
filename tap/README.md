@@ -151,7 +151,10 @@ clock" below.
 writing it, it is expiring it, and neither SQLite nor DuckDB gives back disk
 from a `DELETE` without rewriting the file. One file per UTC day makes retention
 `os.unlink` — constant time, complete reclamation, and it still works on a file
-too corrupt to open, because the decision is made from the filename. Writes go
+too corrupt to open, because the decision is made from the filename. It happens
+at 07:00 UTC, while the museum is closed, and reads none of the files it keeps: a
+full scan of them holds the writer for over a minute, which the watchdog takes
+for a wedged buffer. Only startup does that scan. Writes go
 through a single-worker thread pool, so a slow disk never stalls a poller.
 
 **The uplink is a cursor tailing the buffer.** There is no separate backfill
