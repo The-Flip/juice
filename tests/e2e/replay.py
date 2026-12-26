@@ -331,11 +331,13 @@ def note_health(
             if forced is None:
                 live.relay_on = outlet.relay_on
                 live.power_mw = outlet.power_mw
+                live.current_ma = outlet.current_ma
             else:
                 # A relay the server has thrown since: the recording says what
                 # it said then, the live frame says what the button did.
                 live.relay_on = forced
                 live.power_mw = outlet.power_mw if forced else 0
+                live.current_ma = outlet.current_ma if forced or outlet.current_ma is None else 0
 
 
 class ReplayRelays:
@@ -390,6 +392,8 @@ class ReplayRelays:
                 outlet.relay_on = on
                 if not on:
                     outlet.power_mw = 0
+                    if outlet.current_ma is not None:
+                        outlet.current_ma = 0
                 relays.overrides[(device_id, child_id)] = on
                 relays.thrown.append((device_id, child_id, on))
                 log.info(

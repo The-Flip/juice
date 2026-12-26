@@ -548,10 +548,13 @@ class DevicePoller:
                 live.relay_on = switched[0]
                 if not switched[0] and outlet.power_mw is not None:
                     live.power_mw = 0
+                if not switched[0] and outlet.current_ma is not None:
+                    live.current_ma = 0
                 continue
             self._switched.pop(outlet.child_id, None)
             live.relay_on = outlet.relay_on
             live.power_mw = outlet.power_mw
+            live.current_ma = outlet.current_ma
 
     async def _note_failure(
         self,
@@ -685,8 +688,8 @@ class DevicePoller:
         # And say so to Health at once, which is where the live frame reads
         # from: otherwise the switch is invisible until the next sweep lands,
         # up to an interval later, and the operator's button waits on it. An
-        # outlet whose relay is off draws nothing, so its power is zero now
-        # (a meterless outlet stays unmeasured, never zero); one just switched
+        # outlet whose relay is off draws nothing: its power and current are zero
+        # now (a meterless outlet stays unmeasured, never zero); one just switched
         # on draws an amount only a sweep can measure. A sweep is several
         # round trips and this command's was one of them, so a sweep already
         # under way holds the outlet as it was: `_note_ok` keeps the switch
@@ -697,6 +700,8 @@ class DevicePoller:
             outlet.relay_on = on
             if not on and outlet.power_mw is not None:
                 outlet.power_mw = 0
+            if not on and outlet.current_ma is not None:
+                outlet.current_ma = 0
 
     async def set_alias(self, child_id: str, alias: str) -> None:
         """Write one outlet's label, as `set_relay` switches it: the same lock,

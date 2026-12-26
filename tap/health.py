@@ -76,6 +76,7 @@ class OutletHealth:
     relay_on: bool = False
     power_mw: int | None = None
     voltage_mv: int | None = None
+    current_ma: int | None = None
     overcurrent: bool = False
 
 

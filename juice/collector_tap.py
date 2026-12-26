@@ -502,11 +502,13 @@ def live_reading(row: list, alias: str, has_emeter: bool) -> PlugReading:
     few milliwatts of nothing); a meterless outlet has no watts whichever way
     its relay is; an on, metered outlet carries what the meter said -- and null
     stays null, because since #101 an unmeasured reading is unknown, not zero.
-    `current_ma` and `energy_wh` are always null on the live wire.
+    `energy_wh` is always null on the live wire, and so is `current_ma` from a
+    tap older than December 2026.
     """
     relay_on = bool(row[_IDX["relay_on"]])
     power_mw = row[_IDX["power_mw"]]
     voltage_mv = row[_IDX["voltage_mv"]]
+    current_ma = row[_IDX["current_ma"]]
     child_id = str(row[_IDX["child_id"]] or "")
     if not has_emeter:
         return PlugReading(child_id, alias, relay_on, None, None, None, None)
@@ -514,7 +516,8 @@ def live_reading(row: list, alias: str, has_emeter: bool) -> PlugReading:
         return PlugReading(child_id, alias, False, 0.0, 0.0, 0.0, 0.0)
     watts = None if power_mw is None else float(power_mw) / 1000.0
     voltage = None if voltage_mv is None else float(voltage_mv) / 1000.0
-    return PlugReading(child_id, alias, True, watts, voltage, None, None)
+    amps = None if current_ma is None else float(current_ma) / 1000.0
+    return PlugReading(child_id, alias, True, watts, voltage, amps, None)
 
 
 @dataclass(slots=True)

@@ -239,7 +239,7 @@ def _latest(conn, b, plug_id, lo, hi, sums: _Sums, calibration) -> None:
     if not rows:
         return
     times, watts, relays = (list(c) for c in zip(*rows, strict=True))
-    for _plug, minute, avg, peak, chosen in minute_rows(
+    for _plug, minute, avg, peak, chosen, *_amps in minute_rows(
         plug_id, times, watts, relays, calibration, lo, hi
     ):
         sums.add(b.index(minute), avg or 0.0, avg is not None, peak)

@@ -371,7 +371,11 @@ def reachable(health: Health, *, relay_on: bool = True, power_mw: int | None = 4
     device = health.device(DEVICE)
     device.state = DeviceState.ONLINE
     device.outlets[f"{DEVICE}00"] = OutletHealth(
-        child_id=f"{DEVICE}00", relay_on=relay_on, power_mw=power_mw, voltage_mv=119_000
+        child_id=f"{DEVICE}00",
+        relay_on=relay_on,
+        power_mw=power_mw,
+        voltage_mv=119_000,
+        current_ma=350,
     )
 
 
@@ -399,6 +403,7 @@ class TestTheLiveFrameArrives:
 
         reading = state.plug_readings[plug_id]
         assert reading.is_on is True and reading.watts == 42.0
+        assert reading.amps == 0.35
         assert DEVICE in projector.last_seen
         assert projector.dropped_skew == 0, "two processes on one clock must not skew"
         assert stored(store) == 2, "the durable channel is unaffected"

@@ -303,7 +303,7 @@ class TestAGame:
             [plug, day],
         )
         store._conn.execute(
-            "INSERT INTO minute_power SELECT ?, ? + to_minutes(m), 200, 200, 'attract' "
+            "INSERT INTO minute_power (plug_id, minute, avg_watts, peak_watts, status) SELECT ?, ? + to_minutes(m), 200, 200, 'attract' "
             "FROM range(1080) t(m)",
             [plug, begins],
         )
@@ -324,7 +324,7 @@ class TestAGame:
         _game(store, plug, "M0001", T0 - HOUR, until=moved)
         _game(store, plug, "M0002", moved)
         store._conn.execute(
-            "INSERT INTO minute_power VALUES (?, ?, 100, 100, 'attract'), "
+            "INSERT INTO minute_power (plug_id, minute, avg_watts, peak_watts, status) VALUES (?, ?, 100, 100, 'attract'), "
             "(?, ?, 200, 200, 'attract'), (?, ?, 300, 300, 'attract')",
             [plug, T0 - MINUTE, plug, T0, plug, T0 + MINUTE],
         )

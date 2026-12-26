@@ -95,19 +95,21 @@ holds is not an error; tap simply sends what it has.
 ``voltage_mv`` and ``current_ma`` are milli-units. ``relay_on`` is ``0`` or
 ``1``, never a JSON boolean. The four meter fields are nullable, and **null
 means unmeasured, never zero** — an outlet with no energy meter, or one whose
-read failed while the rest of the sweep succeeded. ``energy_wh`` is a lifetime
-counter on IOT hardware and a period counter on SMART; do not build on it.
+read failed while the rest of the sweep succeeded. ``energy_wh`` is a
+counter that resets (every museum HS300 had outlets fall back to near zero in
+autumn 2026; SMART counts a period). Do not build on it.
 
 **Plug identity** is ``(device_id, child_id)``. ``child_id`` is ``""`` for a
 single-outlet device. Aliases arrive only in ``devices``, never on a reading
 row — putting them on every row would invalidate a server-side plug cache
 thousands of times per batch.
 
-**``live`` rows** use the same layout but always carry null ``current_ma`` and
-``energy_wh``, and a synthesised "now" timestamp rather than an observation
-time. They cover only devices tap can currently reach, and stop entirely while
-tap is more than ``live_max_lag_s`` behind — a "live" frame from a collector
-deep in backfill would be a lie.
+**``live`` rows** use the same layout but always carry null ``energy_wh``, and
+a synthesised "now" timestamp rather than an observation time. (A tap from
+before December 2026 sends null ``current_ma`` too.) They cover only devices tap
+can currently reach, and stop entirely while tap is more than
+``live_max_lag_s`` behind — a "live" frame from a collector deep in backfill
+would be a lie.
 
 **Timestamps in frames** (``expires_at``) are RFC 3339 **with an offset**. A
 naive value is read as UTC and warned about.

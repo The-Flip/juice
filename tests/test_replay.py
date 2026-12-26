@@ -168,6 +168,7 @@ class TestHealthMirrorsTheSweep:
         assert device.state is DeviceState.ONLINE
         assert device.outlets["A00"].relay_on is True
         assert device.outlets["A00"].power_mw == 42_000
+        assert device.outlets["A00"].current_ma == 350
         assert device.outlets["A01"].relay_on is False
 
     def test_a_later_sweep_updates_in_place(self) -> None:
@@ -289,6 +290,19 @@ class TestTheVerifyWindowFollowsTheAnchor:
 class TestReplayRelays:
     """`--controllable`: the server's command frames flip the outlet in the
     live frame, and the recording stops overwriting it."""
+
+    async def test_switching_off_keeps_an_unmeasured_current_unmeasured(self) -> None:
+        from tap.health import Health
+        from tests.e2e.replay import ReplayRelays, note_health
+
+        health = Health()
+        meterless = [sample(0, relay_on=True, power_mw=None, current_ma=None)]
+        note_health(health, to_sweeps(1788000000, meterless))
+        relays = ReplayRelays(health)
+        await relays.find("A").set_relay("A00", False)
+        assert health.devices["A"].outlets["A00"].current_ma is None
+        note_health(health, to_sweeps(1788000001, meterless), relays.overrides)
+        assert health.devices["A"].outlets["A00"].current_ma is None
 
     async def test_a_thrown_relay_survives_the_next_sweep(self) -> None:
         from tap.health import Health
