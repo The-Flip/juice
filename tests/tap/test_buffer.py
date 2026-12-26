@@ -63,6 +63,12 @@ async def buf(tmp_path):
     await b.close()
 
 
+async def _rescan(b: Buffer) -> None:
+    """Learn every day file's stats from the files, with none saved."""
+    await b._run(b._meta.execute, "DELETE FROM day_stats")
+    await b._run(b._load_day_stats)
+
+
 class TestCursors:
     def test_zero_padded_so_string_order_is_seq_order(self):
         assert make_cursor(9) < make_cursor(10)
@@ -234,17 +240,17 @@ class TestRetention:
             b.submit(_sweep(now, n=1))
             await b.flush()
 
-            def refuse() -> None:
+            def refuse(day: str) -> None:
                 raise AssertionError("prune rescanned the buffer")
 
-            monkeypatch.setattr(b, "_rescan", refuse)
+            monkeypatch.setattr(b, "_scan_day", refuse)
             assert len(await b.prune()) == 1
             await b.refresh_stats()
             pruned = b._health.snapshot()
             monkeypatch.undo()
 
             # What it kept in memory is what a full scan would have found.
-            await b._run(b._rescan)
+            await _rescan(b)
             await b.refresh_stats()
             assert b._health.snapshot() == pruned
             assert b._health.oldest_ts is not None
@@ -320,6 +326,123 @@ class TestRetention:
             assert await b.prune() == [old.strftime("%Y%m%d")]
         finally:
             await b.close()
+
+
+class TestFastStart:
+    """A start reads only the day files that changed since their stats were saved:
+    scanning all thirty kept tap from polling for over a minute."""
+
+    @pytest.fixture
+    def scanned(self, monkeypatch) -> list[str]:
+        days: list[str] = []
+        scan = Buffer._scan_day
+
+        def spy(self, day):
+            days.append(day)
+            return scan(self, day)
+
+        monkeypatch.setattr(Buffer, "_scan_day", spy)
+        return days
+
+    async def _two_days(self, directory: Path) -> None:
+        b = Buffer(directory)
+        await b.open()
+        b.submit(_sweep(BASE, n=2))
+        b.submit(_sweep(BASE + timedelta(days=1), n=3))
+        await b.flush()
+        await b.close()
+
+    async def test_a_clean_restart_scans_nothing_and_knows_the_same(self, tmp_path, scanned):
+        await self._two_days(tmp_path / "buffer")
+        scanned.clear()
+        b = Buffer(tmp_path / "buffer")
+        await b.open()
+        try:
+            assert scanned == []
+            quick, seq = b._health.snapshot(), b._next_seq
+            await _rescan(b)
+            await b.refresh_stats()
+            assert scanned == [DAY, NEXT_DAY]
+            assert (b._health.snapshot(), b._next_seq) == (quick, seq)
+            assert [d["rows"] for d in b._health.days] == [2, 3]
+            assert len(await b.read_after(None)) == 5
+        finally:
+            await b.close()
+
+    async def test_a_file_written_since_the_save_is_scanned(self, tmp_path, scanned):
+        """What a crash leaves: rows committed after the stats were last saved."""
+        await self._two_days(tmp_path / "buffer")
+        conn = sqlite3.connect(tmp_path / "buffer" / f"{NEXT_DAY}.sqlite")
+        late = int((BASE + timedelta(days=1, hours=1)).timestamp() * 1000)
+        with conn:
+            conn.execute(
+                "INSERT INTO readings (seq, ts_ms, plug, relay_on) VALUES (900, ?, 1, 1)", (late,)
+            )
+        conn.close()
+        scanned.clear()
+
+        b = Buffer(tmp_path / "buffer")
+        await b.open()
+        try:
+            assert scanned == [NEXT_DAY]
+            assert b._next_seq == 901
+            assert [d["rows"] for d in b._health.days] == [2, 4]
+            assert b._health.newest_ts == datetime.fromtimestamp(late / 1000, UTC)
+        finally:
+            await b.close()
+
+    async def test_a_file_that_lost_its_last_rows_is_scanned(self, tmp_path, scanned):
+        """And a power cut: the day file rolled back past what was saved. The lost
+        sequences are still not handed out again."""
+        await self._two_days(tmp_path / "buffer")
+        conn = sqlite3.connect(tmp_path / "buffer" / f"{NEXT_DAY}.sqlite")
+        with conn:
+            conn.execute("DELETE FROM readings WHERE seq = 5")
+        conn.close()
+        scanned.clear()
+
+        b = Buffer(tmp_path / "buffer")
+        await b.open()
+        try:
+            assert scanned == [NEXT_DAY]
+            assert b._next_seq == 6
+            assert [d["rows"] for d in b._health.days] == [2, 2]
+        finally:
+            await b.close()
+
+    async def test_a_buffer_from_before_is_scanned_once(self, tmp_path, scanned):
+        await self._two_days(tmp_path / "buffer")
+        conn = sqlite3.connect(tmp_path / "buffer" / "meta.sqlite")
+        conn.execute("DROP TABLE day_stats")
+        conn.close()
+        for expected in ([DAY, NEXT_DAY], []):
+            scanned.clear()
+            b = Buffer(tmp_path / "buffer")
+            await b.open()
+            # Saved at the start, so a crash later costs only the days it wrote to.
+            assert scanned == expected
+            b._closed = True  # no clean close
+            b._executor.shutdown()
+
+    async def test_the_daily_prune_saves_the_finished_day(self, tmp_path, scanned):
+        now = [BASE]
+        b = Buffer(tmp_path / "buffer", clock=lambda: now[0])
+        await b.open()
+        writer = asyncio.create_task(b.run())
+        await asyncio.sleep(0)
+        for ts in (BASE, (BASE + timedelta(days=1)).replace(hour=8)):
+            now[0] = ts
+            b.submit(_sweep(ts, n=1))
+            async with asyncio.timeout(5):
+                while b._health.newest_ts != ts:
+                    await asyncio.sleep(0.005)
+        writer.cancel()
+        await asyncio.gather(writer, return_exceptions=True)
+        saved = await b._run(
+            lambda: [r[0] for r in b._meta.execute("SELECT day FROM day_stats ORDER BY day")]
+        )
+        assert saved == [DAY, NEXT_DAY]
+        await b.close()
 
 
 class TestOverflow:
@@ -704,7 +827,7 @@ class TestStats:
             buf.submit(_sweep(BASE + timedelta(seconds=i), n=3))
         await buf.flush()
         cached = dict(buf._day_rows)
-        await buf._run(buf._rescan)
+        await _rescan(buf)
         assert buf._day_rows == cached
 
     async def test_sequence_survives_a_reopen(self, tmp_path):
