@@ -953,10 +953,10 @@ class Buffer:
 
     def _prune(self) -> list[str]:
         # retention_days counts the days kept, today included, so the oldest day
-        # to keep is today - (N - 1). Using today - N would keep N+1 files.
-        cutoff = (self._clock().date() - timedelta(days=max(0, self._retention_days - 1))).strftime(
-            "%Y%m%d"
-        )
+        # to keep is today - (N - 1). Using today - N would keep N+1 files. Today
+        # begins at PRUNE_AT, so a restart before then drops nothing early.
+        today = (self._clock() - PRUNE_AT).date()
+        cutoff = (today - timedelta(days=max(0, self._retention_days - 1))).strftime("%Y%m%d")
         dropped = []
         for day in self._day_files():
             if day >= cutoff:
@@ -964,12 +964,14 @@ class Buffer:
             conn = self._conns.pop(day, None)
             if conn is not None:
                 conn.close()
-            for suffix in ("", "-wal", "-shm"):
-                path = self._dir / f"{day}.sqlite{suffix}"
-                try:
+            try:
+                for suffix in ("", "-wal", "-shm"):
+                    path = self._dir / f"{day}.sqlite{suffix}"
                     path.unlink(missing_ok=True)
-                except OSError as e:  # pragma: no cover - unlikely, and not fatal
-                    log.warning("buffer: could not unlink %s: %s", path, e)
+            except OSError as e:
+                log.warning("buffer: could not unlink %s: %s", path, e)
+                if (self._dir / f"{day}.sqlite").exists():
+                    continue  # still here, so still counted; tried again tomorrow
             dropped.append(day)
             self._day_rows.pop(day, None)
             self._day_max_seq.pop(day, None)

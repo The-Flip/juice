@@ -16,6 +16,7 @@ import sys
 import textwrap
 import time
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -279,6 +280,45 @@ class TestRetention:
         finally:
             writer.cancel()
             await asyncio.gather(writer, return_exceptions=True)
+            await b.close()
+
+    async def test_a_restart_before_the_prune_hour_keeps_the_extra_day(self, tmp_path):
+        midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+        day = midnight - timedelta(days=1)
+        for hour, left in ((1, 2), (7, 1)):
+            now = day.replace(hour=hour)
+            b = Buffer(tmp_path / str(hour), retention_days=1, clock=lambda now=now: now)
+            await b.open()
+            b.submit(_sweep(day - timedelta(hours=1), n=1))
+            b.submit(_sweep(day + timedelta(minutes=1), n=1))
+            await b.flush()
+            await b.close()
+
+            again = Buffer(tmp_path / str(hour), retention_days=1, clock=lambda now=now: now)
+            await again.open()
+            await again.close()
+            assert len(list((tmp_path / str(hour)).glob("2*.sqlite"))) == left, hour
+
+    async def test_a_file_that_cannot_be_deleted_keeps_its_stats(self, tmp_path, monkeypatch):
+        b = Buffer(tmp_path / "buffer", retention_days=7)
+        await b.open()
+        try:
+            old = datetime.now(UTC) - timedelta(days=30)
+            b.submit(_sweep(old, n=2))
+            await b.flush()
+
+            def refuse(self, missing_ok=False):
+                raise PermissionError("read-only")
+
+            monkeypatch.setattr(Path, "unlink", refuse)
+            assert await b.prune() == []
+            await b.refresh_stats()
+            assert [d["rows"] for d in b._health.days] == [2]
+            assert abs((b._health.oldest_ts - old).total_seconds()) < 1
+
+            monkeypatch.undo()
+            assert await b.prune() == [old.strftime("%Y%m%d")]
+        finally:
             await b.close()
 
 
@@ -607,10 +647,10 @@ class TestLag:
 
 class TestRetentionBoundary:
     async def test_retention_days_is_the_number_of_days_kept(self, tmp_path):
-        b = Buffer(tmp_path / "buffer", retention_days=3)
+        now = BASE  # noon: before PRUNE_AT there is one extra
+        b = Buffer(tmp_path / "buffer", retention_days=3, clock=lambda: now)
         await b.open()
         try:
-            now = datetime.now(UTC)
             for age in range(6):
                 b.submit(_sweep(now - timedelta(days=age), n=1))
             await b.flush()
