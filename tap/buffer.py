@@ -29,7 +29,7 @@ import logging
 import sqlite3
 import time
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -48,6 +48,10 @@ _overflow_log = RateLimited(log)
 QUEUE_MAXSIZE = 600
 # Rows per read batch handed to the uplink.
 DEFAULT_READ_LIMIT = 5000
+# How far into the UTC day expired day files are dropped: 1 or 2 AM in Chicago,
+# with the museum closed. Files still roll at midnight UTC, which is early
+# evening there with the machines on, so for these hours there is one extra.
+PRUNE_AT = timedelta(hours=7)
 
 # A host with no RTC can boot before NTP syncs and stamp readings in 1970, which
 # would then be faithfully uploaded and permanently poison the server's history.
@@ -210,8 +214,10 @@ class Buffer:
         retention_days: int = 30,
         health: BufferHealth | None = None,
         queue_maxsize: int = QUEUE_MAXSIZE,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._dir = Path(directory)
+        self._clock = clock
         self._retention_days = retention_days
         self._health = health if health is not None else BufferHealth()
         self._health.retention_days = retention_days
@@ -246,8 +252,9 @@ class Buffer:
         # the write path never queries to resolve one. Only the writer thread
         # touches it, which is what makes an unlocked dict safe here.
         self._day_plugs: dict[str, dict[tuple[str, str], int]] = {}
-        self._oldest_ms: int | None = None
-        self._newest_ms: int | None = None
+        # Oldest and newest reading per day file, so that dropping one leaves the
+        # range of the rest known without reading them.
+        self._day_span: dict[str, tuple[int, int]] = {}
 
     # ---- lifecycle ----------------------------------------------------------
 
@@ -449,12 +456,13 @@ class Buffer:
     def _rescan(self) -> None:
         """Recompute the sequence high-water mark and per-day counts from disk.
 
-        The only full scan in the buffer, and it runs twice in a process's life:
-        at open, and after a prune.
+        The only full scan in the buffer, and it runs once in a process's life,
+        at open: a month of readings takes over a minute on the museum box, and
+        nothing else gets the writer thread meanwhile.
         """
         self._day_rows = {}
         self._day_max_seq = {}
-        self._oldest_ms = self._newest_ms = None
+        self._day_span = {}
         high = 0
         for day in self._day_files():
             conn = self._day_conn(day)
@@ -466,8 +474,7 @@ class Buffer:
             if not count:
                 continue
             self._day_max_seq[day] = row[3] or 0
-            self._oldest_ms = row[1] if self._oldest_ms is None else min(self._oldest_ms, row[1])
-            self._newest_ms = row[2] if self._newest_ms is None else max(self._newest_ms, row[2])
+            self._day_span[day] = (row[1], row[2])
             high = max(high, row[3] or 0)
         # The day files can all have been pruned away; the high-water mark in
         # meta outlives them, and a sequence must never be handed out twice.
@@ -504,7 +511,7 @@ class Buffer:
         discipline juice uses for SSE subscribers. Silent loss is the one
         outcome worth ruling out; a poll task stalling on a disk is the other.
         """
-        now = datetime.now(UTC)
+        now = self._clock()
         if sweep.ts < CLOCK_FLOOR or sweep.ts > now + CLOCK_CEILING_SLACK:
             _overflow_log.warning(
                 "refusing a reading stamped %s — the clock is implausible; is NTP synced?",
@@ -532,7 +539,8 @@ class Buffer:
 
     async def run(self) -> None:
         """The writer loop. Drains greedily so a burst becomes one transaction."""
-        last_prune_day = datetime.now(UTC).strftime("%Y%m%d")
+        last_day = self._clock().date()
+        last_prune = (self._clock() - PRUNE_AT).date()
         while True:
             sweep = await self._queue.get()
             batch = [sweep]
@@ -548,10 +556,12 @@ class Buffer:
             # exactly the loss flush() exists to prevent.
             await asyncio.shield(self._run(self._commit, batch))
 
-            today = datetime.now(UTC).strftime("%Y%m%d")
-            if today != last_prune_day:
-                last_prune_day = today
-                log.info("buffer: rolled to day file %s", today)
+            now = self._clock()
+            if now.date() != last_day:
+                last_day = now.date()
+                log.info("buffer: rolled to day file %s", last_day.strftime("%Y%m%d"))
+            if (now - PRUNE_AT).date() != last_prune:
+                last_prune = (now - PRUNE_AT).date()
                 await self.prune()
             await self.refresh_stats()
 
@@ -570,12 +580,8 @@ class Buffer:
     def _commit(self, sweeps: list[Sweep]) -> None:
         started = time.monotonic()
         by_day: dict[str, list[tuple]] = {}
-        seen_ms = 0
-        oldest_ms: int | None = None
         for sweep in sweeps:
             ts_ms = int(sweep.ts.timestamp() * 1000)
-            seen_ms = max(seen_ms, ts_ms)
-            oldest_ms = ts_ms if oldest_ms is None else min(oldest_ms, ts_ms)
             day = _day_of(ts_ms)
             rows = by_day.setdefault(day, [])
             for outlet in sweep.outlets:
@@ -651,20 +657,15 @@ class Buffer:
                 raise FatalError(f"buffer write failed on {day}: {e}", EXIT_INTERNAL) from e
             if numbered:
                 self._day_max_seq[day] = numbered[-1][0]
+                stamps = [row[0] for row in rows]
+                span = self._day_span.get(day, (stamps[0], stamps[0]))
+                self._day_span[day] = (min(span[0], *stamps), max(span[1], *stamps))
             self._next_seq += len(rows)
             self._day_rows[day] = self._day_rows.get(day, 0) + len(rows)
             written += len(rows)
 
         if written:
             self._write_high_water(self._next_seq - 1)
-        # Only advance the observed range when rows were actually stored — a
-        # sweep with no outlets must not move a timestamp the watchdog reads.
-        if written and seen_ms:
-            self._newest_ms = seen_ms if self._newest_ms is None else max(self._newest_ms, seen_ms)
-        if written and oldest_ms is not None:
-            self._oldest_ms = (
-                oldest_ms if self._oldest_ms is None else min(self._oldest_ms, oldest_ms)
-            )
         self._flush_devices()
         self._health.rows_written += written
         self._health.batches_committed += 1
@@ -952,10 +953,10 @@ class Buffer:
 
     def _prune(self) -> list[str]:
         # retention_days counts the days kept, today included, so the oldest day
-        # to keep is today - (N - 1). Using today - N would keep N+1 files.
-        cutoff = (
-            datetime.now(UTC).date() - timedelta(days=max(0, self._retention_days - 1))
-        ).strftime("%Y%m%d")
+        # to keep is today - (N - 1). Using today - N would keep N+1 files. Today
+        # begins at PRUNE_AT, so a restart before then drops nothing early.
+        today = (self._clock() - PRUNE_AT).date()
+        cutoff = (today - timedelta(days=max(0, self._retention_days - 1))).strftime("%Y%m%d")
         dropped = []
         for day in self._day_files():
             if day >= cutoff:
@@ -963,26 +964,25 @@ class Buffer:
             conn = self._conns.pop(day, None)
             if conn is not None:
                 conn.close()
-            for suffix in ("", "-wal", "-shm"):
-                path = self._dir / f"{day}.sqlite{suffix}"
-                try:
+            try:
+                for suffix in ("", "-wal", "-shm"):
+                    path = self._dir / f"{day}.sqlite{suffix}"
                     path.unlink(missing_ok=True)
-                except OSError as e:  # pragma: no cover - unlikely, and not fatal
-                    log.warning("buffer: could not unlink %s: %s", path, e)
+            except OSError as e:
+                log.warning("buffer: could not unlink %s: %s", path, e)
+                if (self._dir / f"{day}.sqlite").exists():
+                    continue  # still here, so still counted; tried again tomorrow
             dropped.append(day)
             self._day_rows.pop(day, None)
             self._day_max_seq.pop(day, None)
+            self._day_span.pop(day, None)
             self._day_plugs.pop(day, None)
             log.info("buffer: pruned day file %s (keeping %d days)", day, self._retention_days)
-        if dropped:
-            if self._meta is not None:
-                cutoff_ms = int(
-                    datetime.strptime(cutoff, "%Y%m%d").replace(tzinfo=UTC).timestamp() * 1000
-                )
-                self._meta.execute("DELETE FROM gaps WHERE from_ms < ?", (cutoff_ms,))
-            # oldest_ms just moved and the cheap counters cannot know by how
-            # much. Unconditional: this is about the day files, not the gaps.
-            self._rescan()
+        if dropped and self._meta is not None:
+            cutoff_ms = int(
+                datetime.strptime(cutoff, "%Y%m%d").replace(tzinfo=UTC).timestamp() * 1000
+            )
+            self._meta.execute("DELETE FROM gaps WHERE from_ms < ?", (cutoff_ms,))
         return dropped
 
     async def refresh_stats(self) -> None:
@@ -997,7 +997,7 @@ class Buffer:
         30-day design size that saturates the single writer thread, overflows
         the queue, and starts dropping the rows this all exists to keep. Counts
         are maintained incrementally in `_commit` and only re-derived by
-        `_rescan`, which runs at open and after a prune.
+        `_rescan`, which runs at open.
         """
         days: list[dict] = []
         total = 0
@@ -1013,11 +1013,14 @@ class Buffer:
             total += size
         self._health.days = days
         self._health.total_bytes = total
+        spans = self._day_span.values()
+        oldest_ms = min((first for first, _ in spans), default=None)
+        newest_ms = max((last for _, last in spans), default=None)
         self._health.oldest_ts = (
-            None if self._oldest_ms is None else datetime.fromtimestamp(self._oldest_ms / 1000, UTC)
+            None if oldest_ms is None else datetime.fromtimestamp(oldest_ms / 1000, UTC)
         )
         self._health.newest_ts = (
-            None if self._newest_ms is None else datetime.fromtimestamp(self._newest_ms / 1000, UTC)
+            None if newest_ms is None else datetime.fromtimestamp(newest_ms / 1000, UTC)
         )
         self._health.newest_cursor = make_cursor(max(0, self._next_seq - 1))
 
