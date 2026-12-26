@@ -311,9 +311,13 @@ class TestWhatIsMeasured:
             worker = RollupWorker(store)
             try:
                 await worker.refresh()
+                await worker.refresh()
+                await worker.refresh()
             finally:
                 worker.close()
-        assert _measured(recorder)["rollup", ""][4] == 1
+        measured = _measured(recorder)
+        assert measured["first_rollup", ""][4] == 1, "it reads a cold database, and is slower"
+        assert measured["rollup", ""][4] == 2
 
 
 class TestTheReport:
@@ -321,7 +325,31 @@ class TestTheReport:
         result = perf.report(_days(8), NOW)
         assert (result.exit_code, result.broken, result.missing) == (0, [], [])
         assert str(result).startswith("Everything is within its limits.")
-        assert "the 7 days before: average 1.40 CPUs" in str(result)
+        assert "    CPU: average 1.40 CPUs (average under 3 CPUs)" in str(result)
+        assert "the 7 days before" not in str(result), "that is for what broke"
+        assert "the 7 days before: average 1.40 CPUs" in result.full()
+
+    def test_a_bad_day_explains_only_what_broke(self) -> None:
+        text = str(perf.report(_days(8, freeze=2.5), NOW))
+        broken, within = text.split("Within their limits:")
+        assert broken.splitlines()[0].startswith("OVER THE LIMIT: Freeze of the whole server")
+        assert broken.count("worst hour:") == broken.count("the 7 days before:") == 1
+        assert "worst hour" not in within
+        assert "Freeze" not in within
+        assert "    CPU: " in within
+
+    def test_a_slow_route_is_told_apart_from_the_rest(self) -> None:
+        recorder = perf.Recorder(Clock(NOW - timedelta(hours=2)))
+        for _ in range(100):
+            recorder.record("request", 1.2, "GET /slow")
+        broken, within = str(perf.report([*_days(), *recorder.rows()], NOW)).split("Within")
+        assert "GET /slow" in broken
+        assert PAGE not in broken
+        assert "GET /slow" not in within
+
+    def test_the_first_update_after_a_start_has_its_own_limit(self) -> None:
+        assert perf.report(_days(first_rollup=47), NOW).exit_code == 0
+        assert perf.report(_days(first_rollup=101), NOW).exit_code == 1
 
     @pytest.mark.parametrize(
         ("measure", "value"), [("freeze", 2.5), ("live_gap", 5.5), ("rollup", 31), ("pinned", 51)]
@@ -415,6 +443,13 @@ class TestTheCommand:
         result = CliRunner().invoke(cli, ["perf-report", *args])
         assert result.exit_code == code, result.output
         assert ("OVER THE LIMIT: Freeze" in result.output) == bool(code)
+
+    def test_everything_on_request(self, tmp_path: Path) -> None:
+        now = datetime.now(UTC).replace(tzinfo=None, minute=0, second=0, microsecond=0)
+        self._database(tmp_path / "j.duckdb", _days(until=now))
+        args = ["perf-report", "--db", str(tmp_path / "j.duckdb")]
+        assert "worst hour" not in CliRunner().invoke(cli, args).output
+        assert "worst hour" in CliRunner().invoke(cli, [*args, "--full"]).output
 
     def test_an_archive_from_before_this_table(self, tmp_path: Path) -> None:
         result = CliRunner().invoke(cli, ["perf-report", "--tables", str(tmp_path)])

@@ -643,7 +643,8 @@ def fuse_limits_set(  # noqa: ANN201
     help="A folder of an archive's tables, such as data/archive/tables/2026-12.",
 )
 @click.option("--hours", default=24, type=click.IntRange(min=1), help="How far back to judge.")
-def perf_report(db: str | None, tables: str | None, hours: int) -> None:
+@click.option("--full", is_flag=True, help="The detail of every limit, not only the broken ones.")
+def perf_report(db: str | None, tables: str | None, hours: int, full: bool) -> None:
     """Compare juice's own speed measurements with the limits (juice/perf.py).
 
     Exits 0 when all is well, 1 when a limit is broken, and 2 when measurements
@@ -666,7 +667,7 @@ def perf_report(db: str | None, tables: str | None, hours: int) -> None:
         click.echo(f"NOT MEASURED: {str(exc).splitlines()[0]}")
         raise SystemExit(2) from None
     result = perf.report(rows, datetime.now(UTC).replace(tzinfo=None), hours)
-    click.echo(str(result))
+    click.echo(result.full() if full else str(result))
     raise SystemExit(result.exit_code)
 
 

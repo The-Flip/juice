@@ -64,6 +64,7 @@ LIMITS = (
     Limit("live_gap", "Gap in live readings", "any", 5.0),
     Limit("commit", "Saving readings", "mean", 0.25),
     Limit("rollup", "Every-minute update", "any", 30.0),
+    Limit("first_rollup", "First update after a start", "any", 100.0, always=False),
     Limit("cpu", "CPU", "mean", 3.0, unit=" CPUs"),
     Limit("pinned", "Memory held by unfinished transactions", "any", 50.0, unit=" MB"),
 )
@@ -215,18 +216,33 @@ STALE_AFTER = timedelta(hours=3)
 
 @dataclass
 class Report:
-    lines: list[str]
+    lines: list[str]  # everything
     broken: list[str]
     missing: list[str]
+    why: list[str]  # the lines about each of `broken`, in its order
+    within: list[str]  # a line for each limit that held
+    starts: str = ""
 
     @property
     def exit_code(self) -> int:
         return 1 if self.broken else 2 if self.missing else 0
 
     def __str__(self) -> str:
+        """What to read each morning: detail only for what broke."""
+        out = []
+        for broken, why in zip(self.broken, self.why, strict=True):
+            out += [f"OVER THE LIMIT: {broken}", why]
+        out += [f"NOT MEASURED: {m}" for m in self.missing]
+        out = out or ["Everything is within its limits."]
+        if self.within:
+            out += ["", "Within their limits:", *self.within]
+        return "\n".join([*out, "", self.starts])
+
+    def full(self) -> str:
         head = [f"OVER THE LIMIT: {b}" for b in self.broken]
         head += [f"NOT MEASURED: {m}" for m in self.missing]
-        return "\n".join([*(head or ["Everything is within its limits."]), "", *self.lines])
+        head = head or ["Everything is within its limits."]
+        return "\n".join([*head, "", *self.lines, self.starts])
 
 
 def _broken(limit: Limit, t: Tally) -> bool:
@@ -265,7 +281,7 @@ def report(rows: list[Row], now: datetime, hours: int = 24) -> Report:
     start = now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=hours)
     recent = [r for r in rows if r[0] >= start]
     week = [r for r in rows if start - timedelta(days=7) <= r[0] < start]
-    out = Report([], [], [])
+    out = Report([], [], [], [], [])
     # A row's time is its hour's start; measurements go on to the hour's end.
     newest = max((r[0] + timedelta(hours=1) for r in rows), default=None)
     if newest is None or now - newest > STALE_AFTER or not recent:
@@ -301,6 +317,10 @@ def report(rows: list[Row], now: datetime, hours: int = 24) -> Report:
         if not ranked:
             out.lines.append(f"    no route had {limit.at_least} requests")
         over = [d for d in ranked if _broken(limit, groups[d])]
+        if ranked and not over:
+            worst_one = f"{ranked[0]}: " if ranked[0] else ""
+            result = _result(limit, groups[ranked[0]])
+            out.within.append(f"    {limit.what}: {worst_one}{result} ({allowed})")
         for d in [*over, *[d for d in ranked if d not in over][:5]]:
             hourly = _by([r for r in mine if r[3] == d], 0)
             worst = max(hourly, key=lambda h: (_badness(limit, hourly[h]), hourly[h].peak))
@@ -309,12 +329,16 @@ def report(rows: list[Row], now: datetime, hours: int = 24) -> Report:
             if d:
                 out.lines.append(f"    {d}{mark}")
             out.lines.append(f"    {_result(limit, groups[d])}{mark if not d else ''}")
-            out.lines.append(f"        worst hour: {_local(worst)}")
-            out.lines.append(f"        the 7 days before: {_result(limit, earlier)}")
+            why = [
+                f"        worst hour: {_local(worst)}",
+                f"        the 7 days before: {_result(limit, earlier)}",
+            ]
+            out.lines += why
             if d in over:
+                out.why.append("\n".join(why))
                 out.broken.append(f"{d or limit.what}: {_result(limit, groups[d])} ({allowed})")
     starts = sorted({r[1] for r in recent if r[1] >= start})
-    out.lines.append(f"Server starts: {', '.join(_local(s) for s in starts) or 'none'}")
+    out.starts = f"Server starts: {', '.join(_local(s) for s in starts) or 'none'}"
     return out
 
 

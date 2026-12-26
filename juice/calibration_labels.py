@@ -13,6 +13,7 @@ poison exactly what this collects. Discarded segments stay as rows and count for
 nothing. Every change publishes a `calibration` event.
 
 Kept segments' readings are copied into `calibration_samples` by `copy_samples`,
+which `rollup_loop` runs each minute,
 because raw `readings` are pruned at 90 days.
 """
 
@@ -27,6 +28,7 @@ from juice.store import LabelledSegment as Segment
 
 if TYPE_CHECKING:
     from juice.floor_state import FloorState
+    from juice.rollups import RollupWorker
     from juice.store import Store
 
 log = logging.getLogger(__name__)
@@ -197,11 +199,14 @@ def _reachable(state: FloorState, plug_id: int | None) -> bool:
     return info is None or info[0] not in state.offline_since
 
 
-def copy_samples(state: FloorState, store: Store, *, now: datetime) -> list[str]:
+async def copy_samples(state: FloorState, worker: RollupWorker, *, now: datetime) -> list[str]:
     """Copy kept segments' readings out of `readings`, once they have arrived,
     and tell the stream: a copy measures a segment by its readings, which can
-    change the game's minutes. Returns the asset ids copied."""
-    copied = store.copy_labelled_samples(now=now, give_up=COPY_GIVE_UP)
+    change the game's minutes. Returns the asset ids copied.
+
+    The copying is the worker thread's: a floor's worth of sessions stopped at
+    once takes seconds. The stream is the event loop's."""
+    copied = await worker.copy_labelled_samples(now, COPY_GIVE_UP)
     for asset_id in dict.fromkeys(copied):
         _changed(state, asset_id)
     return copied

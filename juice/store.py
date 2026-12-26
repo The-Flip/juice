@@ -2365,7 +2365,13 @@ class Store:
             out.setdefault(asset_id, {})[label] = int(seconds)
         return out
 
-    def copy_labelled_samples(self, *, now: datetime, give_up: timedelta) -> list[str]:
+    def copy_labelled_samples(
+        self,
+        *,
+        now: datetime,
+        give_up: timedelta,
+        conn: duckdb.DuckDBPyConnection | None = None,
+    ) -> list[str]:
         """Copy each kept, closed segment's readings into `calibration_samples`.
 
         Waits until a reading at or after the segment's end has arrived for its
@@ -2374,8 +2380,9 @@ class Store:
         end, when what arrived is all there will be. Returns the asset id of
         each segment copied.
         """
+        conn = self._require_conn(conn)
         cutoff = (now - give_up).astimezone(UTC).replace(tzinfo=None)
-        ready = self._conn.execute(
+        ready = conn.execute(
             """
             SELECT s.segment_id, s.plug_id, s.started_at, s.ended_at, m.asset_id
             FROM calibration_segments s JOIN machines m USING (machine_id)
@@ -2392,8 +2399,8 @@ class Store:
             [cutoff],
         ).fetchall()
         for segment_id, plug_id, started_at, ended_at, _asset_id in ready:
-            with self._tx(self._require_conn(None)):
-                self._conn.execute(
+            with self._tx(conn):
+                conn.execute(
                     """
                     INSERT INTO calibration_samples (segment_id, ts, watts, relay_on)
                     SELECT ?, ts, watts, relay_on FROM readings
@@ -2401,7 +2408,7 @@ class Store:
                     """,
                     [segment_id, plug_id, started_at, ended_at],
                 )
-                self._conn.execute(
+                conn.execute(
                     "UPDATE calibration_segments SET samples_copied = TRUE WHERE segment_id = ?",
                     [segment_id],
                 )

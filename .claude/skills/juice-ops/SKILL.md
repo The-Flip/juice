@@ -124,6 +124,8 @@ and emails only if a limit is broken or measurements are missing. By hand:
     uv run juice perf-report --tables data/archive/tables/2026-12
     uv run juice perf-report --db data/backups/juice-<ts>.duckdb --hours 48
 
+The report details only what broke; `--full` details every limit.
+
 It exits 0 when all is well, 1 when a limit is broken, 2 when measurements are
 missing or more than 3 hours old. "Worst hour" is where to look in the Railway
 log.
@@ -136,6 +138,7 @@ log.
 | Gap in live readings, none over 5 s | A freeze, or the connection to bumper; overload protection is blind past 10 s |
 | Saving readings, average under 250 ms | Disk, or a pinned transaction (the last row) |
 | Every-minute update, none over 30 s | A query reading the whole table, or a tap catching up after an outage, which is normal |
+| First update after a start, none over 100 s | It reads a database not yet in memory, so 45 s is normal; more is the row above |
 | CPU, average under 3 | The same, or something new running all the time |
 | Unfinished transactions, none over 50 MB | A connection left on an undrained result: `Store.settle` |
 

@@ -26,4 +26,6 @@ RUN uv sync --frozen --no-dev
 
 EXPOSE 8000
 
-CMD ["uv", "run", "juice", "serve", "--db", "/data/juice.duckdb"]
+# Straight from the venv: `uv run` would first install the dev tools the build
+# left out, so juice could not start while PyPI was down.
+CMD ["/app/.venv/bin/juice", "serve", "--db", "/data/juice.duckdb"]
