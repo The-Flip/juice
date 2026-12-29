@@ -1,5 +1,7 @@
 """Feeds the live readings to the two detectors on trial (juice/fuse.py) and
 says what they find: a log line, a row in the game's history, a Discord post.
+A stuck load is said again while it lasts, and once more when it is over; those
+are logged and posted, and add no row.
 
 **It never switches anything.** The guard that does is `juice/overload.py`,
 which neither knows about this nor waits for it.
@@ -16,7 +18,15 @@ from typing import TYPE_CHECKING, Literal
 from urllib.parse import quote
 
 from juice import discord
-from juice.fuse import Episode, FuseLimits, StuckLoad, VirtualFuse, is_stuck
+from juice.fuse import (
+    Episode,
+    FuseLimits,
+    StuckEpisode,
+    StuckLoad,
+    StuckNews,
+    VirtualFuse,
+    is_stuck,
+)
 
 if TYPE_CHECKING:
     from juice.floor_state import FloorState
@@ -29,6 +39,9 @@ Kind = Literal["fuse", "stuck_load"]
 # A detector that raises does so on every reading, for every outlet.
 _ERROR_EVERY_S = 600.0
 
+# Below this a machine is off, not idling.
+_OFF_W = 1.0
+
 
 @dataclass(slots=True)
 class PlugWatch:
@@ -38,7 +51,7 @@ class PlugWatch:
     fuse: VirtualFuse = field(default_factory=VirtualFuse)
     fuse_episode: Episode = field(default_factory=Episode)
     load: StuckLoad = field(default_factory=StuckLoad)
-    load_episode: Episode = field(default_factory=Episode)
+    load_episode: StuckEpisode = field(default_factory=StuckEpisode)
 
 
 def configure(state: FloorState, store: Store) -> None:
@@ -91,11 +104,13 @@ def watch(state: FloorState, store: Store, plug_id: int, ts: datetime, watts: fl
 
 
 def _watch(state: FloorState, store: Store, plug_id: int, ts: datetime, watts: float) -> None:
-    if not state.fuse_watch_on or (assignment := state.assignments.get(plug_id)) is None:
+    assignment = state.assignments.get(plug_id) if state.fuse_watch_on else None
+    limits = state.fuse_limits.get(assignment[1]) if assignment is not None else None
+    if assignment is None or limits is None:
+        # Nobody saw what happened meanwhile, so an episode does not outlive this.
+        state.fuse_watches.pop(plug_id, None)
         return
     name, asset_id, _year = assignment
-    if (limits := state.fuse_limits.get(asset_id)) is None:
-        return
     watched = state.fuse_watches.get(plug_id)
     if watched is None or watched.asset_id != asset_id:
         watched = state.fuse_watches[plug_id] = PlugWatch(asset_id)
@@ -106,9 +121,15 @@ def _watch(state: FloorState, store: Store, plug_id: int, ts: datetime, watts: f
         _alert(state, store, plug_id, ts, name, asset_id, "fuse", heat, limits)
 
     level = watched.load.add(now, watts, limits.idle_w)
-    stuck = level is not None and is_stuck(level, limits)
-    if watched.load_episode.begins(stuck, now) and level is not None:
+    if level is not None and not is_stuck(level, limits):
+        level = None
+    began_at = watched.load_episode.began_at
+    news = watched.load_episode.add(now, level, watched.load.highest_lately(), limits.raised_w)
+    if news == "began" and level is not None:
         _alert(state, store, plug_id, ts, name, asset_id, "stuck_load", level, limits)
+    elif news is not None and began_at is not None:
+        minutes = round((now - began_at) / 60)
+        _follow_up(state, name, asset_id, news, watts if level is None else level, minutes)
 
 
 def _alert(
@@ -133,15 +154,34 @@ def _alert(
         said = f"**{name}** may have a coil stuck on: {found}."
     log.warning("FUSE WATCH (%s) %s (%s): %s", kind, name, asset_id, found)
     # Said first: the audit write is the one that can fail.
-    if state.alert_webhook_url:
-        link = f"\n{state.public_url}/m/{quote(asset_id, safe='')}" if state.public_url else ""
-        text = f"{said} Juice has NOT turned it off.{link}"
-        task = asyncio.create_task(
-            discord.post(state.alert_webhook_url, text), name=f"fuse-alert-{asset_id}"
-        )
-        state.alert_tasks.add(task)
-        task.add_done_callback(state.alert_tasks.discard)
+    _post(state, asset_id, f"{said} Juice has NOT turned it off.")
     store.record_power_event(ts, plug_id, "turn_off", kind, "system", "shadow", error=found)
+
+
+def _follow_up(
+    state: FloorState, name: str, asset_id: str, news: StuckNews, watts: float, minutes: int
+) -> None:
+    since = f"{minutes} minute{'' if minutes == 1 else 's'} after the first alert"
+    if news == "still":
+        found = f"still a steady {watts:.0f} W, {since}"
+        said = f"**{name}** may still have a coil stuck on: {found}. Juice has NOT turned it off."
+    else:
+        now = "it is off" if watts < _OFF_W else f"it is drawing {watts:.0f} W"
+        found = f"the steady load is gone, {since}; {now}"
+        said = f"**{name}**: {found}."
+    log.warning("FUSE WATCH (stuck_load, %s) %s (%s): %s", news, name, asset_id, found)
+    _post(state, asset_id, said)
+
+
+def _post(state: FloorState, asset_id: str, text: str) -> None:
+    if not state.alert_webhook_url:
+        return
+    link = f"\n{state.public_url}/m/{quote(asset_id, safe='')}" if state.public_url else ""
+    task = asyncio.create_task(
+        discord.post(state.alert_webhook_url, text + link), name=f"fuse-alert-{asset_id}"
+    )
+    state.alert_tasks.add(task)
+    task.add_done_callback(state.alert_tasks.discard)
 
 
 async def cancel_alerts(state: FloorState) -> None:

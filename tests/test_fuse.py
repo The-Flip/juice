@@ -10,8 +10,10 @@ import pytest
 from juice.fuse import (
     MIN_LIMIT_W,
     REARM_S,
+    REPEAT_S,
     Episode,
     FuseLimits,
+    StuckEpisode,
     StuckLoad,
     VirtualFuse,
     is_stuck,
@@ -146,3 +148,57 @@ class TestEpisode:
         assert episode.begins(True, 0.0)
         assert not episode.begins(False, 60.0)
         assert episode.begins(True, REARM_S + 1)
+
+
+def news(watts, limits: FuseLimits = DERBY) -> list[tuple[int, str]]:
+    """What a stuck load's episode says about a trace, and when."""
+    load, episode, said = StuckLoad(), StuckEpisode(), []
+    for i, w in enumerate(watts):
+        level = load.add(float(i), w, limits.idle_w)
+        if level is not None and not is_stuck(level, limits):
+            level = None
+        if what := episode.add(float(i), level, load.highest_lately(), limits.raised_w):
+            said.append((i, what))
+    return said
+
+
+class TestStuckEpisode:
+    def test_said_again_while_it_lasts_and_once_when_it_is_over(self) -> None:
+        said = news([88.0] * 1500 + [47.0] * 600)
+        assert [what for _, what in said] == ["began", "still", "still", "cleared"]
+        assert said[1][0] - said[0][0] == REPEAT_S
+        assert 40 <= said[-1][0] - 1500 <= 80
+
+    def test_a_coil_sagging_below_the_line_as_it_heats_is_not_over(self) -> None:
+        """DERBY's line is 69 W."""
+        assert DERBY.raised_w == 69.0
+        assert news([72.0] * 300 + [68.0] * 600) == [(100, "began")]
+
+    def test_a_brief_dip_is_not_over(self) -> None:
+        assert news([88.0] * 300 + [36.0] * 30 + [88.0] * 200) == [(100, "began")]
+
+    def test_play_after_the_coil_lets_go_does_not_hide_that_it_did(self) -> None:
+        play = [300.0 if i % 7 == 0 else 50.0 for i in range(300)]
+        assert [what for _, what in news([88.0] * 300 + play)] == ["began", "cleared"]
+
+    def test_a_load_that_stays_raised_but_unsteady_says_nothing(self) -> None:
+        assert news([88.0] * 300 + [80.0, 160.0] * 900) == [(100, "began")]
+
+    def test_stuck_again_after_it_was_over_is_a_new_alert(self) -> None:
+        said = news([88.0] * 300 + [47.0] * 120 + [88.0] * 300)
+        assert [what for _, what in said] == ["began", "cleared", "began"]
+
+    def test_missing_readings_are_not_taken_for_over(self) -> None:
+        load, episode = StuckLoad(), StuckEpisode()
+        for t in [*range(300), *range(4000, 4030)]:
+            level = load.add(float(t), 88.0 if t < 300 else 47.0, DERBY.idle_w)
+            assert episode.add(float(t), level, load.highest_lately(), DERBY.raised_w) != "cleared"
+
+    def test_quiet_from_before_a_hole_does_not_clear_a_load_that_is_back(self) -> None:
+        load, episode = StuckLoad(), StuckEpisode()
+        for t in [*range(360), *range(4000, 4010)]:
+            level = load.add(float(t), 47.0 if 300 <= t < 360 else 88.0, DERBY.idle_w)
+            assert episode.add(float(t), level, load.highest_lately(), DERBY.raised_w) != "cleared"
+
+    def test_the_line_is_above_the_level_a_machine_normally_sits_at(self) -> None:
+        assert FuseLimits(180.0, 1.15, 44.0, 100.0).raised_w == pytest.approx(108.0)

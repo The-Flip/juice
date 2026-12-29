@@ -36,8 +36,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from juice.fuse import (  # noqa: E402
+    BLOCK_S,
+    CLEAR_BLOCKS,
     Episode,
     FuseLimits,
+    StuckEpisode,
     StuckLoad,
     VirtualFuse,
     is_stuck,
@@ -109,6 +112,10 @@ def show(ts: float) -> str:
     return datetime.fromtimestamp(ts, CENTRAL).strftime("%b %d %H:%M")
 
 
+# (when, steady level, `highest_lately`) as each of `StuckLoad`'s blocks closed.
+Block = tuple[float, float | None, float | None]
+
+
 @dataclass
 class Trace:
     """What the detectors made of one machine's readings."""
@@ -117,9 +124,14 @@ class Trace:
     name: str
     ts: np.ndarray
     fuse: np.ndarray
-    steady: list[tuple[float, float]]  # (when, level) of each steady block
+    blocks: list[Block]
     idle_w: float | None
     powered_s: int
+
+    @property
+    def steady(self) -> list[tuple[float, float]]:
+        """(when, level) of each block that ended a steady stretch."""
+        return [(ts, level) for ts, level, _lately in self.blocks if level is not None]
 
 
 @dataclass
@@ -145,6 +157,30 @@ def newest_tables(archive: Path) -> Path:
     if not found:
         raise SystemExit(f"no archived tables under {archive}")
     return found[-1].parent
+
+
+def worth_judging(ts: np.ndarray, watts: np.ndarray) -> np.ndarray:
+    """Which readings to run the detectors on. Hours of nothing cool a fuse as a
+    hole does; the zeros around a load are part of it, and enough of those after
+    one, or after readings resume, are kept to show `StuckEpisode` that it ended."""
+    drawing = watts > 0
+    resumed = np.diff(ts, prepend=ts[:1]) > MAX_GAP_S
+    last = np.maximum.accumulate(np.where(drawing | resumed, ts, -np.inf))
+    kept = ts - last <= (CLEAR_BLOCKS + 2) * BLOCK_S
+    kept[:-1] |= drawing[1:]
+    return kept
+
+
+def detect(ts: np.ndarray, watts: np.ndarray, idle_w: float) -> tuple[np.ndarray, list[Block]]:
+    heat, blocks = np.zeros(len(ts)), []
+    fuse, load = VirtualFuse(), StuckLoad()
+    number = None
+    for i, (t, w) in enumerate(zip(ts.tolist(), watts.tolist(), strict=True)):
+        heat[i] = fuse.add(t, w)
+        level = load.add(t, w, idle_w)
+        if number != (number := int(t // BLOCK_S)):
+            blocks.append((t, level, load.highest_lately()))
+    return heat, blocks
 
 
 def trace(job: Job) -> Trace:
@@ -173,9 +209,7 @@ def trace(job: Job) -> Trace:
             ],
         ).fetchnumpy()
     ts, watts = np.asarray(got["ts"]), np.asarray(got["watts"])
-    # Hours of nothing cool a fuse as a hole does; a zero beside a load is part of it.
-    drawing = np.concatenate(([False], watts > 0, [False]))
-    kept = drawing[:-2] | drawing[1:-1] | drawing[2:]
+    kept = worth_judging(ts, watts)
     ts, watts = ts[kept], watts[kept]
     normal = ~fault_mask(ts, job.asset_id)
     if job.fit_until is not None:
@@ -187,12 +221,7 @@ def trace(job: Job) -> Trace:
     if powered_s < MIN_POWERED_S:
         return result
     result.idle_w = float(np.percentile(on, 20))
-    fuse, load = VirtualFuse(), StuckLoad()
-    for i, (t, w) in enumerate(zip(ts.tolist(), watts.tolist(), strict=True)):
-        result.fuse[i] = fuse.add(t, w)
-        level = load.add(t, w, result.idle_w)
-        if level is not None:
-            result.steady.append((t, level))
+    result.fuse, result.blocks = detect(ts, watts, result.idle_w)
     return result
 
 
@@ -224,9 +253,19 @@ def highest(points: list[tuple[float, float]], n: int = 4) -> str:
     return ", ".join(f"{level:.0f} W {show(ts)}" for ts, level in kept) or "none"
 
 
-def alerts(points, active) -> list[float]:
+def fuse_alerts(times: list[float]) -> list[float]:
     episode = Episode()
-    return [ts for ts, level in points if episode.begins(active(level), ts)]
+    return [ts for ts in times if episode.begins(True, ts)]
+
+
+def stuck_alerts(blocks: list[Block], limits: FuseLimits) -> list[float]:
+    """First alerts only: not the repeats, nor the all-clears."""
+    episode, began = StuckEpisode(), []
+    for ts, level, lately in blocks:
+        stuck = level if level is not None and is_stuck(level, limits) else None
+        if episode.add(ts, stuck, lately, limits.raised_w) == "began":
+            began.append(ts)
+    return began
 
 
 def report_fit(traces: list[Trace], out: Path | None) -> None:
@@ -289,21 +328,24 @@ def report_backtest(traces: list[Trace], split: float) -> None:
             continue
         over = t.fuse > limits.limit_w
         found = {
-            "fuse": [(ts, 1.0) for ts in t.ts[over].tolist()],
-            "stuck": [(ts, 1.0) for ts, level in t.steady if is_stuck(level, limits)],
+            "fuse": t.ts[over].tolist(),
+            "stuck": [ts for ts, level in t.steady if is_stuck(level, limits)],
         }
-        for kind, points in found.items():
+        for kind, times in found.items():
             for asset, what, start, end in FAULTS:
                 if asset != t.asset_id:
                     continue
-                hit = next((p[0] for p in points if at(start) <= p[0] <= at(end) + 30), None)
+                hit = next((ts for ts in times if at(start) <= ts <= at(end) + 30), None)
                 if hit is not None:
                     caught[kind].append(
                         (f"{what} {start[5:]}", f"{(hit - at(start)) / 60:.1f} min")
                     )
-            bad = fault_mask(np.array([p[0] for p in points]), t.asset_id)
-            rest = [p for p, b in zip(points, bad, strict=True) if not b and p[0] >= split]
-            if when := alerts(rest, lambda _level: True):
+            # What juice would have said, and only then without the known faults:
+            # one alert covers what follows it, and a stuck load needs to be seen to end.
+            said = stuck_alerts(t.blocks, limits) if kind == "stuck" else fuse_alerts(times)
+            bad = fault_mask(np.array(said), t.asset_id)
+            when = [ts for ts, b in zip(said, bad, strict=True) if not b and ts >= split]
+            if when:
                 others[kind][t.name] = [show(ts) for ts in when]
     print(f"Fitted before {show(split)}; other alerts counted from then on.")
     for kind in ("fuse", "stuck"):

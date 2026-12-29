@@ -22,6 +22,7 @@ from __future__ import annotations
 import math
 from collections import deque
 from dataclasses import dataclass
+from typing import Literal
 
 from juice.overload import MAX_GAP_S
 
@@ -49,6 +50,15 @@ STEADY_FACTOR = 1.08
 # One alert an episode; an episode is over after this long without the fault.
 REARM_S = 1800.0
 
+# A stuck load is said again this often while it lasts.
+REPEAT_S = 600.0
+
+# It is over once this many blocks in a row are down at a level the machine is
+# used to, and well below the fault: a held coil sags as it heats, and saying
+# "over" about one that is still held is the worst mistake to make here.
+CLEAR_BLOCKS = 3
+CLEAR_DROP = 0.85
+
 
 @dataclass(frozen=True, slots=True)
 class FuseLimits:
@@ -62,6 +72,16 @@ class FuseLimits:
     @property
     def limit_w(self) -> float:
         return max(MIN_LIMIT_W, self.play_w * self.margin)
+
+    @property
+    def raised_w(self) -> float:
+        """The least a steady load must be to be one this machine does not sit at."""
+        raised = _above_idle(self.idle_w)
+        return raised if self.steady_w is None else max(raised, STEADY_FACTOR * self.steady_w)
+
+
+def _above_idle(idle_w: float) -> float:
+    return max(IDLE_FACTOR * idle_w, idle_w + IDLE_MARGIN_W)
 
 
 class VirtualFuse:
@@ -120,6 +140,16 @@ class StuckLoad:
         self._readings.append(watts)
         return level
 
+    def highest_lately(self) -> float | None:
+        """The highest of the last CLEAR_BLOCKS blocks' medians, so that one coil
+        firing does not count; None without that many in a row up to now."""
+        if len(self._blocks) < CLEAR_BLOCKS:
+            return None
+        assert self._number is not None
+        if self._blocks[-1].number != self._number - 1:
+            return None  # there was a hole: they say nothing about now
+        return max(b.median for b in list(self._blocks)[-CLEAR_BLOCKS:])
+
     def _close(self) -> None:
         readings, self._readings = sorted(self._readings), []
         assert self._number is not None
@@ -143,7 +173,7 @@ class StuckLoad:
         if len(blocks) < BLOCKS:
             return None
         medians = [b.median for b in blocks]
-        if min(medians) <= max(IDLE_FACTOR * idle_w, idle_w + IDLE_MARGIN_W):
+        if min(medians) <= _above_idle(idle_w):
             return None
         mean = sum(medians) / BLOCKS
         if max(b.high for b in blocks) - min(b.low for b in blocks) > MAX_SPREAD * mean:
@@ -170,3 +200,42 @@ class Episode:
         new = self._last is None or ts - self._last > REARM_S
         self._last = ts
         return new
+
+
+StuckNews = Literal["began", "still", "cleared"]
+
+
+class StuckEpisode:
+    """What to say about a stuck load, and when: once as it begins, again every
+    REPEAT_S while it lasts, and once when it is over.
+
+    Between "steady and raised" and "over" it says nothing: somebody may be
+    playing the machine with the coil still held.
+    """
+
+    def __init__(self) -> None:
+        self.began_at: float | None = None  # None when nothing is stuck
+        self._said_at = 0.0
+        self._level = 0.0
+
+    def add(
+        self, ts: float, stuck_w: float | None, lately_w: float | None, raised_w: float
+    ) -> StuckNews | None:
+        """`stuck_w` is the stuck level when a reading has just shown one, and
+        `lately_w` is `StuckLoad.highest_lately`."""
+        if stuck_w is not None:
+            self._level = stuck_w
+            if self.began_at is None:
+                self.began_at = self._said_at = ts
+                return "began"
+            if ts - self._said_at >= REPEAT_S:
+                self._said_at = ts
+                return "still"
+        elif (
+            self.began_at is not None
+            and lately_w is not None
+            and lately_w <= min(raised_w, CLEAR_DROP * self._level)
+        ):
+            self.began_at = None
+            return "cleared"
+        return None

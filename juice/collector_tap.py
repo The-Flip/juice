@@ -453,6 +453,7 @@ def _unassign(state: FloorState | None, store: Store, plug_id: int, ts: datetime
     state.calibrations.pop(plug_id, None)
     state.overload_windows.pop(plug_id, None)
     state.overload_onsets.pop(plug_id, None)
+    state.fuse_watches.pop(plug_id, None)
 
 
 # --- the live projection ------------------------------------------------------

@@ -189,7 +189,9 @@ reconnects, each ~1–2 s of missed frames; the cutover ran 32 h at 298–299 wi
 0 skew before the flip).
 
 **The fuse watch (on trial).** Alerts go to Discord and the game's history; it
-switches nothing off. A game with no limits is not watched. To see and change
+switches nothing off. A stuck load is posted again every 10 minutes while it lasts
+and once when it is over; only the first makes a history row. A game with no
+limits is not watched. To see and change
 limits on production, with `JUICE_PROD_URL` and `JUICE_INGEST_TOKEN` set:
 
     uv run juice fuse-limits show
