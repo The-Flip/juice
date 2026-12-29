@@ -150,6 +150,21 @@ class TestWatch:
         assert len(store.recent_power_events(limit=10)) == 2
 
     @pytest.mark.asyncio
+    async def test_unassigning_ends_the_episode_with_no_reading_between(self, store, floor) -> None:
+        from juice.collector_tap import _unassign
+
+        state, plug_id, posts = floor
+        at = await feed(state, store, plug_id, [88.0] * 200)
+        game = state.assignments[plug_id]
+        _unassign(state, store, plug_id, T0 + timedelta(seconds=at))
+        state.assignments[plug_id] = game
+        await feed(state, store, plug_id, [88.0] * 200, start=at + 3600)
+
+        assert len(posts) == 2
+        assert "after the first alert" not in posts[1]
+        assert len(store.recent_power_events(limit=10)) == 2
+
+    @pytest.mark.asyncio
     async def test_a_new_limit_applies_to_the_next_reading(self, store, floor) -> None:
         state, plug_id, posts = floor
         at = await feed(state, store, plug_id, [100.0, 140.0] * 100)
