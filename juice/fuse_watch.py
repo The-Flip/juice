@@ -104,11 +104,13 @@ def watch(state: FloorState, store: Store, plug_id: int, ts: datetime, watts: fl
 
 
 def _watch(state: FloorState, store: Store, plug_id: int, ts: datetime, watts: float) -> None:
-    if not state.fuse_watch_on or (assignment := state.assignments.get(plug_id)) is None:
+    assignment = state.assignments.get(plug_id) if state.fuse_watch_on else None
+    limits = state.fuse_limits.get(assignment[1]) if assignment is not None else None
+    if assignment is None or limits is None:
+        # Nobody saw what happened meanwhile, so an episode does not outlive this.
+        state.fuse_watches.pop(plug_id, None)
         return
     name, asset_id, _year = assignment
-    if (limits := state.fuse_limits.get(asset_id)) is None:
-        return
     watched = state.fuse_watches.get(plug_id)
     if watched is None or watched.asset_id != asset_id:
         watched = state.fuse_watches[plug_id] = PlugWatch(asset_id)

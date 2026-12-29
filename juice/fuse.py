@@ -142,9 +142,12 @@ class StuckLoad:
 
     def highest_lately(self) -> float | None:
         """The highest of the last CLEAR_BLOCKS blocks' medians, so that one coil
-        firing does not count; None without that many in a row."""
+        firing does not count; None without that many in a row up to now."""
         if len(self._blocks) < CLEAR_BLOCKS:
             return None
+        assert self._number is not None
+        if self._blocks[-1].number != self._number - 1:
+            return None  # there was a hole: they say nothing about now
         return max(b.median for b in list(self._blocks)[-CLEAR_BLOCKS:])
 
     def _close(self) -> None:

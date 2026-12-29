@@ -194,5 +194,11 @@ class TestStuckEpisode:
             level = load.add(float(t), 88.0 if t < 300 else 47.0, DERBY.idle_w)
             assert episode.add(float(t), level, load.highest_lately(), DERBY.raised_w) != "cleared"
 
+    def test_quiet_from_before_a_hole_does_not_clear_a_load_that_is_back(self) -> None:
+        load, episode = StuckLoad(), StuckEpisode()
+        for t in [*range(360), *range(4000, 4010)]:
+            level = load.add(float(t), 47.0 if 300 <= t < 360 else 88.0, DERBY.idle_w)
+            assert episode.add(float(t), level, load.highest_lately(), DERBY.raised_w) != "cleared"
+
     def test_the_line_is_above_the_level_a_machine_normally_sits_at(self) -> None:
         assert FuseLimits(180.0, 1.15, 44.0, 100.0).raised_w == pytest.approx(108.0)

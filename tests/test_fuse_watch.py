@@ -128,6 +128,28 @@ class TestWatch:
         assert posts == []
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("how", ["unassigned", "no limits", "off"])
+    async def test_an_episode_does_not_outlive_the_watch(self, store, floor, how) -> None:
+        state, plug_id, posts = floor
+        at = await feed(state, store, plug_id, [88.0] * 200)
+        game = state.assignments[plug_id]
+        if how == "unassigned":
+            del state.assignments[plug_id]
+        elif how == "no limits":
+            state.fuse_limits.clear()
+        else:
+            state.fuse_watch_on = False
+        at = await feed(state, store, plug_id, [47.0] * 700, start=at)
+        state.assignments[plug_id] = game
+        state.fuse_limits["M0005"] = LIMITS
+        state.fuse_watch_on = True
+        await feed(state, store, plug_id, [88.0] * 200, start=at)
+
+        assert len(posts) == 2
+        assert "after the first alert" not in posts[1]
+        assert len(store.recent_power_events(limit=10)) == 2
+
+    @pytest.mark.asyncio
     async def test_a_new_limit_applies_to_the_next_reading(self, store, floor) -> None:
         state, plug_id, posts = floor
         at = await feed(state, store, plug_id, [100.0, 140.0] * 100)
