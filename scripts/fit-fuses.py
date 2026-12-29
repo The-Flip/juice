@@ -162,9 +162,10 @@ def newest_tables(archive: Path) -> Path:
 def worth_judging(ts: np.ndarray, watts: np.ndarray) -> np.ndarray:
     """Which readings to run the detectors on. Hours of nothing cool a fuse as a
     hole does; the zeros around a load are part of it, and enough of those after
-    one are kept to show `StuckEpisode` that it ended."""
+    one, or after readings resume, are kept to show `StuckEpisode` that it ended."""
     drawing = watts > 0
-    last = np.maximum.accumulate(np.where(drawing, ts, -np.inf))
+    resumed = np.diff(ts, prepend=ts[:1]) > MAX_GAP_S
+    last = np.maximum.accumulate(np.where(drawing | resumed, ts, -np.inf))
     kept = ts - last <= (CLEAR_BLOCKS + 2) * BLOCK_S
     kept[:-1] |= drawing[1:]
     return kept
@@ -339,13 +340,11 @@ def report_backtest(traces: list[Trace], split: float) -> None:
                     caught[kind].append(
                         (f"{what} {start[5:]}", f"{(hit - at(start)) / 60:.1f} min")
                     )
-            # A stuck episode needs every block, to see it end; so leave the
-            # known faults out after, not before.
-            said = stuck_alerts(t.blocks, limits) if kind == "stuck" else times
+            # What juice would have said, and only then without the known faults:
+            # one alert covers what follows it, and a stuck load needs to be seen to end.
+            said = stuck_alerts(t.blocks, limits) if kind == "stuck" else fuse_alerts(times)
             bad = fault_mask(np.array(said), t.asset_id)
             when = [ts for ts, b in zip(said, bad, strict=True) if not b and ts >= split]
-            if kind == "fuse":
-                when = fuse_alerts(when)
             if when:
                 others[kind][t.name] = [show(ts) for ts in when]
     print(f"Fitted before {show(split)}; other alerts counted from then on.")
